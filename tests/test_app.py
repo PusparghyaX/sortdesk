@@ -245,8 +245,9 @@ def test_a_model_that_cannot_be_reached_still_gets_an_answer_from_the_data(clien
     def quota(*args, **kwargs):
         raise ModelError("429 RESOURCE_EXHAUSTED")
 
+    floor = {"queues": {}, "heads": {}, "confirmed": [], "seen": 0}
     monkeypatch.setattr(
-        api, "graph", build_graph(api._lookup, api._staffing, api._queue, api._checkpoints, ("m", quota))
+        api, "graph", build_graph(api._lookup, lambda at: floor, api._queue, api._checkpoints, ("m", quota))
     )
     a = ask(client)
     assert a["model"] is None and "812" in a["text"] and api.NO_MODEL_NOTE in a["text"]

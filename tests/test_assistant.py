@@ -57,7 +57,7 @@ def ask(*turns, question="รถคันไหนเสี่ยง", trucks=TR
 
 
 def test_an_answer_shows_where_each_number_comes_from_and_offers_a_message():
-    state, _, read = ask(call("trucks", hours=3), reply("รถไปนครราชสีมา รอคัด 367 ชิ้น ตัดรอบ 21:25", trip_id=1))
+    state, _, read = ask(reply("รถไปนครราชสีมา รอคัด 367 ชิ้น ตัดรอบ 21:25", trip_id=1))
     a = state["answer"]
     assert a["model"] == "scripted" and a["kind"] == "answer"
     assert a["numbers"] == [
@@ -70,25 +70,25 @@ def test_an_answer_shows_where_each_number_comes_from_and_offers_a_message():
 
 
 def test_the_message_is_about_the_truck_the_model_named_not_the_worst_one():
-    state, _, _ = ask(call("trucks", hours=3), reply("รถไปเชียงใหม่ รอคัด 335 ชิ้น", trip_id=2))
+    state, _, _ = ask(reply("รถไปเชียงใหม่ รอคัด 335 ชิ้น", trip_id=2))
     assert "เชียงใหม่" in state["draft"] and "335" in state["draft"]
     assert state["answer"]["trips"][0]["hub_th"] == "เชียงใหม่"
 
 
 def test_no_message_without_a_truck():
-    state, _, _ = ask(call("floor"), reply("คิวขนลง 31,365 ชิ้น คนขนลง 10 คน"))
+    state, _, _ = ask(reply("คิวขนลง 31,365 ชิ้น คนขนลง 10 คน"))
     assert state["draft"] is None and "__interrupt__" not in state
     assert [n["value"] for n in state["answer"]["numbers"]] == ["31,365", "10"]
 
 
 def test_an_invented_number_is_sent_back_once():
-    state, sent, _ = ask(call("trucks", hours=3), reply("รอคัด 400 ชิ้น"), reply("รอคัด 367 ชิ้น", trip_id=1))
-    assert "400" in json.dumps(sent[2][-1], ensure_ascii=False)
+    state, sent, _ = ask(reply("รอคัด 400 ชิ้น"), reply("รอคัด 367 ชิ้น", trip_id=1))
+    assert "400" in json.dumps(sent[1][-1], ensure_ascii=False)
     assert state["answer"]["text"] == "รอคัด 367 ชิ้น"
 
 
 def test_twice_invented_falls_back_to_the_answer_built_from_the_query():
-    state, _, _ = ask(call("trucks", hours=3), reply("รอคัด 400 ชิ้น"), reply("รอคัด 401 ชิ้น"))
+    state, _, _ = ask(reply("รอคัด 400 ชิ้น"), reply("รอคัด 401 ชิ้น"))
     a = state["answer"]
     assert a["model"] is None
     assert "400" not in a["text"] and "401" not in a["text"] and "367" in a["text"]
@@ -109,12 +109,12 @@ def test_a_model_that_never_replies_is_cut_off():
 
 def test_the_model_cannot_choose_the_time_that_is_read():
     _, _, read = ask(call("trucks", hours=99, as_of="2027-01-01"), reply("-", kind="refuse"))
-    assert read == [AS_OF]
+    assert read == [AS_OF, AS_OF]  # the data sent with the question, then the one the model asked for
 
 
 def test_one_trucks_number_cannot_be_given_as_anothers():
     wrong = reply("รถไปเชียงใหม่ รอคัด 367 ชิ้น", trip_id=2)
-    state, _, _ = ask(call("trucks", hours=3), wrong, wrong)
+    state, _, _ = ask(wrong, wrong)
     assert state["answer"]["model"] is None
 
 
@@ -159,6 +159,6 @@ def test_a_recorded_reply_still_gets_through_the_same_way(case):
 
 
 def test_a_trip_id_in_the_reply_is_traced_like_any_other_number():
-    state, _, _ = ask(call("trucks", hours=3), reply("รถไปนครราชสีมา (เที่ยว 1) รอคัด 367 ชิ้น", trip_id=1))
+    state, _, _ = ask(reply("รถไปนครราชสีมา (เที่ยว 1) รอคัด 367 ชิ้น", trip_id=1))
     assert state["answer"]["model"] == "scripted"
     assert state["answer"]["numbers"][0] == {"value": "1", "source": "kpi.truck.trip_id · รถไปนครราชสีมา"}

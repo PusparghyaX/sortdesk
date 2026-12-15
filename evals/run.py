@@ -190,15 +190,18 @@ def record(recordings: list, case: dict, question: str, answer: dict, rec: Recor
 
 def run_case(case: dict, truth: dict, model: tuple, trials: int, recordings: list | None) -> dict:
     question, values, names = expected(case, truth)
-    tries, seconds = [], []
+    tries, seconds, kept = [], [], []
     for _ in range(trials):
         answer, took, rec = run_once(*model, case, question)
         tries.append(failures(case, answer, values, names))
         seconds.append(round(took, 1))
+        # every trial is kept, so a failure can be read afterwards instead of guessed at
+        keep = {k: answer[k] for k in ("kind", "text", "model", "source", "numbers")}
+        kept.append(keep | {"model_calls": len(rec.turns)})
     if recordings is not None and case["id"] in RECORDED and answer["model"]:
         record(recordings, case, question, answer, rec)
     return {"id": case["id"], "question": question, "expected": values, "failures": tries,
-            "seconds": seconds, "kind": answer["kind"], "answer": answer["text"]}  # fmt: skip
+            "seconds": seconds, "trials": kept}  # fmt: skip
 
 
 def summary(results: list[dict], trials: int) -> str:
@@ -230,6 +233,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--trials", type=int, default=1)
     ap.add_argument("--max-calls", type=int, default=0, help="stop before the next question after this many calls")
+    ap.add_argument("--only", nargs="+", metavar="ID", help="ask only these questions")
     ap.add_argument("--record", action="store_true", help="rewrite the recordings CI replays")
     args = ap.parse_args()
     model = api.configured_model()
@@ -238,6 +242,8 @@ def main() -> None:
     tools.confirmed_moves = lambda conn, as_of: []  # the lead's own confirmations are not part of the truth
 
     cases = json.loads((HERE / "questions.json").read_text(encoding="utf-8"))
+    if args.only:
+        cases = [c for c in cases if c["id"] in args.only]
     with psycopg.connect(os.environ["EVAL_DSN"], row_factory=dict_row) as conn:
         conn.execute("set statement_timeout = 0")
         times = {c["as_of"] for c in cases}
@@ -266,7 +272,7 @@ def main() -> None:
     if results:
         report["summary"] = summary(results, args.trials)
         print(report)
-    (HERE / f"results-{model[0].replace('/', '_')}.json").write_text(
+    (HERE / f"results-{model[0].replace('/', '_')}{'-' + '-'.join(args.only) if args.only else ''}.json").write_text(
         json.dumps({**report, "results": results}, ensure_ascii=False, indent=1) + "\n"
     )
     # a partial run must not shrink what CI replays

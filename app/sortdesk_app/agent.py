@@ -11,6 +11,7 @@ results, the answer built without it is shown instead. The only way to reach `qu
 is through the interrupt in `approval`.
 """
 
+import json
 import operator
 import re
 import time
@@ -32,6 +33,7 @@ from .assistant import (
     ModelError,
     Number,
     calls,
+    floor_result,
     responses,
     trace,
     trucks_result,
@@ -81,6 +83,7 @@ class State(TypedDict, total=False):
     as_of: str
     hours: int
     trips: list[TripRisk]
+    evidence: Annotated[list[dict[str, Any]], operator.add]  # every result the model was given
     messages: Annotated[list[Message], operator.add]  # the conversation with the model
     retried: bool
     deadline: float  # time.monotonic() after which the model is given up on
@@ -110,7 +113,7 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
         )
         if top["not_arrived"]:
             text += f" และยังไม่ถึงศูนย์อีก {top['not_arrived']:,} ชิ้น"
-    evidence: list[Message] = [{"parts": [{"function_response": {"response": trucks_result(trips, hours)}}]}]
+    evidence = [trucks_result(trips, hours)]
     return {
         "question": question,
         "as_of": as_of.astimezone(BANGKOK).isoformat(),
@@ -169,7 +172,7 @@ def _check(state: State, model_name: str) -> State:
         answer = _model_answer(state, kind, FIXED_REPLIES[kind], [], model_name)
         return {"answer": answer, "draft": None, "verdict": "done"}
     text = str(args.get("text", ""))
-    numbers, unknown = trace(text, state["messages"], as_of, args.get("trip_id"))
+    numbers, unknown = trace(text, state["evidence"], as_of, args.get("trip_id"))
     # an answer has to rest on at least one number from a table
     cited = any("kpi." in n["source"] for n in numbers)
     if kind != "answer" or unknown or not cited:
@@ -202,23 +205,37 @@ Lookup = Callable[[datetime, int, int], list[TripRisk]]
 Staffing = Callable[[datetime], Floor]
 
 
-def _ask_model(state: State, model: Model) -> State:
+def _ask_model(state: State, model: Model, lookup: Lookup, staffing: Staffing) -> State:
     sent = state.get("messages", [])
     if sent:
         if time.monotonic() > state["deadline"]:
             raise ModelError("too slow")
         return {"messages": [model(sent)]}
-    when = datetime.fromisoformat(state["as_of"]).astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M")
-    text = f"Time of the question: {when}. Default hours: {state['hours']}.\nQuestion: {state['question']}"
+    # The data is read first and sent with the question, so the usual question takes one model call
+    # instead of a call to choose tools and another to write the answer.
+    as_of = datetime.fromisoformat(state["as_of"])
+    trips = lookup(as_of, state["hours"], 60)  # every destination, so any truck can be asked about
+    floor = staffing(as_of)
+    data = [trucks_result(trips, state["hours"]), floor_result(floor["queues"], floor["heads"])]
+    when = as_of.astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M")
+    text = (
+        f"Time of the question: {when}. Data: {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}\n"
+        f"Question: {state['question']}"
+    )
     first: Message = {"role": "user", "parts": [{"text": text}]}
-    return {"messages": [first, model([first])], "deadline": time.monotonic() + ANSWER_SECONDS}
+    return {
+        "messages": [first, model([first])],
+        "deadline": time.monotonic() + ANSWER_SECONDS,
+        "trips": trips,
+        "evidence": data,
+    }
 
 
-def _run_tools(state: State, lookup: Lookup, staffing: Staffing) -> State:
+def _run_tools(state: State, lookup: Lookup) -> State:
     """Answer every call in the model's last turn. The time read is the question's, never the model's."""
     as_of = datetime.fromisoformat(state["as_of"])
     seen = {t["trip_id"]: t for t in state.get("trips", [])}
-    results = []
+    results, evidence = [], []
     for call in calls(state["messages"][-1]):
         result: dict[str, Any] = {"error": "no such tool"}
         if call["name"] == "reply":
@@ -226,14 +243,12 @@ def _run_tools(state: State, lookup: Lookup, staffing: Staffing) -> State:
         elif call["name"] == "trucks":
             asked = call.get("args", {}).get("hours")
             hours = min(max(int(asked), 1), 12) if isinstance(asked, int | float) else state["hours"]
-            trips = lookup(as_of, hours, 60)  # every destination, so any truck can be asked about
+            trips = lookup(as_of, hours, 60)
             seen.update({t["trip_id"]: t for t in trips})
             result = trucks_result(trips, hours)
-        elif call["name"] == "floor":
-            floor = staffing(as_of)
-            result = {"waiting_parcels": floor["queues"], "people": floor["heads"]}
+            evidence.append(result)
         results.append((call, result))
-    return {"messages": [responses(results)], "trips": list(seen.values())}
+    return {"messages": [responses(results)], "trips": list(seen.values()), "evidence": evidence}
 
 
 def _after_check(state: State) -> str:
@@ -243,8 +258,8 @@ def _after_check(state: State) -> str:
 
 
 def _add_model_path(graph: StateGraph, model: Model, model_name: str, lookup: Lookup, staffing: Staffing) -> None:
-    graph.add_node("model", lambda state: _ask_model(state, model))
-    graph.add_node("tools", lambda state: _run_tools(state, lookup, staffing))
+    graph.add_node("model", lambda state: _ask_model(state, model, lookup, staffing))
+    graph.add_node("tools", lambda state: _run_tools(state, lookup))
     graph.add_node("check", lambda state: _check(state, model_name))
     graph.add_conditional_edges("model", _after_model, ["tools", "check", "lookup"])
     graph.add_edge("tools", "model")
