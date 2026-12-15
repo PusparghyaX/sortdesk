@@ -36,7 +36,7 @@ SOFTWARE.
 
 <https://github.com/tremorlabs/template-dashboard>, commit `ac673531b124244b75fef5c750df1fa9ee783d4a`, MIT (demo: dashboard.tremor.so).
 
-The page in `web/` is built from this template. Copied, with the licence header kept: `web/src/components/` Badge, Button, Card, Divider, Drawer, Input, Label, LineChart, ProgressBar, Table, Tooltip (Tremor Raw); `web/src/lib/utils.ts`, `chartUtils.ts`, `useOnWindowResize.tsx`; `web/tailwind.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `.eslintrc.json`, `src/app/globals.css`, `favicon.ico`. Adapted: the sidebar and mobile drawer shell, the KPI card with a sparkline and delta badge, the table with progress bars. Changes to copied files: `LineChart` handles empty data and inlines `getBadgeType`; the Select component was dropped. The sortdesk components (`Sidebar`, `Kpi`, `TrucksCard`, `AskCard`, ...) are written on top of them. The licence is also in `web/LICENSE.md`.
+The page in `web/` is built from this template. Copied, with the licence header kept: `web/src/components/` Badge, Button, Card, Divider, Drawer, Input, Label, ProgressBar, Table, Tooltip (Tremor Raw); `web/src/lib/utils.ts`, `useOnWindowResize.tsx`; `web/tailwind.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `.eslintrc.json`, `src/app/globals.css`, `favicon.ico`. Adapted: the sidebar and mobile drawer shell, the KPI card with a sparkline and delta badge, the table with progress bars. The template's `LineChart` and `chartUtils.ts` were copied first and later replaced by `web/src/components/Charts.tsx`. The Select component was dropped. The sortdesk components (`Sidebar`, `Kpi`, `TrucksCard`, `AskCard`, ...) are written on top of them. The licence is also in `web/LICENSE.md`.
 
 ```
 The MIT License (MIT)
@@ -167,3 +167,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ## shadcn-ui/ui
 
 <https://github.com/shadcn-ui/ui>, MIT. Only the pattern is followed, no code is copied: a sidebar that collapses to an icon rail with Cmd/Ctrl+B (`web/src/components/shell/`, `web/src/lib/layout.tsx`). The agent panel on the right, its drag handle and Cmd/Ctrl+L are written for sortdesk.
+
+## recharts/recharts, shadcn/ui charts, Vercel Analytics, Tremor spark chart
+
+Recharts (<https://github.com/recharts/recharts>, MIT) draws the charts in `web/src/components/Charts.tsx`. The patterns are studied from shadcn/ui charts (MIT: gradient area, dot tooltip, tabular numbers), Tremor's SparkAreaChart (MIT: smooth fill, no axes) and Vercel Analytics (a dashed tail for the unfinished period, three quiet gridlines). No code is copied from them; the file is written for sortdesk.

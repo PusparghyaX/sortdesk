@@ -339,3 +339,14 @@ def test_a_conversation_survives_folding_the_agent_panel(page, outbox):
     page.keyboard.press("Control+l")
     page.keyboard.press("Control+l")
     expect(page.locator("#ask-answer")).to_contain_text("นครราชสีมา")
+
+
+def test_the_charts_mark_now_hide_the_empty_series_and_show_a_hover_tooltip(page):
+    chart = page.locator("#backlog-chart")
+    expect(chart.locator(".recharts-reference-line")).to_be_visible(timeout=20_000)
+    expect(chart).to_contain_text("20:40")  # the dashed "now" line
+    expect(page.locator("#flow-chart")).to_contain_text("ยังไม่มีรถออก")  # no flat line at 0 for trucks that have not left
+    chart.scroll_into_view_if_needed()
+    box = chart.locator(".recharts-surface").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] / 2)
+    expect(chart.locator(".recharts-tooltip-wrapper")).to_contain_text("เมื่อวาน")

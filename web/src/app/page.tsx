@@ -38,20 +38,20 @@ export default function Desk() {
 
       <section aria-label="KPI" id="cards" className={loading ? "opacity-60 transition" : "transition"}>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-6 xl:grid-cols-4 xl:gap-x-0 xl:divide-x xl:divide-gray-200 xl:dark:divide-gray-800">
-          <Kpi label={t("k_in")} value={s?.received} info={t("k_in_note")} series={points("received")} seriesLabel={t("line_in")} />
+          <Kpi id="in" label={t("k_in")} value={s?.received} info={t("k_in_note")} series={points("received")} />
           <Kpi
+            id="out"
             label={t("k_out")}
             value={s?.dispatched}
             info={nothingLeft ? `${t("k_out_note")}. ${t("none_left", { at: first })}` : t("k_out_note")}
-            series={points("dispatched")}
-            seriesLabel={t("line_out")}
+            series={hourly.some((h) => h.dispatched > 0) ? points("dispatched") : undefined}
           />
-          <Kpi label={t("k_backlog")} value={s?.backlog} info={t("k_backlog_note")} delta={delta_text} series={points("backlog")} seriesLabel={t("line_backlog")} />
+          <Kpi id="backlog" label={t("k_backlog")} value={s?.backlog} info={t("k_backlog_note")} delta={delta_text} series={points("backlog")} />
           <Kpi
+            id="late"
             label={t("k_late")}
             value={s?.late_trucks.length}
             info={nothingLeft ? `${t("k_late_note")}. ${t("none_late", { at: first })}` : t("k_late_note")}
-            seriesLabel={t("k_late")}
             extra={
               s?.late_trucks.length ? (
                 <ul className="space-y-0.5">
@@ -75,7 +75,7 @@ export default function Desk() {
       <Outbox version={0} />
 
       <section className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
-        <HourlyCards hourly={hourly} />
+        <HourlyCards hourly={hourly} shiftEnd={s?.shift_end} asOfIso={s?.as_of} />
       </section>
     </div>
   )

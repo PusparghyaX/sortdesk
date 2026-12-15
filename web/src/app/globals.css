@@ -3,6 +3,20 @@
 @tailwind utilities;
 
 @layer base {
+  /* chart colours: one muted accent, a grey for "yesterday" and for the grid */
+  :root {
+    --chart-accent: #4d6b8a;
+    --chart-muted: #a3a3a3;
+    --chart-grid: #ececec;
+    --chart-future: rgb(0 0 0 / 0.035);
+  }
+  .dark {
+    --chart-accent: #809ebb;
+    --chart-muted: #6b6b6b;
+    --chart-grid: #1f1f1f;
+    --chart-future: rgb(255 255 255 / 0.04);
+  }
+
   /* Panel sizes live on <html> so a saved layout is right on the first paint, before React runs. */
   html {
     --nav-w: 224px;
