@@ -31,7 +31,10 @@ export function TrucksCard({ trips, asOf }: { trips: Trip[]; asOf: string }) {
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{t("trucks_hint")}</p>
       </div>
       {trips.length === 0 ? (
-        <p className="px-6 py-8 text-sm text-gray-500 dark:text-gray-400">{t("no_truck")}</p>
+        <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+          <TruckOutIcon className="size-8 text-gray-300 dark:text-gray-700" />
+          <span className="font-medium text-gray-700 dark:text-gray-300">{t("no_truck")}</span>
+        </div>
       ) : (
         <TableRoot className="mt-4">
           <Table className="[&_td]:px-3 [&_th]:px-3">
@@ -67,7 +70,7 @@ export function TrucksCard({ trips, asOf }: { trips: Trip[]; asOf: string }) {
                       <ProgressBar
                         value={(trip.waiting_sort / worst) * 100}
                         variant={i === 0 ? "error" : trip.waiting_sort >= worst * 0.7 ? "warning" : "success"}
-                        className="hidden w-16 sm:flex [&>*]:h-2"
+                        className="hidden w-16 sm:flex lg:w-40 [&>*]:h-2"
                         aria-hidden
                       />
                     </div>

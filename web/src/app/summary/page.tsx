@@ -45,7 +45,7 @@ export default function SummaryPage() {
             ].map(([label, value, note]) => (
               <div key={label as string}>
                 <dt className="font-bold text-gray-900 sm:text-sm dark:text-gray-50">{label}</dt>
-                <dd className="num mt-2 text-2xl font-medium text-gray-900 dark:text-gray-50">{num(value as number)}</dd>
+                <dd className="num mt-2 text-3xl font-semibold leading-tight tracking-tight text-gray-900 dark:text-gray-50">{num(value as number)}</dd>
                 <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{note}</p>
               </div>
             ))}

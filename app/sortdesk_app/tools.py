@@ -133,29 +133,49 @@ def confirmed_moves(conn: psycopg.Connection[Any], as_of: datetime) -> list[list
 
 # TODO(Narinthon): PLACEHOLDER KPI SQL. One point per hour ending at `as_of`; the last point is the
 # part hour up to as_of. Backlog uses the same 48 h window as the stage queues.
-HOURLY_SQL = """
-with last_hour as (
-    -- an as_of exactly on the hour belongs to the hour before it
-    select date_trunc('hour', %(as_of)s::timestamptz - interval '1 microsecond') as h
-), hours as (
-    select g.h, least(g.h + interval '1 hour', %(as_of)s) as upto
-    from last_hour,
-         generate_series(
-             last_hour.h - make_interval(hours => %(hours)s - 1), last_hour.h, interval '1 hour'
-         ) as g(h)
+# Every parcel is read once. Instead of testing it against each hour, it gets the number of the hour it
+# arrived in (a), the hour it leaves the 48 h window (ex) and the hour it departed in (dd); it is in the
+# backlog for the hours a <= k < least(ex, dd). Hour k ends at (k + 1) h after h0, the last one at `as_of`.
+_HOUR_OF = "case when ({x}) <= b.lim then least(b.n - 1, greatest(0, ceil(({x}) / 3600.0)::int - 1)) else b.n end"
+HOURLY_SQL = f"""
+with b as (
+    select h0, n, extract(epoch from %(as_of)s::timestamptz - h0) as lim
+    from (
+        select %(hours)s::int as n,
+               date_trunc('hour', %(as_of)s::timestamptz - interval '1 microsecond')
+                   - make_interval(hours => %(hours)s - 1) as h0
+    ) x
+), secs as (
+    -- seconds after h0; a departure after `as_of` has not happened yet
+    select extract(epoch from pp.arrived_at - (select h0 from b))::float8 as ea,
+           case when pp.departed_at <= %(as_of)s
+               then extract(epoch from pp.departed_at - (select h0 from b))::float8 end as ed
+    from kpi.parcel_progress pp
+    where pp.arrived_at <= %(as_of)s and pp.arrived_at > (select h0 from b) - interval '48 hours'
+    offset 0
+), cells as (
+    select a.k as a, least(a.ex, d.k) as e, secs.ea > 0 as arrived_in_range,
+           case when secs.ed > 0 then d.k end as left_in
+    from secs
+    cross join b
+    cross join lateral (
+        select {_HOUR_OF.format(x="secs.ea")} as k, {_HOUR_OF.format(x="secs.ea + 172800")} as ex
+    ) a
+    cross join lateral (
+        select case when secs.ed is null then b.n else {_HOUR_OF.format(x="secs.ed")} end as k
+    ) d
+), counted as (
+    select a, e, arrived_in_range, left_in, count(*)::int as c from cells group by 1, 2, 3, 4
 )
-select hours.h as hour,
-    count(*) filter (where pp.arrived_at > hours.h and pp.arrived_at <= hours.upto)::int as received,
-    count(*) filter (where pp.departed_at > hours.h and pp.departed_at <= hours.upto)::int as dispatched,
-    count(*) filter (
-        where pp.arrived_at <= hours.upto and pp.arrived_at > hours.upto - interval '48 hours'
-          and (pp.departed_at is null or pp.departed_at > hours.upto)
-    )::int as backlog
-from hours
-join kpi.parcel_progress pp
-  on pp.arrived_at <= %(as_of)s and pp.arrived_at > hours.h - interval '48 hours'
-group by hours.h
-order by hours.h
+select b.h0 + make_interval(hours => k) as hour,
+    coalesce(sum(c) filter (where arrived_in_range and a = k), 0)::int as received,
+    coalesce(sum(c) filter (where left_in = k), 0)::int as dispatched,
+    coalesce(sum(c) filter (where a <= k and k < e), 0)::int as backlog
+from b
+cross join generate_series(0, b.n - 1) as k
+left join counted on true
+group by b.h0, k
+order by k
 """
 
 

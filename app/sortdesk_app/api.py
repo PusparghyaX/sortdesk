@@ -5,6 +5,7 @@ import math
 import os
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -201,25 +202,40 @@ def hourly(as_of: datetime, hours: int = Query(12, ge=1, le=72)) -> list[tools.H
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 
 
+def _in_own_connection(fn: Any, *args: Any, **kwargs: Any) -> Any:
+    with db.connect() as conn:
+        return fn(conn, *args, **kwargs)
+
+
 @app.get("/api/overview")
 def overview(as_of: datetime) -> Overview:
     at = _local(as_of)
+    start, _ = summary.shift_period(at)
+    # the charts cover the chosen shift, from its first hour to `as_of`
+    shift_hours = max(1, math.ceil((at - start) / timedelta(hours=1)))
+    # each query reads the parcel table on its own; separate connections let them run side by side
+    jobs = {
+        "summary": (summary.end_of_shift, at),
+        "trips": (tools.trips_at_risk, at, 3, 8),
+        "hourly": (tools.hourly_flow, at, shift_hours),
+        "first": (tools.first_planned_departure, start),
+        "heads": (tools.heads, at),
+    }
     try:
-        with db.connect() as conn:
-            shift = summary.end_of_shift(conn, at)
-            # the charts cover the chosen shift, from its first hour to `as_of`
-            shift_hours = max(1, math.ceil((at - shift["shift_start"]) / timedelta(hours=1)))
-            return Overview(
-                as_of=at.isoformat(),
-                summary=dict(shift),
-                trips=tools.trips_at_risk(conn, at, hours=3, limit=8),
-                hourly=tools.hourly_flow(conn, at, hours=shift_hours),
-                first_departure=tools.first_planned_departure(conn, shift["shift_start"]),
-                heads=tools.heads(conn, at),
-                simulated=True,
-            )
+        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+            done = {name: pool.submit(_in_own_connection, *job) for name, job in jobs.items()}
+            got = {name: future.result() for name, future in done.items()}
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    return Overview(
+        as_of=at.isoformat(),
+        summary=dict(got["summary"]),
+        trips=got["trips"],
+        hourly=got["hourly"],
+        first_departure=got["first"],
+        heads=got["heads"],
+        simulated=True,
+    )
 
 
 @app.get("/api/outbox")

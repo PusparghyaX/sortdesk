@@ -2,7 +2,6 @@
 
 
 import { FloorMap } from "@/components/FloorMap"
-import { ShiftTimeline } from "@/components/ShiftTimeline"
 import { HourlyCards } from "@/components/HourlyCards"
 import { Kpi } from "@/components/Kpi"
 import { Outbox } from "@/components/Outbox"
@@ -29,8 +28,7 @@ export default function Desk() {
 
   return (
     <div className="flex flex-col gap-8">
-      <PageHeader title={t("nav_desk")} summary={s} />
-      {s && <ShiftTimeline summary={s} trips={data?.trips} />}
+      <PageHeader title={t("nav_desk")} summary={s} trips={data?.trips} />
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
           {t("failed", { why: error })}
@@ -41,7 +39,7 @@ export default function Desk() {
         <dl className="grid grid-cols-2 gap-x-6 gap-y-8 sm:gap-x-14 sm:gap-y-10 xl:grid-cols-4">
           <Kpi
             label={t("k_in")}
-            value={s?.received ?? 0}
+            value={s?.received}
             note={t("k_in_note")}
             series={points("received")}
             seriesLabel={t("line_in")}
@@ -49,7 +47,7 @@ export default function Desk() {
           />
           <Kpi
             label={t("k_out")}
-            value={s?.dispatched ?? 0}
+            value={s?.dispatched}
             note={t("k_out_note")}
             hint={nothingLeft ? t("none_left", { at: first }) : undefined}
             series={points("dispatched")}
@@ -58,7 +56,7 @@ export default function Desk() {
           />
           <Kpi
             label={t("k_backlog")}
-            value={s?.backlog ?? 0}
+            value={s?.backlog}
             note={t("k_backlog_note")}
             badge={delta ? `${delta > 0 ? "+" : "−"}${num(Math.abs(delta))}` : undefined}
             badgeVariant={delta > 0 ? "warning" : "success"}
@@ -68,7 +66,7 @@ export default function Desk() {
           />
           <Kpi
             label={t("k_late")}
-            value={s?.late_trucks.length ?? 0}
+            value={s?.late_trucks.length}
             note={t("k_late_note")}
             badge={s?.late_trucks.length ? t("trips") : undefined}
             badgeVariant="error"
@@ -93,15 +91,13 @@ export default function Desk() {
 
       {data && <FloorMap queues={data.summary.queues} heads={data.heads} trips={data.trips} />}
 
-      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="min-w-0">{data ? <TrucksCard trips={data.trips} asOf={data.as_of} /> : <Placeholder />}</div>
-        <div className="flex flex-col gap-6">
+      {data ? <TrucksCard trips={data.trips} asOf={data.as_of} /> : <Placeholder />}
+
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <HourlyCards hourly={hourly} />
+        <div className="lg:col-start-3 lg:row-span-2 lg:row-start-1 [&>*]:h-full">
           <Outbox version={0} />
         </div>
-      </section>
-
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <HourlyCards hourly={hourly} />
       </section>
     </div>
   )

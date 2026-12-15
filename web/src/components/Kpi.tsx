@@ -19,7 +19,7 @@ export function Kpi({
   hint,
 }: {
   label: string
-  value: number
+  value?: number
   note: string
   badge?: string
   badgeVariant?: Variant
@@ -36,10 +36,18 @@ export function Kpi({
         {badge && <Badge variant={badgeVariant}>{badge}</Badge>}
       </div>
       <dd className="mt-2 flex flex-col sm:flex-row sm:items-baseline sm:justify-between sm:gap-2">
-        <span className="num text-2xl font-medium text-gray-900 dark:text-gray-50">{num(value)}</span>
+        {value === undefined ? (
+          <span className="h-8 w-24 animate-pulse rounded bg-gray-200 dark:bg-gray-800" aria-hidden="true" />
+        ) : (
+          <span className="num text-3xl font-semibold leading-tight tracking-tight text-gray-900 dark:text-gray-50">
+            {num(value)}
+          </span>
+        )}
         <span className="text-sm text-gray-500 dark:text-gray-400">{note}</span>
       </dd>
-      {series ? (
+      {value === undefined ? (
+        <div className="mt-4 h-24 animate-pulse rounded bg-gray-100 dark:bg-gray-900" aria-hidden="true" />
+      ) : series ? (
         <LineChart
           className="mt-4 h-20 sm:h-24"
           data={series.map((p) => ({ label: p.label, [seriesLabel]: p.value }))}

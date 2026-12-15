@@ -4,7 +4,6 @@ import { useState } from "react"
 import { Badge } from "@/components/Badge"
 import { Button } from "@/components/Button"
 import { Card } from "@/components/Card"
-import { Input } from "@/components/Input"
 import { Approval } from "@/components/Approval"
 import { api, type Answer } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
@@ -37,13 +36,22 @@ export function AskCard() {
           req.run(() => api.ask(text, asOf))
         }}
       >
-        <Input
+        <textarea
           id="ask-question"
           aria-label={t("question")}
           value={text}
           onChange={(e) => setQuestion(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter asks, Shift+Enter writes a new line
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault()
+              e.currentTarget.form?.requestSubmit()
+            }
+          }}
           maxLength={500}
+          rows={3}
           required
+          className="w-full resize-none rounded-md border border-gray-300 bg-white px-2.5 py-2 text-sm text-gray-900 shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-50 dark:focus:ring-indigo-900"
         />
         <Button id="ask-go" type="submit" disabled={req.loading || !asOf}>
           {t("ask")}

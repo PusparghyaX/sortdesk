@@ -45,7 +45,7 @@ export default function MovesPage() {
                 {role === "load" ? t(`stage_${role}` as Key) : t("queue_of", { stage: t(`stage_${role}` as Key) })}
               </dt>
               <dd className="mt-2 flex items-baseline gap-2">
-                <span className="num text-2xl font-medium text-gray-900 dark:text-gray-50">
+                <span className="num text-3xl font-semibold leading-tight tracking-tight text-gray-900 dark:text-gray-50">
                   {role === "load" ? num(heads[role] ?? 0) : num(queues[role] ?? 0)}
                 </span>
                 <span className="text-sm text-gray-500 dark:text-gray-400">
