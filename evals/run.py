@@ -22,7 +22,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from psycopg.rows import dict_row
 from sortdesk_app import api, tools
 from sortdesk_app.agent import BANGKOK, build_graph
-from sortdesk_app.assistant import ModelError
+from sortdesk_app.assistant import ModelError, QuotaExhausted
 
 HERE = Path(__file__).parent
 RECORDINGS = HERE.parent / "tests" / "recordings.json"
@@ -173,7 +173,7 @@ def run_once(name: str, ask, case: dict, question: str) -> tuple[dict, float, Re
             )
             return state["answer"], time.monotonic() - start, rec
         except ModelError as exc:
-            if attempt == 2:
+            if attempt == 2 or isinstance(exc, QuotaExhausted):
                 raise
             print(f"  {exc}; waiting a minute", flush=True)
             time.sleep(60)
@@ -229,6 +229,7 @@ def write_truth(cases: list[dict], truths: dict) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--trials", type=int, default=1)
+    ap.add_argument("--max-calls", type=int, default=0, help="stop before the next question after this many calls")
     ap.add_argument("--record", action="store_true", help="rewrite the recordings CI replays")
     args = ap.parse_args()
     model = api.configured_model()
@@ -243,19 +244,31 @@ def main() -> None:
         truths = {t: truth_for(conn, datetime.fromisoformat(t).replace(tzinfo=BANGKOK)) for t in times}
     write_truth(cases, truths)
 
+    asked, ask = [0], model[1]
+
+    def counted(messages):
+        asked[0] += 1
+        return ask(messages)
+
+    model = (model[0], counted)
     results, recordings = [], [] if args.record else None
     for case in cases:
+        if args.max_calls and asked[0] >= args.max_calls:
+            print(f"stopped before {case['id']}: {asked[0]} calls made")
+            break
         try:
             results.append(run_case(case, truths[case["as_of"]], model, args.trials, recordings))
         except ModelError as exc:
             print(f"stopped at {case['id']}: {exc}")
             break
         print(case["id"], "; ".join(results[-1]["failures"][0]) or "pass", flush=True)
-    report = {"model": model[0], "trials": args.trials, "asked": len(results), "of": len(cases)}
+    report = {"model": model[0], "trials": args.trials, "asked": len(results), "of": len(cases), "calls": asked[0]}
     if results:
         report["summary"] = summary(results, args.trials)
         print(report)
-    (HERE / "results.json").write_text(json.dumps({**report, "results": results}, ensure_ascii=False, indent=1) + "\n")
+    (HERE / f"results-{model[0].replace('/', '_')}.json").write_text(
+        json.dumps({**report, "results": results}, ensure_ascii=False, indent=1) + "\n"
+    )
     # a partial run must not shrink what CI replays
     if recordings and {r["id"] for r in recordings} == set(RECORDED):
         RECORDINGS.write_text(json.dumps(recordings, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

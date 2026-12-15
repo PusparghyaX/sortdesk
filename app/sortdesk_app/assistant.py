@@ -85,6 +85,10 @@ class ModelError(Exception):
     """The model could not be reached or gave nothing back."""
 
 
+class QuotaExhausted(ModelError):
+    """The day's allowance is used up, so waiting a minute will not help."""
+
+
 def gemini(api_key: str, model: str) -> Model:
     client = genai.Client(
         api_key=api_key,
@@ -106,6 +110,8 @@ def gemini(api_key: str, model: str) -> Model:
         try:
             response = client.models.generate_content(model=model, contents=contents, config=config)
         except errors.APIError as exc:
+            if exc.code == 429 and "PerDay" in str(exc.details):
+                raise QuotaExhausted(f"{exc.code} daily quota used up") from exc
             raise ModelError(f"{exc.code} {exc.status}") from exc
         except httpx.HTTPError as exc:
             raise ModelError(type(exc).__name__) from exc
