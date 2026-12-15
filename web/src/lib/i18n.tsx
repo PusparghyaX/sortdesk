@@ -7,7 +7,6 @@ export type Lang = "th" | "en";
 // UI labels only. Answers, drafts and the shift summary text are written by the API in Thai.
 const dict = {
   simulated: { th: "ข้อมูลจำลอง", en: "Simulated data" },
-  brand_sub: { th: "ห้องคุมกะศูนย์คัดแยก", en: "Sort center shift desk" },
   nav_desk: { th: "ห้องคุมกะ", en: "Shift desk" },
   nav_moves: { th: "ย้ายคน", en: "Move people" },
   nav_summary: { th: "สรุปปลายกะ", en: "Shift summary" },

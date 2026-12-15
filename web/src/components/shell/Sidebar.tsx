@@ -33,15 +33,7 @@ const navigation: { key: Key; href: string; icon: typeof SorterIcon }[] = [
 ]
 
 function Brand() {
-  const { t } = useI18n()
-  return (
-    <div className="flex items-center gap-3">
-      <span className="flex flex-col leading-tight">
-        <Logo className="text-xl font-semibold text-gray-900 dark:text-gray-50" />
-        <span className="text-xs text-gray-500 dark:text-gray-400">{t("brand_sub")}</span>
-      </span>
-    </div>
-  )
+  return <Logo className="text-xl font-semibold text-gray-900 dark:text-gray-50" />
 }
 
 function NavLinks({ onNavigate, large }: { onNavigate?: boolean; large?: boolean }) {
