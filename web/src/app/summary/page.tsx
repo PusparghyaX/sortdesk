@@ -10,6 +10,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, Tab
 import { hhmm, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
 import { useOverview } from "@/lib/use-overview"
+import { Loading } from "@/components/Illustrations"
+import { FloorMap } from "@/components/FloorMap"
 
 const stages = ["unload", "induct", "manual_sort"] as const
 
@@ -30,9 +32,7 @@ export default function SummaryPage() {
         </p>
       )}
       {!s && !error && (
-        <p role="status" className="text-sm text-gray-500 dark:text-gray-400">
-          {t("loading")}
-        </p>
+        <Loading label={t("loading")} />
       )}
       {s && (
         <div id="result" className={loading ? "flex flex-col gap-8 opacity-60 transition" : "flex flex-col gap-8 transition"}>
@@ -53,7 +53,8 @@ export default function SummaryPage() {
 
           <Card>
             <h2 className="font-semibold text-gray-900 dark:text-gray-50">{t("backlog_by_stage")}</h2>
-            <p id="answer" className="mt-3 flex flex-wrap gap-x-8 gap-y-2 text-sm text-gray-900 dark:text-gray-50">
+            <FloorMap queues={s.queues} heads={data?.heads ?? {}} compact />
+            <p id="answer" className="sr-only">
               {stages.map((r) => (
                 <span key={r}>
                   {role(r)} <b className="num">{num(s.queues[r] ?? 0)}</b> {t("parcels")}

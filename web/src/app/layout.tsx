@@ -14,6 +14,10 @@ const thai = Noto_Sans_Thai({ subsets: ["thai"], display: "swap", variable: "--f
 export const metadata: Metadata = {
   title: "sortdesk",
   description: "Sort center shift desk, simulated data",
+  openGraph: {
+    title: "sortdesk",
+    description: "Know which truck will miss, why, and who to move. All data is simulated.",
+  },
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
