@@ -17,3 +17,13 @@ export function risk(t: { promised: number; waiting_sort: number }): { share: nu
 /** Whole minutes from `from` to `to` (negative when `to` is earlier). */
 export const minutesBetween = (from: string, to: string) =>
   Math.round((new Date(to).getTime() - new Date(from).getTime()) / 60000);
+
+/** The `YYYY-MM-DDTHH:mm` a datetime-local input takes, in Bangkok time. */
+export const localInput = (iso: string) =>
+  new Date(iso).toLocaleString("sv-SE", { timeZone: zone }).replace(" ", "T").slice(0, 16);
+
+/** Moves a `YYYY-MM-DDTHH:mm` value by whole minutes. The value has no zone, so it is shifted as plain clock time. */
+export const shiftLocal = (value: string, minutes: number) =>
+  new Date(new Date(`${value}:00Z`).getTime() + minutes * 60000).toISOString().slice(0, 16);
+
+export const clockMinutes = (value: string) => new Date(`${value}:00Z`).getTime() / 60000;

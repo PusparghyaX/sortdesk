@@ -1,7 +1,10 @@
 "use client"
 
 // The shift as a line from start to end: how much of it has gone, where "now" is, and
-// the cut-offs of the next trucks as pins coloured like the trucks table.
+// the cut-offs of the next trucks as pins coloured like the trucks table. Names are written only
+// where they fit: the riskiest trucks first, the rest show their name on hover.
+const LABEL_GAP_PX = 70
+import { useEffect, useRef, useState } from "react"
 import { hhmm } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
 import type { Summary, Trip } from "@/lib/api"
@@ -19,32 +22,53 @@ export function ShiftTimeline({ summary, trips = [] }: { summary: Summary; trips
     .map((trip, i) => ({ trip, i, pos: at(trip.cutoff) }))
     .filter((p) => p.pos >= 0 && p.pos <= 100)
     .sort((a, b) => a.pos - b.pos)
+  const box = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const watch = new ResizeObserver(() => setWidth(el.clientWidth))
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
+  const labelled = new Set<Trip["trip_id"]>()
+  const taken: number[] = []
+  const byRisk = [...pins].sort((a, b) => b.trip.waiting_sort - a.trip.waiting_sort)
+  for (const { trip, pos } of byRisk) {
+    const px = (pos / 100) * width
+    if (taken.every((x) => Math.abs(x - px) >= LABEL_GAP_PX)) {
+      taken.push(px)
+      labelled.add(trip.trip_id)
+    }
+  }
   const hours: number[] = []
   for (let h = Math.ceil(start / 3600000) * 3600000; h <= end; h += 3600000) hours.push(h)
 
+  // an hour label needs about 60 px; on a narrow screen every second or third hour is written
+  const every = Math.max(1, Math.ceil((60 * Math.max(1, hours.length - 1)) / Math.max(1, width)))
   return (
-    <div className="relative pb-1 pt-9" aria-label={t("timeline_title")} role="img">
-      {/* truck cut-off pins, labels alternate above so neighbours do not overlap */}
-      {pins.map(({ trip, i, pos }, k) => {
-        const tone = i === 0 ? "high" : trip.waiting_sort >= worst * 0.7 ? "mid" : "ok"
-        return (
-          <div key={trip.trip_id} className="absolute top-0 -translate-x-1/2" style={{ left: `${pos}%` }}>
+    <div ref={box} className="relative pb-1 pt-7" aria-label={t("timeline_title")} role="img">
+      {pins
+        .filter(({ trip }) => labelled.has(trip.trip_id))
+        .map(({ trip, i, pos }) => {
+          const tone = i === 0 ? "high" : trip.waiting_sort >= worst * 0.7 ? "mid" : "ok"
+          return (
             <span
+              key={trip.trip_id}
               className={cx(
-                "absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded px-1 text-[11px] font-medium",
-                k % 2 ? "top-3.5" : "top-0",
+                "absolute top-0 -translate-x-1/2 whitespace-nowrap text-[11px] font-medium",
                 tone === "high"
                   ? "text-red-600 dark:text-red-400"
                   : tone === "mid"
                     ? "text-amber-700 dark:text-amber-400"
                     : "text-gray-500 dark:text-gray-400",
               )}
+              style={{ left: `${pos}%` }}
             >
               {trip.hub_th}
             </span>
-          </div>
-        )
-      })}
+          )
+        })}
       <div className="relative h-3 rounded-full bg-gray-100 dark:bg-gray-900">
         <div className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-indigo-200 to-indigo-500 dark:from-indigo-950 dark:to-indigo-500" style={{ width: `${now}%` }} />
         {shiftEnd < 100 && (
@@ -65,7 +89,7 @@ export function ShiftTimeline({ summary, trips = [] }: { summary: Summary; trips
       </div>
       <div className="relative mt-1.5 h-9 text-[11px] text-gray-500 dark:text-gray-400">
         {hours.map((h, k) => (
-          <span
+          k % every ? null : <span
             key={h}
             className={cx("num absolute", k === 0 ? "" : k === hours.length - 1 && h === end ? "-translate-x-full" : "-translate-x-1/2")}
             style={{ left: `${((h - start) / (end - start)) * 100}%` }}

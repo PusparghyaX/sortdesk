@@ -1,6 +1,8 @@
 "use client"
 
 // Layout and classes follow the Sidebar of Tremor's Dashboard template (MIT); the content is sortdesk's.
+import { useSyncExternalStore } from "react"
+import { AskCard } from "@/components/AskCard"
 import { Logo } from "@/components/Logo"
 import { Badge } from "@/components/Badge"
 import { Button } from "@/components/Button"
@@ -114,17 +116,27 @@ function Controls() {
   )
 }
 
+const wide = "(min-width: 1024px)"
+const watchWide = (notify: () => void) => {
+  const q = window.matchMedia(wide)
+  q.addEventListener("change", notify)
+  return () => q.removeEventListener("change", notify)
+}
+
 export function Sidebar() {
   const { t } = useI18n()
+  // the ask box is mounted once, in the sidebar on wide screens and in the menu drawer on narrow ones
+  const desktop = useSyncExternalStore(watchWide, () => window.matchMedia(wide).matches, () => false)
   return (
     <>
       {/* sidebar (lg+) */}
       <nav aria-label={t("nav_label")} className="hidden lg:fixed lg:inset-y-0 lg:z-50 lg:flex lg:w-72 lg:flex-col">
         <aside className="flex grow flex-col gap-y-6 overflow-y-auto border-r border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-950">
           <Brand />
-          <div className="flex flex-1 flex-col">
+          <div className="flex flex-col">
             <NavLinks />
           </div>
+          <div className="flex-1">{desktop && <AskCard />}</div>
           <DemoScene />
           <Controls />
         </aside>
@@ -147,6 +159,7 @@ export function Sidebar() {
             <DrawerBody>
               <nav aria-label={t("nav_label")} className="flex flex-1 flex-col gap-y-8">
                 <NavLinks onNavigate large />
+                {!desktop && <AskCard />}
                 <Controls />
               </nav>
             </DrawerBody>

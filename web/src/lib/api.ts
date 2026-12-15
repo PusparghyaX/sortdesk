@@ -95,6 +95,8 @@ export const api = {
   ask: (question: string, as_of: string) => call<Answer>("/api/ask", post({ question, as_of })),
   moves: (as_of: string) => call<Moves>("/api/moves", post({ as_of })),
   overview: (as_of: string) => call<Overview>(`/api/overview?as_of=${encodeURIComponent(as_of)}`),
+  hourly: (as_of: string, hours: number) =>
+    call<HourPoint[]>(`/api/hourly?as_of=${encodeURIComponent(as_of)}&hours=${hours}`),
   summary: (as_of: string) => call<Summary>(`/api/summary?as_of=${encodeURIComponent(as_of)}`),
   decide: (threadId: string, approve: boolean) =>
     call<{ status: string; outbox_id: number | null }>(`/api/approvals/${threadId}`, post({ approve })),
@@ -107,6 +109,7 @@ export type Overview = {
   summary: Summary
   trips: Trip[]
   hourly: HourPoint[]
+  first_departure: string | null
   heads: Record<string, number>
   simulated: boolean
 }

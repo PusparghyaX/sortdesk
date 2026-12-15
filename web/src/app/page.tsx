@@ -1,12 +1,10 @@
 "use client"
 
-import { useState } from "react"
-import { AskCard } from "@/components/AskCard"
+
 import { FloorMap } from "@/components/FloorMap"
 import { ShiftTimeline } from "@/components/ShiftTimeline"
 import { HourlyCards } from "@/components/HourlyCards"
 import { Kpi } from "@/components/Kpi"
-import { Notice } from "@/components/Notice"
 import { Outbox } from "@/components/Outbox"
 import { PageHeader } from "@/components/PageHeader"
 import { TrucksCard } from "@/components/TrucksCard"
@@ -18,8 +16,6 @@ import { Loading } from "@/components/Illustrations"
 export default function Desk() {
   const { t } = useI18n()
   const { data, error, loading } = useOverview()
-  const [notice, setNotice] = useState<string | null>(null)
-  const [outboxVersion, setOutboxVersion] = useState(0)
 
   const hourly = data?.hourly ?? []
   const points = (pick: "received" | "dispatched" | "backlog") =>
@@ -28,12 +24,13 @@ export default function Desk() {
   const before = hourly.at(-2)
   const delta = last && before ? last.backlog - before.backlog : 0
   const s = data?.summary
+  const first = data?.first_departure ? hhmm(data.first_departure) : null
+  const nothingLeft = s?.dispatched === 0 && first
 
   return (
     <div className="flex flex-col gap-8">
       <PageHeader title={t("nav_desk")} summary={s} />
       {s && <ShiftTimeline summary={s} trips={data?.trips} />}
-      <Notice message={notice} />
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
           {t("failed", { why: error })}
@@ -54,6 +51,7 @@ export default function Desk() {
             label={t("k_out")}
             value={s?.dispatched ?? 0}
             note={t("k_out_note")}
+            hint={nothingLeft ? t("none_left", { at: first }) : undefined}
             series={points("dispatched")}
             seriesLabel={t("line_out")}
             color="indigo"
@@ -86,7 +84,7 @@ export default function Desk() {
                   ))}
                 </ul>
               ) : (
-                t("no_late")
+                nothingLeft ? t("none_late", { at: first }) : t("no_late")
               )
             }
           />
@@ -98,13 +96,7 @@ export default function Desk() {
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0">{data ? <TrucksCard trips={data.trips} asOf={data.as_of} /> : <Placeholder />}</div>
         <div className="flex flex-col gap-6">
-          <AskCard
-            onDecided={(m) => {
-              setNotice(m)
-              setOutboxVersion((v) => v + 1)
-            }}
-          />
-          <Outbox version={outboxVersion} />
+          <Outbox version={0} />
         </div>
       </section>
 

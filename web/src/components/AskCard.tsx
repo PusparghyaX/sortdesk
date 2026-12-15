@@ -11,13 +11,16 @@ import { useAsOf } from "@/lib/as-of"
 import { useI18n } from "@/lib/i18n"
 import { useRequest } from "@/lib/use-request"
 import { Loading } from "@/components/Illustrations"
+import { Notice } from "@/components/Notice"
+import { OUTBOX_CHANGED } from "@/components/Outbox"
 
 /** The AI question box. The answer, its numbers' tables and the draft to confirm all stay in this card. */
-export function AskCard({ onDecided }: { onDecided: (message: string) => void }) {
+export function AskCard() {
   const { t } = useI18n()
   const { asOf } = useAsOf()
   const [question, setQuestion] = useState<string | null>(null)
   const text = question ?? t("question_default")
+  const [notice, setNotice] = useState<string | null>(null)
   const req = useRequest<Answer>()
   const a = req.data
 
@@ -25,22 +28,24 @@ export function AskCard({ onDecided }: { onDecided: (message: string) => void })
     <Card id="ask" className="flex flex-col">
       <h2 className="font-semibold text-gray-900 dark:text-gray-50">{t("ask_title")}</h2>
       <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{t("ask_hint")}</p>
+      <div className="mt-3 empty:hidden"><Notice message={notice} /></div>
       <form
         className="mt-4 flex flex-col gap-2"
         onSubmit={(e) => {
           e.preventDefault()
+          setNotice(null)
           req.run(() => api.ask(text, asOf))
         }}
       >
         <Input
-          id="question"
+          id="ask-question"
           aria-label={t("question")}
           value={text}
           onChange={(e) => setQuestion(e.target.value)}
           maxLength={500}
           required
         />
-        <Button id="go" type="submit" disabled={req.loading || !asOf}>
+        <Button id="ask-go" type="submit" disabled={req.loading || !asOf}>
           {t("ask")}
         </Button>
       </form>
@@ -59,7 +64,7 @@ export function AskCard({ onDecided }: { onDecided: (message: string) => void })
       </div>
 
       {(req.loading || req.error || a) && (
-        <div id="result" className="mt-5 border-t border-gray-200 pt-4 dark:border-gray-800">
+        <div id="ask-result" className="mt-5 border-t border-gray-200 pt-4 dark:border-gray-800">
           {req.loading ? (
             <Loading label={t("loading")} />
           ) : req.error ? (
@@ -69,13 +74,13 @@ export function AskCard({ onDecided }: { onDecided: (message: string) => void })
           ) : a ? (
             <>
               <p
-                id="answer"
+                id="ask-answer"
                 aria-live="polite"
                 className={`whitespace-pre-line text-sm leading-relaxed ${a.kind === "answer" ? "text-gray-900 dark:text-gray-50" : "text-gray-500 dark:text-gray-400"}`}
               >
                 {a.text}
               </p>
-              <div id="source" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+              <div id="ask-source" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
                 {a.source && (
                   <span>
                     {t("figures_from")} <span className="font-mono">{a.source}</span>
@@ -84,7 +89,7 @@ export function AskCard({ onDecided }: { onDecided: (message: string) => void })
                 <Badge variant="neutral">{a.model ? t("answered_by", { model: a.model }) : t("answered_sql")}</Badge>
               </div>
               {a.numbers.length > 0 && (
-                <details id="numbers" className="mt-3 text-sm">
+                <details id="ask-numbers" className="mt-3 text-sm">
                   <summary className="cursor-pointer text-indigo-600 dark:text-indigo-400">
                     {t("where_numbers")}
                   </summary>
@@ -101,12 +106,14 @@ export function AskCard({ onDecided }: { onDecided: (message: string) => void })
               {a.draft && (
                 <div className="mt-4">
                   <Approval
+                    id="ask-approval"
                     key={a.thread_id}
                     threadId={a.thread_id}
                     draft={a.draft}
                     onDone={(m) => {
                       req.clear()
-                      onDecided(m)
+                      setNotice(m)
+                      window.dispatchEvent(new Event(OUTBOX_CHANGED))
                     }}
                   />
                 </div>

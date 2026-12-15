@@ -16,6 +16,7 @@ export function Kpi({
   color = "indigo",
   seriesLabel,
   extra,
+  hint,
 }: {
   label: string
   value: number
@@ -24,6 +25,7 @@ export function Kpi({
   badgeVariant?: Variant
   series?: { label: string; value: number }[]
   extra?: React.ReactNode
+  hint?: string
   color?: AvailableChartColorsKeys
   seriesLabel: string
 }) {
@@ -53,6 +55,7 @@ export function Kpi({
       ) : (
         <div className="mt-4 h-24 text-sm text-gray-500 dark:text-gray-400">{extra}</div>
       )}
+      {hint && <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{hint}</p>}
     </div>
   )
 }

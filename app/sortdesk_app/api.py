@@ -1,15 +1,16 @@
 """HTTP API and the one page that uses it. Run with `make app`."""
 
 import logging
+import math
 import os
 import threading
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_core.runnables import RunnableConfig
@@ -185,8 +186,19 @@ class Overview(BaseModel):
     summary: dict[str, Any]
     trips: list[tools.TripRisk]
     hourly: list[tools.HourPoint]
+    first_departure: datetime | None
     heads: dict[str, int]
     simulated: bool
+
+
+@app.get("/api/hourly")
+def hourly(as_of: datetime, hours: int = Query(12, ge=1, le=72)) -> list[tools.HourPoint]:
+    """The charts' zoom and pan: the last `hours` hours up to `as_of`."""
+    try:
+        with db.connect() as conn:
+            return tools.hourly_flow(conn, _local(as_of), hours=hours)
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 
 
 @app.get("/api/overview")
@@ -194,11 +206,15 @@ def overview(as_of: datetime) -> Overview:
     at = _local(as_of)
     try:
         with db.connect() as conn:
+            shift = summary.end_of_shift(conn, at)
+            # the charts cover the chosen shift, from its first hour to `as_of`
+            shift_hours = max(1, math.ceil((at - shift["shift_start"]) / timedelta(hours=1)))
             return Overview(
                 as_of=at.isoformat(),
-                summary=dict(summary.end_of_shift(conn, at)),
+                summary=dict(shift),
                 trips=tools.trips_at_risk(conn, at, hours=3, limit=8),
-                hourly=tools.hourly_flow(conn, at),
+                hourly=tools.hourly_flow(conn, at, hours=shift_hours),
+                first_departure=tools.first_planned_departure(conn, shift["shift_start"]),
                 heads=tools.heads(conn, at),
                 simulated=True,
             )

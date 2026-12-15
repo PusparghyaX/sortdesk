@@ -12,7 +12,9 @@ export function Approval({
   threadId,
   draft,
   onDone,
+  id = "approval",
 }: {
+  id?: string
   threadId: string
   draft: string
   onDone: (message: string) => void
@@ -34,7 +36,7 @@ export function Approval({
   }
 
   return (
-    <Card id="approval" className="border-amber-500 dark:border-amber-500/60">
+    <Card id={id} className="border-amber-500 dark:border-amber-500/60">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-semibold text-gray-900 dark:text-gray-50">{t("draft_title")}</h3>
         <Badge variant="warning">{t("waiting_confirm")}</Badge>

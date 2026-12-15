@@ -240,7 +240,10 @@ def test_the_hourly_flow_matches_the_raw_scans_and_ends_at_the_shift_backlog(con
 @pytest.mark.db
 def test_the_overview_carries_what_the_page_shows_on_opening():
     got = TestClient(api.app).get("/api/overview", params={"as_of": "2026-12-01T20:40"}).json()
-    assert got["simulated"] is True and len(got["hourly"]) == 12
+    assert got["simulated"] is True
+    # the charts run over the chosen shift (15:00 to 20:40 is six hourly points), not a fixed 12 hours
+    assert [h["hour"][11:16] for h in got["hourly"]] == ["15:00", "16:00", "17:00", "18:00", "19:00", "20:00"]
+    assert got["first_departure"] is not None
     assert got["summary"]["backlog"] == got["hourly"][-1]["backlog"]
     waiting = [t["waiting_sort"] for t in got["trips"]]
     assert waiting == sorted(waiting, reverse=True) and got["trips"]

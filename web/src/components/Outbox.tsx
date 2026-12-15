@@ -6,13 +6,22 @@ import { api, type OutboxRow } from "@/lib/api"
 import { useI18n } from "@/lib/i18n"
 import { EmptyBin } from "@/components/Illustrations"
 
+export const OUTBOX_CHANGED = "sortdesk:outbox-changed"
+
 /** The messages the lead has confirmed. They wait in a queue; LINE is not connected yet. */
 export function Outbox({ version }: { version: number }) {
   const { t } = useI18n()
   const [rows, setRows] = useState<OutboxRow[]>([])
+  const [pushed, setPushed] = useState(0)
+  // the ask box lives in the sidebar, so it tells the list by event that a message was confirmed
+  useEffect(() => {
+    const bump = () => setPushed((n) => n + 1)
+    window.addEventListener(OUTBOX_CHANGED, bump)
+    return () => window.removeEventListener(OUTBOX_CHANGED, bump)
+  }, [])
   useEffect(() => {
     api.outbox().then(setRows).catch(() => setRows([]))
-  }, [version])
+  }, [version, pushed])
   return (
     <Card>
       <h2 className="font-semibold text-gray-900 dark:text-gray-50">{t("outbox_title")}</h2>

@@ -173,6 +173,18 @@ def hourly_flow(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 12)
         return list(cur.fetchall())  # type: ignore[arg-type]
 
 
+# TODO(Narinthon): PLACEHOLDER KPI SQL. The plan only (planned_departure), never what happened after `as_of`.
+FIRST_DEPARTURE_SQL = "select min(planned_departure) as first from kpi.truck where planned_departure > %(start)s"
+
+
+def first_planned_departure(conn: psycopg.Connection[Any], shift_start: datetime) -> datetime | None:
+    """When the first truck of the shift is planned to leave."""
+    with conn.cursor() as cur:
+        cur.execute(FIRST_DEPARTURE_SQL, {"start": shift_start})
+        row: Any = cur.fetchone()
+        return row["first"]
+
+
 def data_range(conn: psycopg.Connection[Any]) -> tuple[datetime, datetime]:
     """First and last truck cut-off in the data."""
     with conn.cursor() as cur:

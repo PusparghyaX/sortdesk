@@ -137,8 +137,8 @@ def open_page(page: Page, name: str):
 
 
 def ask(page: Page):
-    page.click("#go")
-    expect(page.locator("#approval")).to_be_visible()
+    page.click("#ask-go")
+    expect(page.locator("#ask-approval")).to_be_visible()
 
 
 def suggest_moves(page: Page):
@@ -147,29 +147,31 @@ def suggest_moves(page: Page):
     expect(page.locator("#approval")).to_be_visible()
 
 
-def press(page: Page, name: str):
-    page.locator("#approval").get_by_role("button", name=name, exact=True).click()
+def press(page: Page, name: str, approval: str = "#approval"):
+    page.locator(approval).get_by_role("button", name=name, exact=True).click()
 
 
 def test_the_question_is_answered_with_numbers_and_their_tables(page, outbox):
     ask(page)
-    expect(page.locator("#answer")).to_contain_text("นครราชสีมา")
-    expect(page.locator("#answer")).to_contain_text("367")
-    expect(page.locator("#numbers")).to_contain_text("kpi.parcel_progress (waiting_sort)")
-    expect(page.locator("#source")).to_contain_text("ตอบโดย replay")
-    expect(page.locator("#approval")).to_contain_text("[ข้อมูลจำลอง]")
+    expect(page.locator("#ask-answer")).to_contain_text("นครราชสีมา")
+    expect(page.locator("#ask-answer")).to_contain_text("367")
+    expect(page.locator("#ask-numbers")).to_contain_text("kpi.parcel_progress (waiting_sort)")
+    expect(page.locator("#ask-source")).to_contain_text("ตอบโดย replay")
+    expect(page.locator("#ask-approval")).to_contain_text("[ข้อมูลจำลอง]")
     assert outbox.queued() == 0
 
 
-@pytest.mark.parametrize("name, button", [("ห้องคุมกะ", "go"), ("ย้ายคน", "plan")])
-def test_a_rejected_draft_leaves_the_outbox_empty(page, outbox, name, button):
+@pytest.mark.parametrize(
+    "name, button, approval", [("ห้องคุมกะ", "ask-go", "#ask-approval"), ("ย้ายคน", "plan", "#approval")]
+)
+def test_a_rejected_draft_leaves_the_outbox_empty(page, outbox, name, button, approval):
     open_page(page, name)
     page.click(f"#{button}")
-    expect(page.locator("#approval")).to_be_visible()
+    expect(page.locator(approval)).to_be_visible()
     assert outbox.queued() == 0  # nothing leaves while it waits for the lead
-    press(page, "ยกเลิก")
+    press(page, "ยกเลิก", approval)
     expect(page.get_by_text("ยกเลิกแล้ว ไม่มีอะไรถูกส่ง")).to_be_visible()
-    expect(page.locator("#approval")).to_be_hidden()
+    expect(page.locator(approval)).to_be_hidden()
     assert outbox.queued() == 0
 
 
@@ -204,10 +206,27 @@ def test_the_desk_shows_the_shift_before_anyone_asks(page):
     expect(page.locator("#approval")).to_be_hidden()
 
 
+def test_the_time_control_and_chart_zoom_change_what_is_shown(page):
+    expect(page.locator("#trips")).to_be_visible(timeout=20_000)
+    page.get_by_role("button", name="ย้อนกลับ 15m").click()
+    expect(page.locator("#as_of")).to_have_value("2026-12-13T20:25")
+    page.get_by_role("slider").fill("0")  # the start of the shift
+    expect(page.locator("#as_of")).to_have_value("2026-12-13T15:00")
+    page.get_by_role("button", name="เดินหน้า 1h").click()
+    expect(page.locator("#as_of")).to_have_value("2026-12-13T16:00")
+
+    page.get_by_role("button", name="ซูมออก").click()
+    expect(page.get_by_text("12 ชม. ถึง 16:00")).to_be_visible(timeout=20_000)
+    page.get_by_role("button", name="เลื่อนไปก่อนหน้า").click()
+    expect(page.get_by_text("12 ชม. ถึง 10:00")).to_be_visible()
+    page.get_by_role("button", name="กลับค่าเริ่มต้น").click()
+    expect(page.get_by_text("ทั้งกะ")).to_be_visible()
+
+
 def test_the_summary_is_shown_without_a_button_and_sends_nothing(page, outbox):
     page.fill("#as_of", "2026-12-01T23:00")  # inside every load
     open_page(page, "สรุปปลายกะ")
-    expect(page.locator("#shift")).to_have_text("กะ 15:00–23:00")
+    expect(page.locator("#shift")).to_have_text("กะ 15:00–23:00", timeout=20_000)  # the overview takes a while
     expect(page.locator("#cards")).to_contain_text("ค้างในศูนย์")
     expect(page.locator("#result")).to_contain_text("สรุปกะ 15:00–23:00 · ข้อมูลจำลอง")
     expect(page.locator("#source")).to_contain_text("kpi.confirmed_move")
@@ -229,7 +248,9 @@ def test_a_narrow_screen_does_not_scroll_sideways(browser, site):
     narrow = browser.new_page(viewport={"width": 390, "height": 800})
     narrow.goto(site)
     narrow.wait_for_load_state("networkidle")
-    narrow.click("#go")
-    expect(narrow.locator("#approval")).to_be_visible()
+    narrow.get_by_role("button", name="เปิดเมนู").click()  # the ask box is in the menu on narrow screens
+    expect(narrow.get_by_role("dialog")).to_be_visible()
+    narrow.click("#ask-go")
+    expect(narrow.locator("#ask-approval")).to_be_visible()
     assert narrow.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     narrow.close()
