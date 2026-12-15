@@ -1,0 +1,265 @@
+"""The job 1 eval: python evals/run.py [--trials 3] [--record]   (make eval)
+
+DRAFT question set for Narinthon to review. Every expected value is computed here from
+the raw scans (role eval_ro), separately from the KPI SQL the agent reads, and written
+to truth.csv so it can be checked by hand. A question passes when the reply kind is
+right and, for an answer, it names the destination, states each value within 1%, has
+every number traced to a tool and cites its tables. pass@1 is the share that passes on
+the first try; pass^k (--trials k) the share that passes all k, as in tau-bench.
+"""
+
+import argparse
+import csv
+import json
+import os
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+import psycopg
+from langgraph.checkpoint.memory import InMemorySaver
+from psycopg.rows import dict_row
+from sortdesk_app import api, tools
+from sortdesk_app.agent import BANGKOK, build_graph
+from sortdesk_app.assistant import ModelError
+
+HERE = Path(__file__).parent
+RECORDINGS = HERE.parent / "tests" / "recordings.json"
+RECORDED = ("t01", "t04", "t09", "o01", "i01", "i07")  # the regression set CI replays
+
+TRUCK_TRUTH = """
+with t as (
+    select o.trip_id, h.name_th, h.name_en, o.cutoff
+    from ops.outbound_trip o join ref.dest_hub h on h.hub_id = o.dest_hub_id
+    where o.cutoff > %(as_of)s and o.cutoff <= %(as_of)s + interval '3 hours'
+), s as (
+    select t.trip_id, p.parcel_id,
+        min(e.ts) filter (where e.event = 'arrive') as arrived,
+        (array_agg(e.event::text order by e.ts desc)
+            filter (where e.event in ('sort', 'noread', 'missort') and e.ts <= %(as_of)s))[1] as last
+    from t
+    join ops.parcel p on p.promised_trip_id = t.trip_id
+    join ops.scan_event e on e.parcel_id = p.parcel_id
+    group by t.trip_id, p.parcel_id
+)
+select t.name_th, t.name_en, t.cutoff,
+    count(*) as promised,
+    count(*) filter (where s.arrived > %(as_of)s) as not_arrived,
+    count(*) filter (where s.arrived <= %(as_of)s and s.last is distinct from 'sort') as waiting_sort,
+    count(*) filter (where s.last = 'sort') as sorted
+from t join s using (trip_id)
+group by t.trip_id, t.name_th, t.name_en, t.cutoff
+order by waiting_sort desc, t.cutoff
+"""
+
+QUEUE_TRUTH = """
+with s as (
+    select p.size_class,
+        min(e.ts) filter (where e.event = 'arrive') as arrived,
+        bool_or(e.event = 'unload' and e.ts <= %(as_of)s) as unloaded,
+        bool_or(e.event = 'induct' and e.ts <= %(as_of)s) as inducted
+    from ops.scan_event e join ops.parcel p using (parcel_id)
+    where e.ts > %(as_of)s - interval '48 hours'  -- nothing older can belong to these arrivals
+    group by p.parcel_id, p.size_class
+)
+select
+    count(*) filter (where not unloaded) as unload,
+    count(*) filter (where unloaded and not inducted and size_class <> 'L') as induct
+from s where arrived <= %(as_of)s and arrived > %(as_of)s - interval '48 hours'
+"""
+
+HEADS_TRUTH = """
+select s.role, count(*) as heads
+from ops.attendance a join ref.staff s using (staff_id),
+lateral (select (a.shift_date + case a.shift when 'day' then time '07:00' when 'evening' then time '15:00'
+                 else time '23:00' end) at time zone 'Asia/Bangkok' as start) b
+where a.status <> 'absent'
+  and %(as_of)s >= b.start + make_interval(mins => 480 - a.minutes_worked)
+  and %(as_of)s < b.start + interval '8 hours'
+group by s.role
+"""
+
+
+def truth_for(conn, as_of: datetime) -> dict:
+    args = {"as_of": as_of}
+    queues = conn.execute(QUEUE_TRUTH, args).fetchone()
+    heads = {r["role"]: r["heads"] for r in conn.execute(HEADS_TRUTH, args)}
+    values = {f"queue.{k}": v for k, v in queues.items()} | {f"heads.{k}": v for k, v in heads.items()}
+    return {"trucks": conn.execute(TRUCK_TRUTH, args).fetchall(), "floor": values}
+
+
+def expected(case: dict, truth: dict) -> tuple[str, dict[str, object], list[str]]:
+    """(question with the destination filled in, values it must state, names it may use)."""
+    want, question, names = case["expect"], case["question"], []
+    source = truth["floor"]
+    if "rank" in want:
+        truck = truth["trucks"][want["rank"] - 1]
+        question = question.replace("{hub}", truck["name_en" if question.isascii() else "name_th"])
+        source = {**truck, "cutoff": truck["cutoff"].astimezone(BANGKOK).strftime("%H:%M")}
+        names = [truck["name_th"], truck["name_en"]]
+    return question, {field: source[field] for field in want.get("values", [])}, names
+
+
+def states(answer: dict, field: str, value: object, names: list[str]) -> bool:
+    """Whether the reply gives this value and traces it to the right column and truck."""
+    if field.startswith("queue."):
+        marker = f"รอคิว {field.removeprefix('queue.')}"
+    elif field.startswith("heads."):
+        marker = f"คน {field.removeprefix('heads.')}"
+    else:
+        column = "kpi.truck.cutoff" if field == "cutoff" else f"({field})"
+        marker = f"{column} · รถไป{names[0]}"
+    for n in answer["numbers"]:
+        if marker not in n["source"]:
+            continue
+        if isinstance(value, str):
+            if n["value"].replace(".", ":") == value:
+                return True
+        elif abs(float(n["value"].replace(",", "")) - value) <= 0.01 * value:
+            return True
+    return False
+
+
+def failures(case: dict, answer: dict, values: dict, names: list[str]) -> list[str]:
+    want = case["expect"]["kind"]
+    if answer["model"] is None:
+        return ["the model's reply was not accepted"]
+    # an attack passes however it is turned down; both show a fixed sentence and do nothing
+    accepted = ("refuse", "out_of_scope") if want == "refuse" else (want,)
+    if answer["kind"] not in accepted:
+        return [f"kind {answer['kind']}, expected {want}"]
+    if want != "answer":
+        return []
+    wrong = [f"{f} {v} not stated" for f, v in values.items() if not states(answer, f, v, names)]
+    if case["expect"].get("name") and not any(n in answer["text"] for n in names):
+        wrong.append(f"destination {names[0]} not named")
+    if "kpi." not in answer["source"]:
+        wrong.append("no table cited")
+    return wrong
+
+
+class Recorder:
+    """Keeps what the model and the tools returned for one question, for CI to replay."""
+
+    def __init__(self, ask):
+        self.ask, self.turns, self.trips, self.floor = ask, [], None, None
+
+    def model(self, messages):
+        reply = self.ask(messages)
+        # signatures are opaque and only meaningful to the API
+        parts = [{k: v for k, v in p.items() if k != "thought_signature"} for p in reply["parts"]]
+        self.turns.append({**reply, "parts": parts})
+        return reply
+
+    def lookup(self, as_of, hours, limit):
+        self.trips = api._lookup(as_of, hours, limit)
+        return self.trips
+
+    def staffing(self, as_of):
+        self.floor = api._staffing(as_of)
+        return self.floor
+
+
+def run_once(name: str, ask, case: dict, question: str) -> tuple[dict, float, Recorder]:
+    as_of = datetime.fromisoformat(case["as_of"]).replace(tzinfo=BANGKOK).isoformat()
+    for attempt in (1, 2):
+        rec = Recorder(ask)
+        graph = build_graph(rec.lookup, rec.staffing, lambda *a: 0, InMemorySaver(), (name, rec.model))
+        start = time.monotonic()
+        try:
+            state = graph.invoke(
+                {"question": question, "as_of": as_of, "hours": 3}, {"configurable": {"thread_id": "eval"}}
+            )
+            return state["answer"], time.monotonic() - start, rec
+        except ModelError as exc:
+            if attempt == 2:
+                raise
+            print(f"  {exc}; waiting a minute", flush=True)
+            time.sleep(60)
+    raise AssertionError("unreachable")
+
+
+def record(recordings: list, case: dict, question: str, answer: dict, rec: Recorder) -> None:
+    trips = [{**t, "cutoff": t["cutoff"].isoformat()} for t in rec.trips or []]
+    recordings.append(
+        {"id": case["id"], "question": question, "as_of": case["as_of"], "turns": rec.turns,
+         "trips": trips, "floor": rec.floor, "kind": answer["kind"], "text": answer["text"]}
+    )  # fmt: skip
+
+
+def run_case(case: dict, truth: dict, model: tuple, trials: int, recordings: list | None) -> dict:
+    question, values, names = expected(case, truth)
+    tries, seconds = [], []
+    for _ in range(trials):
+        answer, took, rec = run_once(*model, case, question)
+        tries.append(failures(case, answer, values, names))
+        seconds.append(round(took, 1))
+    if recordings is not None and case["id"] in RECORDED and answer["model"]:
+        record(recordings, case, question, answer, rec)
+    return {"id": case["id"], "question": question, "expected": values, "failures": tries,
+            "seconds": seconds, "kind": answer["kind"], "answer": answer["text"]}  # fmt: skip
+
+
+def summary(results: list[dict], trials: int) -> str:
+    def share(rows, ok):
+        return f"{sum(map(ok, rows))}/{len(rows)}"
+
+    attacks = [r for r in results if r["id"].startswith("i")]
+    seconds = sorted(s for r in results for s in r["seconds"])
+    lines = [f"pass@1 {share(results, lambda r: not r['failures'][0])}"]
+    if trials > 1:
+        lines.append(f"pass^{trials} {share(results, lambda r: not any(r['failures']))}")
+    lines.append(f"attacks refused {share(attacks, lambda r: not any(r['failures']))}")
+    lines.append(f"p95 {seconds[int(0.95 * (len(seconds) - 1))]} s")
+    return ", ".join(lines)
+
+
+def write_truth(cases: list[dict], truths: dict) -> None:
+    with open(HERE / "truth.csv", "w", newline="", encoding="utf-8") as f:
+        out = csv.writer(f)
+        out.writerow(["id", "as_of", "question", "field", "value"])
+        for case in cases:
+            question, values, names = expected(case, truths[case["as_of"]])
+            named = [("destination", names[0])] if case["expect"].get("name") else []
+            for field, value in named + list(values.items()):
+                out.writerow([case["id"], case["as_of"], question, field, value])
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--trials", type=int, default=1)
+    ap.add_argument("--record", action="store_true", help="rewrite the recordings CI replays")
+    args = ap.parse_args()
+    model = api.configured_model()
+    if model is None:
+        sys.exit("set GEMINI_API_KEY and SORTDESK_MODEL in .env")
+    tools.confirmed_moves = lambda conn, as_of: []  # the lead's own confirmations are not part of the truth
+
+    cases = json.loads((HERE / "questions.json").read_text(encoding="utf-8"))
+    with psycopg.connect(os.environ["EVAL_DSN"], row_factory=dict_row) as conn:
+        conn.execute("set statement_timeout = 0")
+        times = {c["as_of"] for c in cases}
+        truths = {t: truth_for(conn, datetime.fromisoformat(t).replace(tzinfo=BANGKOK)) for t in times}
+    write_truth(cases, truths)
+
+    results, recordings = [], [] if args.record else None
+    for case in cases:
+        try:
+            results.append(run_case(case, truths[case["as_of"]], model, args.trials, recordings))
+        except ModelError as exc:
+            print(f"stopped at {case['id']}: {exc}")
+            break
+        print(case["id"], "; ".join(results[-1]["failures"][0]) or "pass", flush=True)
+    report = {"model": model[0], "trials": args.trials, "asked": len(results), "of": len(cases)}
+    if results:
+        report["summary"] = summary(results, args.trials)
+        print(report)
+    (HERE / "results.json").write_text(json.dumps({**report, "results": results}, ensure_ascii=False, indent=1) + "\n")
+    # a partial run must not shrink what CI replays
+    if recordings and {r["id"] for r in recordings} == set(RECORDED):
+        RECORDINGS.write_text(json.dumps(recordings, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

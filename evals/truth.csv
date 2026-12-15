@@ -1,0 +1,27 @@
+id,as_of,question,field,value
+t01,2026-12-13T20:40,รถเที่ยวไหนเสี่ยงออกไม่ทันรอบ,destination,นครราชสีมา
+t01,2026-12-13T20:40,รถเที่ยวไหนเสี่ยงออกไม่ทันรอบ,waiting_sort,367
+t02,2026-12-13T20:40,"Which truck is most at risk of missing its cut-off, and why?",destination,นครราชสีมา
+t02,2026-12-13T20:40,"Which truck is most at risk of missing its cut-off, and why?",waiting_sort,367
+t03,2026-12-13T20:40,รถคันที่เสี่ยงที่สุดตัดรอบกี่โมง และเหลือรอคัดกี่ชิ้น,destination,นครราชสีมา
+t03,2026-12-13T20:40,รถคันที่เสี่ยงที่สุดตัดรอบกี่โมง และเหลือรอคัดกี่ชิ้น,cutoff,21:25
+t03,2026-12-13T20:40,รถคันที่เสี่ยงที่สุดตัดรอบกี่โมง และเหลือรอคัดกี่ชิ้น,waiting_sort,367
+t04,2026-12-13T20:40,รถไปเชียงใหม่ ยังรอคัดกี่ชิ้น,waiting_sort,335
+t05,2026-12-13T20:40,รถไปขอนแก่น ต้องขึ้นของทั้งหมดกี่ชิ้น,promised,3631
+t06,2026-12-13T20:40,How many parcels for the Nakhon Ratchasima truck are already sorted?,sorted,4224
+t07,2026-12-13T20:40,รถไปเชียงใหม่ ตัดรอบกี่โมง,cutoff,21:05
+t08,2026-12-13T20:40,ของรถไปนครราชสีมา ยังมาไม่ถึงศูนย์กี่ชิ้น,not_arrived,0
+t09,2026-12-13T20:40,ตอนนี้คิวป้อนสายพานมีกี่ชิ้น,queue.induct,7096
+t10,2026-12-13T20:40,How many parcels are still waiting to be unloaded?,queue.unload,31365
+t11,2026-12-13T20:40,ตอนนี้มีคนขนลงกี่คน,heads.unload,10
+t12,2026-12-13T20:40,How many people are on induct right now?,heads.induct,4
+t13,2026-12-13T18:00,รถเที่ยวไหนน่าห่วงที่สุดตอนนี้,destination,สงขลา
+t13,2026-12-13T18:00,รถเที่ยวไหนน่าห่วงที่สุดตอนนี้,waiting_sort,397
+t14,2026-12-12T20:00,Which destination still has the most parcels waiting to be sorted?,destination,อุดรธานี
+t14,2026-12-12T20:00,Which destination still has the most parcels waiting to be sorted?,waiting_sort,57
+t15,2026-12-01T20:40,รถคันไหนจะไม่ทัน,destination,อุดรธานี
+t15,2026-12-01T20:40,รถคันไหนจะไม่ทัน,waiting_sort,8
+t16,2026-12-13T23:30,ใน 3 ชั่วโมงข้างหน้า รถคันไหนรอคัดเยอะสุด กี่ชิ้น,destination,สมุทรปราการ
+t16,2026-12-13T23:30,ใน 3 ชั่วโมงข้างหน้า รถคันไหนรอคัดเยอะสุด กี่ชิ้น,waiting_sort,1842
+t17,2026-12-08T21:00,รถไปชลบุรี จะทันไหม เหลืออะไรค้างบ้าง,waiting_sort,253
+t18,2026-12-12T20:00,Why is the Buriram truck at risk?,waiting_sort,33

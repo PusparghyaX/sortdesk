@@ -2,7 +2,7 @@
 RUN = docker compose run --rm dev
 DEMO_DAYS ?= 14
 
-.PHONY: build db data data-small data-demo kpi app demo down lint test check
+.PHONY: build db data data-small data-demo kpi app demo down lint test check eval
 
 build:         ## the image with all Python dependencies
 	docker compose build dev
@@ -37,5 +37,8 @@ lint:
 
 test:
 	$(RUN) pytest -q
+
+eval: db       ## the 30 questions against the real model (needs .env; uses quota)
+	docker compose run --rm eval python evals/run.py
 
 check: lint test

@@ -8,6 +8,7 @@ What to build and why: SPEC.md. Tech choices: docs/adr/.
 - `make data-demo` (to 13 Dec), `make data` (28 days): load data, then `make kpi`
 - `make kpi` builds every dbt model: `staging`, `mart` and `kpi`
 - `make check`: ruff, mypy and pytest in the dev container. Run it before every commit.
+- `make eval`: the job 1 questions against the real model. `evals/run.py --record` refreshes the replies CI replays.
 - One test: `docker compose run --rm dev pytest tests/test_app.py -q -k <name>`
 - Add a package: `docker compose run --rm --no-deps dev uv add <name>`, then `make build`
 
