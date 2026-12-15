@@ -6,6 +6,8 @@ from typing import Any
 import psycopg
 from typing_extensions import TypedDict
 
+from .planner import Move, shift_end
+
 SOURCE = "kpi.parcel_progress, kpi.truck"
 
 
@@ -110,6 +112,23 @@ def heads(conn: psycopg.Connection[Any], as_of: datetime) -> dict[str, int]:
         cur.execute(HEADS_SQL, {"as_of": as_of})
         rows: list[Any] = cur.fetchall()
     return {r["role"]: r["heads"] for r in rows}
+
+
+# moves confirmed so far in the shift running at as_of
+CONFIRMED_SQL = """
+select moves
+from kpi.confirmed_move
+where moves_until = %(until)s and moves_from <= %(as_of)s
+order by moves_from
+"""
+
+
+def confirmed_moves(conn: psycopg.Connection[Any], as_of: datetime) -> list[list[Move]]:
+    """One list of moves per confirmation still in effect at `as_of` (timezone-aware)."""
+    with conn.cursor() as cur:
+        cur.execute(CONFIRMED_SQL, {"as_of": as_of, "until": shift_end(as_of)})
+        rows: list[Any] = cur.fetchall()
+    return [r["moves"] for r in rows]
 
 
 def data_range(conn: psycopg.Connection[Any]) -> tuple[datetime, datetime]:

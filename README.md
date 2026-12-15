@@ -84,6 +84,12 @@ the people there at that moment. It moves people only from a stage that still cl
 within the hour, and says which stages stay behind. It does not count parcels still on
 their way, a stopped sorter, loading, or who is trained for what.
 
+A confirmed move counts in the heads from the time it was asked about until that shift
+ends (07:00, 15:00 or 23:00). A suggestion made before another move of the same shift
+was confirmed can no longer be confirmed. Loading data again ends the effect of every
+move; restart the app afterwards so that no older suggestion is still waiting. A database
+created before confirmed moves existed needs one `make data-demo && make kpi`.
+
 ## Tables
 
 | schema | what |

@@ -153,3 +153,13 @@ create table if not exists app.outbox (
   approved_at timestamptz not null default now(),
   sent_at     timestamptz
 );
+-- A confirmed staff move also counts towards the stations' heads, from the moment it
+-- was asked about until that shift ends. Null on any other message.
+alter table app.outbox add column if not exists moves jsonb;
+alter table app.outbox add column if not exists moves_from timestamptz;
+alter table app.outbox add column if not exists moves_until timestamptz;
+-- A data load replaces the floor those moves were made on, so they stop counting.
+update app.outbox set moves = null, moves_from = null, moves_until = null where moves is not null;
+-- The agent reads kpi only, so it sees the confirmed moves (not the messages) through this.
+create or replace view kpi.confirmed_move as
+  select moves, moves_from, moves_until from app.outbox where moves is not null;

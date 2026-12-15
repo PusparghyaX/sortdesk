@@ -5,8 +5,9 @@ from datetime import datetime
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from sortdesk_app import api, tools
+from sortdesk_app import api, outbox, tools
 from sortdesk_app.agent import BANGKOK, answer
+from sortdesk_app.planner import Move
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
 TRIP: tools.TripRisk = {
@@ -59,13 +60,15 @@ def client(monkeypatch):
         seen["as_of"] = as_of
         return [TRIP]
 
-    def fake_add(thread_id, message):
+    def fake_add(thread_id, message, effect=None):
+        seen.setdefault("effects", []).append(effect)
         seen.setdefault("queued", []).append(message)
         return len(seen["queued"])
 
     monkeypatch.setattr(api.db, "connect", lambda: FakeConn())
     monkeypatch.setattr(api.tools, "trips_at_risk", fake_trips)
     monkeypatch.setattr(api.outbox, "add", fake_add)
+    monkeypatch.setattr(api.tools, "confirmed_moves", lambda conn, as_of: [])
     c = TestClient(api.app)
     c.seen = seen
     return c
@@ -197,3 +200,41 @@ def test_a_time_without_staff_data_is_not_called_fine(client, monkeypatch):
     monkeypatch.setattr(api.tools, "heads", lambda conn, as_of: {})
     s = client.post("/api/moves", json={"as_of": "2027-03-01T20:40"}).json()
     assert "ไม่มีข้อมูล" in s["text"] and s["draft"] is None
+
+
+SHIFT_END = datetime(2026, 12, 13, 23, 0, tzinfo=BANGKOK)
+ONE_MOVE: Move = {
+    "from_role": "manual_sort",
+    "to_role": "induct",
+    "people": 1,
+    "hours_before": 1.4,
+    "hours_after": 1.0,
+}
+
+
+def test_a_confirmed_move_counts_in_the_heads(client, monkeypatch):
+    monkeypatch.setattr(api.tools, "confirmed_moves", lambda conn, as_of: [[ONE_MOVE]])
+    s = suggest(client, monkeypatch, BEHIND)
+    assert s["heads"] == {"unload": 4, "induct": 4, "manual_sort": 1}
+    assert "นับการย้ายที่ยืนยันแล้ว: คัดมือ → ป้อนสายพาน 1 คน" in s["text"]
+
+
+def test_the_effect_of_a_confirmed_move_lasts_to_the_end_of_its_shift(client, monkeypatch):
+    s = suggest(client, monkeypatch, BEHIND)
+    decide(client, s["thread_id"], True)
+    assert client.seen["effects"] == [
+        {"moves": s["moves"], "since": AS_OF.isoformat(), "until": SHIFT_END.isoformat(), "seen": 0}
+    ]
+
+
+def test_a_stale_suggestion_cannot_be_confirmed(client, monkeypatch):
+    s = suggest(client, monkeypatch, BEHIND)
+
+    def refuse(*args):
+        raise outbox.Stale
+
+    monkeypatch.setattr(api.outbox, "add", refuse)
+    r = decide(client, s["thread_id"], True)
+    assert r.status_code == 409
+    assert "คำแนะนำนี้ไม่ได้นับ" in r.json()["detail"]
+    assert decide(client, s["thread_id"], True).status_code == 404

@@ -6,6 +6,8 @@ the data has no loading speed. The plan is to replace it with CP-SAT.
 """
 
 import math
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from typing_extensions import TypedDict
 
@@ -23,6 +25,21 @@ class Move(TypedDict):
     # to clear the queue at `to_role`, assuming every listed move is made
     hours_before: float | None  # None: nobody there to work it
     hours_after: float
+
+
+def shift_end(at: datetime) -> datetime:
+    """End of the shift running at `at`: day 07-15, evening 15-23, night 23-07 (Bangkok)."""
+    local = at.astimezone(ZoneInfo("Asia/Bangkok"))
+    hour = next((h for h in (7, 15, 23) if local.hour < h), 31)
+    return local.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(hours=hour)
+
+
+def after_moves(heads: dict[str, int], moves: list[Move]) -> dict[str, int]:
+    now = dict(heads)
+    for m in moves:
+        now[m["from_role"]] = now.get(m["from_role"], 0) - m["people"]
+        now[m["to_role"]] = now.get(m["to_role"], 0) + m["people"]
+    return now
 
 
 def _hours(role: str, queue: int, heads: int) -> float:
@@ -103,10 +120,7 @@ class Behind(TypedDict):
 
 def still_behind(queues: dict[str, int], heads: dict[str, int], moves: list[Move]) -> list[Behind]:
     """Stages that still need more than an hour after the moves."""
-    now = {r: heads.get(r, 0) for r in queues}
-    for m in moves:
-        now[m["from_role"]] -= m["people"]
-        now[m["to_role"]] += m["people"]
+    now = after_moves({r: heads.get(r, 0) for r in queues}, moves)
     hours = {r: _hours(r, queues[r], now[r]) for r in queues}
     return [
         # rounded up so that a late stage never reads as exactly one hour

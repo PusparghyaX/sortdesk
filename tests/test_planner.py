@@ -1,4 +1,8 @@
-from sortdesk_app.planner import still_behind, suggest_moves
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+from sortdesk_app.planner import after_moves, shift_end, still_behind, suggest_moves
 
 
 def test_moves_a_spare_person_to_the_stage_that_is_behind():
@@ -64,3 +68,26 @@ def test_a_full_stage_is_reported_as_full_and_hours_round_up():
     queues = {"unload": 0, "induct": 10300, "manual_sort": 0}
     [stage] = still_behind(queues, {"unload": 10, "induct": 6, "manual_sort": 3}, [])
     assert stage == {"role": "induct", "hours": 1.1, "full": True}
+
+
+@pytest.mark.parametrize(
+    ("at", "end"),
+    [
+        ((13, 7, 0), (13, 15)),
+        ((13, 14, 59), (13, 15)),
+        ((13, 15, 0), (13, 23)),
+        ((13, 23, 0), (14, 7)),
+        ((14, 6, 59), (14, 7)),
+    ],
+)
+def test_a_shift_ends_at_the_next_changeover(at, end):
+    bangkok = ZoneInfo("Asia/Bangkok")
+    day, hour, minute = at
+    assert shift_end(datetime(2026, 12, day, hour, minute, tzinfo=bangkok)) == datetime(2026, 12, *end, tzinfo=bangkok)
+
+
+def test_moves_change_who_is_where_without_touching_the_original():
+    heads = {"induct": 3, "manual_sort": 2}
+    move = {"from_role": "manual_sort", "to_role": "induct", "people": 1, "hours_before": 1.4, "hours_after": 1.0}
+    assert after_moves(heads, [move]) == {"induct": 4, "manual_sort": 1}
+    assert heads == {"induct": 3, "manual_sort": 2}

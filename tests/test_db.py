@@ -3,11 +3,13 @@
 make data-small && make kpi && make test
 """
 
+import os
 from datetime import datetime, timedelta
 
 import psycopg
 import pytest
-from sortdesk_app import db, outbox, tools
+from fastapi.testclient import TestClient
+from sortdesk_app import api, db, outbox, tools
 from sortdesk_app.agent import BANGKOK
 
 pytestmark = pytest.mark.db
@@ -103,3 +105,43 @@ def test_outbox_role_can_only_use_the_outbox(conn):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             writer.execute("select 1 from kpi.truck limit 1")
         writer.rollback()
+
+
+@pytest.fixture
+def clean_up_moves(conn):
+    """Removes what the test confirms: the app's roles cannot delete, so this uses the loader's."""
+    dsn = os.environ.get("SORTDESK_DSN", "postgresql://postgres:postgres@localhost:5432/sortdesk")
+
+    def delete():
+        with psycopg.connect(dsn) as admin:
+            admin.execute("delete from app.outbox where moves_until >= '2031-01-01'")
+
+    delete()
+    yield
+    delete()
+
+
+def test_a_move_is_confirmed_once_and_then_counts_for_the_rest_of_the_shift(clean_up_moves, monkeypatch):
+    # a date no load reaches, so a lead's own confirmations are not in the way
+    heads = {"unload": 4, "induct": 3, "manual_sort": 2}
+    monkeypatch.setattr(api.tools, "queues", lambda c, at: {"unload": 0, "induct": 7000, "manual_sort": 0})
+    monkeypatch.setattr(api.tools, "heads", lambda c, at: heads)
+    client = TestClient(api.app)
+
+    def suggest(at):
+        return client.post("/api/moves", json={"as_of": at}).json()
+
+    def confirm(suggestion):
+        return client.post(f"/api/approvals/{suggestion['thread_id']}", json={"approve": True})
+
+    first, second = suggest("2031-01-05T20:40"), suggest("2031-01-05T20:40")
+    assert confirm(first).status_code == 200
+    assert confirm(second).status_code == 409
+    after = suggest("2031-01-05T22:59")
+    # 7,000 parcels need one person from manual sort and one from unloading
+    assert after["heads"] == {"unload": 3, "induct": 5, "manual_sort": 1}
+    assert suggest("2031-01-05T23:00")["heads"] == heads
+    # before the confirmation nothing of it is known, but it can no longer be contradicted
+    earlier = suggest("2031-01-05T20:00")
+    assert earlier["heads"] == heads
+    assert confirm(earlier).status_code == 409

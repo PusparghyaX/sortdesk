@@ -15,8 +15,8 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field, StrictBool
 
 from . import db, outbox, tools
-from .agent import BANGKOK, build_graph
-from .planner import Move
+from .agent import BANGKOK, Floor, build_graph
+from .planner import Move, after_moves
 
 app = FastAPI(title="sortdesk")
 
@@ -26,13 +26,16 @@ def _lookup(as_of: datetime, hours: int) -> list[tools.TripRisk]:
         return tools.trips_at_risk(conn, as_of, hours=hours)
 
 
-def _staffing(as_of: datetime) -> tuple[dict[str, int], dict[str, int]]:
+def _staffing(as_of: datetime) -> Floor:
     with db.connect() as conn:
-        return tools.queues(conn, as_of), tools.heads(conn, as_of)
+        queues, heads = tools.queues(conn, as_of), tools.heads(conn, as_of)
+        counted = tools.confirmed_moves(conn, as_of)
+    confirmed = [m for moves in counted for m in moves]
+    return {"queues": queues, "heads": after_moves(heads, confirmed), "confirmed": confirmed, "seen": len(counted)}
 
 
-def _queue(thread_id: str, message: str) -> int:
-    return outbox.add(thread_id, message)
+def _queue(thread_id: str, message: str, effect: outbox.Effect | None) -> int:
+    return outbox.add(thread_id, message, effect)
 
 
 # TODO: paused approvals live in memory, so a restart forgets them. Use a Postgres
@@ -139,6 +142,9 @@ def decide(thread_id: str, decision: Decision) -> DecisionResponse:
             raise HTTPException(status_code=404, detail="ไม่มีรายการที่รอยืนยัน")
         try:
             state = graph.invoke(Command(resume=decision.approve), _config(thread_id))
+        except outbox.Stale as exc:
+            detail = "กะนี้มีการยืนยันย้ายคนที่คำแนะนำนี้ไม่ได้นับ กดเสนอใหม่ด้วยเวลาหลังการยืนยันล่าสุด"
+            raise HTTPException(status_code=409, detail=detail) from exc
         except Exception as exc:
             raise HTTPException(status_code=503, detail="บันทึกไม่สำเร็จ ลองถามใหม่อีกครั้ง") from exc
     if not decision.approve:

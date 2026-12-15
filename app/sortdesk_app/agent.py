@@ -10,7 +10,7 @@ fixed queries. The only way to reach `queue` is through the interrupt in `approv
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 from zoneinfo import ZoneInfo
 
 from langchain_core.runnables import RunnableConfig
@@ -19,13 +19,14 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
-from .planner import Behind, Move, still_behind, suggest_moves
+from .outbox import Effect
+from .planner import Behind, Move, shift_end, still_behind, suggest_moves
 from .tools import SOURCE, TripRisk
 
 BANGKOK = ZoneInfo("Asia/Bangkok")
 SIMULATED_TAG = "[ข้อมูลจำลอง]"
 ROLE_TH = {"unload": "ขนลง", "induct": "ป้อนสายพาน", "manual_sort": "คัดมือ"}
-MOVES_SOURCE = "kpi.parcel_progress, kpi.staff_on_shift"
+MOVES_SOURCE = "kpi.parcel_progress, kpi.staff_on_shift, kpi.confirmed_move"
 
 
 class Answer(TypedDict):
@@ -47,14 +48,20 @@ class MovesAnswer(TypedDict):
     model: str | None
 
 
+class Floor(TypedDict):
+    queues: dict[str, int]
+    heads: dict[str, int]  # with the confirmed moves already applied
+    confirmed: list[Move]  # this shift's, in effect at as_of
+    seen: int  # how many confirmations that is
+
+
 class State(TypedDict, total=False):
     kind: str  # "moves", otherwise the truck question
     question: str
     as_of: str
     hours: int
     trips: list[TripRisk]
-    queues: dict[str, int]
-    heads: dict[str, int]
+    floor: Floor
     answer: Answer | MovesAnswer
     draft: str | None
     approved: bool
@@ -103,6 +110,10 @@ def draft_message(as_of: datetime, trips: list[TripRisk]) -> str | None:
     )
 
 
+def _list_moves(moves: list[Move]) -> str:
+    return " และ ".join(f"{ROLE_TH[m['from_role']]} → {ROLE_TH[m['to_role']]} {m['people']} คน" for m in moves)
+
+
 def _describe_moves(moves: list[Move]) -> str:
     """ "ย้าย คัดมือ 1 คนไปป้อนสายพาน (เคลียร์ใน 1.4 → 0.9 ชม.)", grouped by where people go."""
     parts = []
@@ -136,23 +147,41 @@ def _moves_text(when: str, moves: list[Move], behind: list[Behind]) -> str:
 
 def _compose_moves(state: State) -> State:
     as_of = datetime.fromisoformat(state["as_of"])
-    moves = suggest_moves(state["queues"], state["heads"])
+    floor = state["floor"]
+    queues, heads, confirmed = floor["queues"], floor["heads"], floor["confirmed"]
     when = f"ณ {_hhmm(as_of)}"
-    if state["heads"]:
-        text = _moves_text(when, moves, still_behind(state["queues"], state["heads"], moves))
-    else:
+    moves: list[Move] = []
+    if not heads:
         text = f"{when} ไม่มีข้อมูลคนเข้างาน จึงแนะนำการย้ายคนไม่ได้"
+    else:
+        moves = suggest_moves(queues, heads)
+        text = _moves_text(when, moves, still_behind(queues, heads, moves))
+    if confirmed:
+        text += f" · นับการย้ายที่ยืนยันแล้ว: {_list_moves(confirmed)}"
     draft = f"{SIMULATED_TAG} {when} ขอให้{_describe_moves(moves)}" if moves else None
     result: MovesAnswer = {
         "as_of": as_of.astimezone(BANGKOK).isoformat(),
         "text": text,
         "moves": moves,
-        "queues": state["queues"],
-        "heads": state["heads"],
+        "queues": queues,
+        "heads": heads,
         "source": MOVES_SOURCE,
         "model": None,
     }
     return {"answer": result, "draft": draft}
+
+
+def _effect(state: State) -> Effect | None:
+    """What queueing this answer changes on the floor; the truck message changes nothing."""
+    if state.get("kind") != "moves":
+        return None
+    as_of = datetime.fromisoformat(state["as_of"])
+    return {
+        "moves": cast(MovesAnswer, state["answer"])["moves"],
+        "since": state["as_of"],
+        "until": shift_end(as_of).isoformat(),
+        "seen": state["floor"]["seen"],
+    }
 
 
 def _approval(state: State) -> State:
@@ -163,23 +192,22 @@ def _approval(state: State) -> State:
 
 def build_graph(
     lookup: Callable[[datetime, int], list[TripRisk]],
-    staffing: Callable[[datetime], tuple[dict[str, int], dict[str, int]]],
-    queue: Callable[[str, str], int],
+    staffing: Callable[[datetime], Floor],
+    queue: Callable[[str, str, Effect | None], int],
     checkpointer: BaseCheckpointSaver[Any],
 ) -> CompiledStateGraph[State, Any, State, State]:
-    """`lookup` and `staffing` read the KPIs; `queue(thread_id, message)` stores an approved message."""
+    """`lookup` and `staffing` read the floor; `queue(thread_id, message, effect)` stores an approved message."""
 
     def lookup_node(state: State) -> State:
         return {"trips": lookup(datetime.fromisoformat(state["as_of"]), state["hours"])}
 
     def staffing_node(state: State) -> State:
-        queues, heads = staffing(datetime.fromisoformat(state["as_of"]))
-        return {"queues": queues, "heads": heads}
+        return {"floor": staffing(datetime.fromisoformat(state["as_of"]))}
 
     def queue_node(state: State, config: RunnableConfig) -> State:
         message = state["draft"]
         assert message is not None
-        return {"outbox_id": queue(config["configurable"]["thread_id"], message)}
+        return {"outbox_id": queue(config["configurable"]["thread_id"], message, _effect(state))}
 
     graph = StateGraph(State)
     graph.add_node("lookup", lookup_node)
