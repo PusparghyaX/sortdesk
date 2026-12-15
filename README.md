@@ -9,9 +9,9 @@ public.
 
 **Status:** work in progress. A thin path runs end to end: simulator, placeholder dbt
 models in the `kpi` schema, a LangGraph graph that answers "which truck still has the
-most parcels waiting", a page, and a confirm step before a message is queued. There is
-no language model yet, nothing is sent to LINE, and the KPI SQL and simulator are
-placeholders to be rewritten. What it should do is in [SPEC.md](SPEC.md), why it is
+most parcels waiting" and suggests which people to move, a page, and a confirm step
+before a message is queued. There is no language model yet, nothing is sent to LINE,
+and the KPI SQL, the move rule and the simulator are placeholders to be rewritten. What it should do is in [SPEC.md](SPEC.md), why it is
 built this way in [docs/adr](docs/adr), and how to work on it in
 [docs/development.md](docs/development.md).
 
@@ -50,7 +50,7 @@ Needs Docker and `make`. Python and every library stay inside containers.
 make demo        # build, load 30 Nov - 13 Dec, build the KPI models, start the page
 ```
 
-Then open http://localhost:8000, press ถาม, and confirm or cancel the drafted message.
+Then open http://localhost:8000, press ถาม or เสนอย้ายคน, and confirm or cancel the drafted message.
 The first run takes several minutes; each later run reloads the data.
 
 ```bash
@@ -78,6 +78,11 @@ simulator -> ref, ops -> dbt -> kpi -> LangGraph -> page
 | `agent_ro` | `select` on `kpi` only, 5 s per statement |
 | `outbox_writer` | `select` and `insert` on `app.outbox` only |
 | `eval_ro` | read everything, including the answer key |
+
+The move rule looks at the parcels waiting at unloading, induct and manual sort and
+the people there at that moment. It moves people only from a stage that still clears
+within the hour, and says which stages stay behind. It does not count parcels still on
+their way, a stopped sorter, loading, or who is trained for what.
 
 ## Tables
 
