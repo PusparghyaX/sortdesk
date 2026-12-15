@@ -22,6 +22,7 @@ import { RiMenuLine, RiMoonLine, RiSunLine } from "@remixicon/react"
 import { useTheme } from "next-themes"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { DemoScene } from "@/components/DemoScene"
 
 const navigation: { key: Key; href: string; icon: typeof SorterIcon }[] = [
   { key: "nav_desk", href: "/", icon: SorterIcon },
@@ -124,6 +125,7 @@ export function Sidebar() {
           <div className="flex flex-1 flex-col">
             <NavLinks />
           </div>
+          <DemoScene />
           <Controls />
         </aside>
       </nav>

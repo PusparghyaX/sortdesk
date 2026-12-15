@@ -14,6 +14,7 @@ import { useI18n, type Key } from "@/lib/i18n"
 import { useOverview } from "@/lib/use-overview"
 import { useRequest } from "@/lib/use-request"
 import { Loading } from "@/components/Illustrations"
+import { MovesDiagram } from "@/components/MovesDiagram"
 
 const stages = ["unload", "induct", "manual_sort", "load"] as const
 
@@ -85,6 +86,7 @@ export default function MovesPage() {
               <p id="source" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
                 {t("figures_from")} <span className="font-mono">{m.source}</span>
               </p>
+              <MovesDiagram moves={m.moves} heads={m.heads} />
               {m.draft && (
                 <div className="mt-4">
                   <Approval

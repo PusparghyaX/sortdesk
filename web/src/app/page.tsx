@@ -2,7 +2,8 @@
 
 import { useState } from "react"
 import { AskCard } from "@/components/AskCard"
-import { FloorCard } from "@/components/FloorCard"
+import { FloorMap } from "@/components/FloorMap"
+import { ShiftTimeline } from "@/components/ShiftTimeline"
 import { HourlyCards } from "@/components/HourlyCards"
 import { Kpi } from "@/components/Kpi"
 import { Notice } from "@/components/Notice"
@@ -31,6 +32,7 @@ export default function Desk() {
   return (
     <div className="flex flex-col gap-8">
       <PageHeader title={t("nav_desk")} summary={s} />
+      {s && <ShiftTimeline summary={s} trips={data?.trips} />}
       <Notice message={notice} />
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
@@ -91,6 +93,8 @@ export default function Desk() {
         </dl>
       </section>
 
+      {data && <FloorMap queues={data.summary.queues} heads={data.heads} trips={data.trips} />}
+
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0">{data ? <TrucksCard trips={data.trips} asOf={data.as_of} /> : <Placeholder />}</div>
         <div className="flex flex-col gap-6">
@@ -100,13 +104,12 @@ export default function Desk() {
               setOutboxVersion((v) => v + 1)
             }}
           />
-          {data && <FloorCard queues={data.summary.queues} heads={data.heads} />}
+          <Outbox version={outboxVersion} />
         </div>
       </section>
 
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-3">
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <HourlyCards hourly={hourly} />
-        <Outbox version={outboxVersion} />
       </section>
     </div>
   )

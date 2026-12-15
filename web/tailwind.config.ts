@@ -11,6 +11,8 @@ const config: Config = {
       keyframes: {
         // the loading belt: parcels move one spacing (40 units) and repeat
         belt: { from: { transform: "translateX(0)" }, to: { transform: "translateX(40px)" } },
+        // dashes on a belt line move along it
+        flow: { to: { strokeDashoffset: "-20" } },
         hide: {
           from: { opacity: "1" },
           to: { opacity: "0" },
@@ -49,6 +51,7 @@ const config: Config = {
       },
       animation: {
         belt: "belt 1.2s linear infinite",
+        flow: "flow 1s linear infinite",
         hide: "hide 150ms cubic-bezier(0.16, 1, 0.3, 1)",
         slideDownAndFade:
           "slideDownAndFade 150ms cubic-bezier(0.16, 1, 0.3, 1)",
