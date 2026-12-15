@@ -37,7 +37,7 @@
   .badge { font-size: 12px; font-weight: 500; border: 1px solid hsl(var(--border)); border-radius: 999px;
            padding: 1px 9px; white-space: nowrap; }
   .badge.warn { color: hsl(var(--warning)); border-color: currentColor; }
-  form { display: grid; grid-template-columns: 1fr 200px auto auto; gap: 8px; }
+  form { display: grid; grid-template-columns: 1fr 200px auto auto auto; gap: 8px; }
   input, button { font: inherit; color: inherit; height: 36px; min-width: 0; padding: 0 12px;
                   border-radius: calc(var(--radius) - 2px); border: 1px solid hsl(var(--border));
                   background: hsl(var(--background)); }
@@ -46,7 +46,7 @@
                    border-color: hsl(var(--primary)); }
   button:disabled { opacity: .5; cursor: default; }
   :focus-visible { outline: 2px solid hsl(var(--muted-foreground)); outline-offset: 2px; }
-  #cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  #cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
   #cards .card { background: linear-gradient(to top, hsl(var(--primary) / .05), hsl(var(--card))); }
   #cards span { display: block; }
   #cards b { display: block; font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -81,6 +81,7 @@
     <input id="as_of" type="datetime-local" aria-label="เวลาที่ถาม" required>
     <button id="go" class="primary" type="submit">ถาม</button>
     <button id="plan" type="button">เสนอย้ายคน</button>
+    <button id="wrap" type="button">สรุปปลายกะ</button>
   </form>
 
   <section class="card" id="result" hidden>
@@ -241,11 +242,11 @@ async function send(url, payload, show) {
   $("answer").textContent = "กำลังดูข้อมูล…";
   $("result").hidden = false;
   try {
-    const r = await fetch(url, {
+    const r = payload ? await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    });
+    }) : await fetch(url);
     const a = await r.json();
     if (!r.ok) throw new Error(typeof a.detail === "string" ? a.detail : "คำขอไม่ถูกต้อง");
     $("answer").textContent = a.text;
@@ -269,6 +270,23 @@ $("ask").addEventListener("submit", (ev) => {
 $("plan").addEventListener("click", () => {
   if ($("as_of").reportValidity()) {
     send("/api/moves", { as_of: $("as_of").value }, showStages);
+  }
+});
+
+function showSummary(a) {
+  a.source = a.sources.join(", ");
+  a.model = null;
+  showCards([
+    ["เข้า (ชิ้น)", fmt.format(a.received), `กะ ${hhmm(a.shift_start)}–${hhmm(a.shift_end)}`],
+    ["ออก (ชิ้น)", fmt.format(a.dispatched), "ออกจากศูนย์แล้ว"],
+    ["ค้างในศูนย์ (ชิ้น)", fmt.format(a.backlog), "ยังไม่ออกจากศูนย์"],
+    ["รถออกช้า (เที่ยว)", fmt.format(a.late_trucks.length), `ย้ายคนที่ยืนยัน ${fmt.format(a.confirmations)} ครั้ง`],
+  ]);
+}
+
+$("wrap").addEventListener("click", () => {
+  if ($("as_of").reportValidity()) {
+    send(`/api/summary?as_of=${encodeURIComponent($("as_of").value)}`, null, showSummary);
   }
 });
 

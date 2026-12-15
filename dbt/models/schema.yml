@@ -24,3 +24,13 @@ models:
         data_tests: [not_null, unique]
       - name: cutoff
         data_tests: [not_null]
+  - name: sorter_outage
+    description: Placeholder. Each time the sorter was down or slow.
+    columns:
+      - name: start_ts
+        data_tests: [not_null]
+  - name: planned_staff
+    description: Placeholder. People the labor plan wanted per role and shift, keyed by the shift end.
+    columns:
+      - name: until_ts
+        data_tests: [not_null]

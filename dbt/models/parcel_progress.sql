@@ -12,6 +12,7 @@ with scans as (
         min(ts) filter (where event = 'sort') as first_sorted_at,
         max(ts) filter (where event = 'sort') as sorted_at,
         max(trip_id) filter (where event = 'depart') as departed_trip_id,
+        min(ts) filter (where event = 'depart') as departed_at,
         min(ts) filter (where event = 'unload') as unloaded_at,
         min(ts) filter (where event = 'induct') as inducted_at,
         -- from this moment the parcel is waiting for a person at manual sort
@@ -28,6 +29,7 @@ select
     s.first_sorted_at,
     s.sorted_at,
     s.departed_trip_id,
+    s.departed_at,
     s.unloaded_at,
     s.inducted_at,
     s.exception_at,

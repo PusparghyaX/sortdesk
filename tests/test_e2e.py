@@ -185,3 +185,13 @@ def test_the_scene_from_question_to_confirmed_move(page, outbox):
     expect(page.locator("#cards")).to_contain_text("คนตอนนี้ 5")
     expect(page.locator("#approval")).to_be_hidden()
     assert outbox.queued() == 1
+
+
+def test_the_summary_is_shown_and_sends_nothing(page, outbox):
+    page.fill("#as_of", "2026-12-01T23:00")  # inside every load
+    page.click("#wrap")
+    expect(page.locator("#answer")).to_contain_text("สรุปกะ 15:00–23:00 · ข้อมูลจำลอง")
+    expect(page.locator("#cards")).to_contain_text("ค้างในศูนย์")
+    expect(page.locator("#source")).to_contain_text("kpi.confirmed_move")
+    expect(page.locator("#approval")).to_be_hidden()
+    assert outbox.queued() == 0

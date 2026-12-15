@@ -90,14 +90,27 @@ was confirmed can no longer be confirmed. Loading data again ends the effect of 
 move; restart the app afterwards so that no older suggestion is still waiting. A database
 created before confirmed moves existed needs one `make data-demo && make kpi`.
 
+## End-of-shift summary
+
+The button "สรุปปลายกะ" (or `GET /api/summary?as_of=...`) summarises the shift running at
+that time, or the one that has just ended when the time is its end (07:00, 15:00, 23:00):
+parcels in, parcels out, backlog with the stage queues, trucks that left more than 10
+minutes after the plan (or have not left) with the causes the data shows, and the moves the
+lead confirmed. There is no model in it: the text is built from the numbers, which are read
+from `kpi` with the same "as of" rule as the agent. Causes are the sorter's stopped or slow
+minutes in the three hours before cut-off, parcels still waiting to be sorted or not arrived
+at cut-off, and people fewer than the labour plan for the shift. When none applies it says
+the data does not give a cause. `tests/test_summary.py` checks the numbers against the raw scans.
+
 ## The agent
 
 Put `GEMINI_API_KEY` and `SORTDESK_MODEL` in `.env` (see `.env.example`), then
 `make app`. Without them, or when the model cannot be reached, the same questions are
 answered by a fixed query. Questions and the simulated numbers are sent to Google.
 
-The model can call two read-only tools, `trucks` and `floor`, and one `reply`. The time
-asked about is fixed by the server. Every number in a reply must be one a tool returned,
+The trucks due in the next three hours and the floor (queues, people) are read first and put in
+the message, so a question takes one model call. The model can call `trucks` again for a
+different number of hours, and `reply`. The time asked about is fixed by the server. Every number in a reply must be one a tool returned,
 and the page lists the table each came from; otherwise the reply is sent back once and
 then replaced by the fixed answer. A turned-down request shows a fixed sentence. The
 model never words or sends an outgoing message.

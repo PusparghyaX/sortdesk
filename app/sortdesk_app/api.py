@@ -16,7 +16,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field, StrictBool
 
-from . import db, outbox, tools
+from . import db, outbox, summary, tools
 from .agent import BANGKOK, Floor, State, build_graph
 from .assistant import Model, ModelError, Number, gemini
 from .planner import Move, after_moves
@@ -170,6 +170,16 @@ def decide(thread_id: str, decision: Decision) -> DecisionResponse:
     if not decision.approve:
         return DecisionResponse(status="rejected")
     return DecisionResponse(status="approved", outbox_id=state["outbox_id"])
+
+
+@app.get("/api/summary")
+def shift_summary(as_of: datetime) -> dict[str, Any]:
+    """The end-of-shift summary at `as_of`. Reading only, nothing is sent."""
+    try:
+        with db.connect() as conn:
+            return dict(summary.end_of_shift(conn, _local(as_of)))
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 
 
 @app.get("/api/outbox")
