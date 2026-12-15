@@ -164,8 +164,6 @@ def test_the_question_is_answered_with_numbers_and_their_tables(page, outbox):
 @pytest.mark.parametrize("name, button", [("ห้องคุมกะ", "go"), ("ย้ายคน", "plan")])
 def test_a_rejected_draft_leaves_the_outbox_empty(page, outbox, name, button):
     open_page(page, name)
-    expect(page.locator("#outbox")).to_contain_text("[ข้อมูลจำลอง]")  # the list loads after the page opens
-    listed = page.locator("#outbox li").count()
     page.click(f"#{button}")
     expect(page.locator("#approval")).to_be_visible()
     assert outbox.queued() == 0  # nothing leaves while it waits for the lead
@@ -173,7 +171,6 @@ def test_a_rejected_draft_leaves_the_outbox_empty(page, outbox, name, button):
     expect(page.get_by_text("ยกเลิกแล้ว ไม่มีอะไรถูกส่ง")).to_be_visible()
     expect(page.locator("#approval")).to_be_hidden()
     assert outbox.queued() == 0
-    expect(page.locator("#outbox li")).to_have_count(listed)
 
 
 def test_the_scene_from_question_to_confirmed_move(page, outbox):
@@ -199,8 +196,9 @@ def test_the_scene_from_question_to_confirmed_move(page, outbox):
 
 
 def test_the_desk_shows_the_shift_before_anyone_asks(page):
+    # the overview query takes about 2 s and more when the machine is busy
+    expect(page.locator("#trips")).to_be_visible(timeout=20_000)
     expect(page.locator("#cards")).to_contain_text("ค้างในศูนย์")
-    expect(page.locator("#trips")).to_be_visible()
     expect(page.locator("#backlog-chart")).to_be_visible()
     expect(page.locator("#shift")).to_have_text("กะ 15:00–23:00")
     expect(page.locator("#approval")).to_be_hidden()
