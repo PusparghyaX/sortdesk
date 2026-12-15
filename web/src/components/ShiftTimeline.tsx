@@ -14,7 +14,7 @@ const LABEL_GAP_PX = 70
 
 export function ShiftTimeline({ summary, trips = [] }: { summary: Summary; trips?: Trip[] }) {
   const { t } = useI18n()
-  const { setAsOf } = useAsOf()
+  const { asOf, setAsOf } = useAsOf()
   const start = new Date(summary.shift_start).getTime()
   const end = Math.max(new Date(summary.shift_end).getTime(), ...trips.map((x) => new Date(x.cutoff).getTime()))
   const at = (iso: string) => ((new Date(iso).getTime() - start) / (end - start)) * 100
@@ -84,6 +84,8 @@ export function ShiftTimeline({ summary, trips = [] }: { summary: Summary; trips
           max={spanMin}
           step={5}
           value={atMin}
+          // the line was drawn for an earlier time until the new data arrives; scrubbing from it would jump to the wrong day
+          disabled={localInput(summary.as_of) !== asOf}
           onChange={(e) => setAsOf(shiftLocal(first, Number(e.target.value)))}
           className="absolute -inset-y-2 z-0 h-7 w-full cursor-pointer opacity-0 focus-visible:opacity-100"
         />
