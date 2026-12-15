@@ -1,0 +1,45 @@
+"use client"
+
+import { createContext, useContext, useEffect, useState } from "react"
+import { api } from "@/lib/api"
+
+type Ctx = {
+  asOf: string
+  setAsOf: (v: string) => void
+  range: { first: string; last: string } | null
+  dbError: string | null
+}
+const AsOf = createContext<Ctx | null>(null)
+
+/** The moment every page asks about. It lives in the layout, so it survives moving between pages. */
+export function AsOfProvider({ children }: { children: React.ReactNode }) {
+  const [asOf, setAsOf] = useState("")
+  const [range, setRange] = useState<Ctx["range"]>(null)
+  const [dbError, setDbError] = useState<string | null>(null)
+
+  useEffect(() => {
+    api
+      .health()
+      .then((h) => {
+        setRange({ first: h.first_cutoff, last: h.last_cutoff })
+        // the demo scene is 13 Dec at 20:40 when the data has it, else the evening before the last cut-off
+        const demo = new Date("2026-12-13T20:40:00+07:00")
+        const last = new Date(h.last_cutoff)
+        const pick =
+          demo >= new Date(h.first_cutoff) && demo <= last
+            ? demo
+            : new Date(last.getTime() - 86400000)
+        const day = pick.toLocaleDateString("sv-SE", { timeZone: "Asia/Bangkok" })
+        setAsOf(`${day}T20:40`)
+      })
+      .catch((e: Error) => setDbError(e.message))
+  }, [])
+
+  return <AsOf.Provider value={{ asOf, setAsOf, range, dbError }}>{children}</AsOf.Provider>
+}
+
+export function useAsOf(): Ctx {
+  const ctx = useContext(AsOf)
+  if (!ctx) throw new Error("AsOfProvider is missing")
+  return ctx
+}

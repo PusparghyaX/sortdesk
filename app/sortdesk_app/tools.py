@@ -131,6 +131,48 @@ def confirmed_moves(conn: psycopg.Connection[Any], as_of: datetime) -> list[list
     return [r["moves"] for r in rows]
 
 
+# TODO(Narinthon): PLACEHOLDER KPI SQL. One point per hour ending at `as_of`; the last point is the
+# part hour up to as_of. Backlog uses the same 48 h window as the stage queues.
+HOURLY_SQL = """
+with last_hour as (
+    -- an as_of exactly on the hour belongs to the hour before it
+    select date_trunc('hour', %(as_of)s::timestamptz - interval '1 microsecond') as h
+), hours as (
+    select g.h, least(g.h + interval '1 hour', %(as_of)s) as upto
+    from last_hour,
+         generate_series(
+             last_hour.h - make_interval(hours => %(hours)s - 1), last_hour.h, interval '1 hour'
+         ) as g(h)
+)
+select hours.h as hour,
+    count(*) filter (where pp.arrived_at > hours.h and pp.arrived_at <= hours.upto)::int as received,
+    count(*) filter (where pp.departed_at > hours.h and pp.departed_at <= hours.upto)::int as dispatched,
+    count(*) filter (
+        where pp.arrived_at <= hours.upto and pp.arrived_at > hours.upto - interval '48 hours'
+          and (pp.departed_at is null or pp.departed_at > hours.upto)
+    )::int as backlog
+from hours
+join kpi.parcel_progress pp
+  on pp.arrived_at <= %(as_of)s and pp.arrived_at > hours.h - interval '48 hours'
+group by hours.h
+order by hours.h
+"""
+
+
+class HourPoint(TypedDict):
+    hour: datetime
+    received: int
+    dispatched: int
+    backlog: int
+
+
+def hourly_flow(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 12) -> list[HourPoint]:
+    """Parcels in, parcels out and backlog for each of the last `hours` hours up to `as_of` (timezone-aware)."""
+    with conn.cursor() as cur:
+        cur.execute(HOURLY_SQL, {"as_of": as_of, "hours": hours})
+        return list(cur.fetchall())  # type: ignore[arg-type]
+
+
 def data_range(conn: psycopg.Connection[Any]) -> tuple[datetime, datetime]:
     """First and last truck cut-off in the data."""
     with conn.cursor() as cur:

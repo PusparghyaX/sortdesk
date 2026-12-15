@@ -178,6 +178,34 @@ def shift_summary(as_of: datetime) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 
 
+class Overview(BaseModel):
+    """Everything the control-room page shows before anyone asks a question."""
+
+    as_of: str
+    summary: dict[str, Any]
+    trips: list[tools.TripRisk]
+    hourly: list[tools.HourPoint]
+    heads: dict[str, int]
+    simulated: bool
+
+
+@app.get("/api/overview")
+def overview(as_of: datetime) -> Overview:
+    at = _local(as_of)
+    try:
+        with db.connect() as conn:
+            return Overview(
+                as_of=at.isoformat(),
+                summary=dict(summary.end_of_shift(conn, at)),
+                trips=tools.trips_at_risk(conn, at, hours=3, limit=8),
+                hourly=tools.hourly_flow(conn, at),
+                heads=tools.heads(conn, at),
+                simulated=True,
+            )
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+
+
 @app.get("/api/outbox")
 def outbox_list() -> list[dict[str, Any]]:
     return outbox.recent()

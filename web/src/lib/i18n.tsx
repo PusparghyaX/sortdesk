@@ -1,0 +1,160 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
+
+export type Lang = "th" | "en";
+
+// UI labels only. Answers, drafts and the shift summary text are written by the API in Thai.
+const dict = {
+  simulated: { th: "ข้อมูลจำลอง", en: "Simulated data" },
+  brand_sub: { th: "ห้องคุมกะศูนย์คัดแยก", en: "Sort center shift desk" },
+  nav_desk: { th: "ห้องคุมกะ", en: "Shift desk" },
+  nav_moves: { th: "ย้ายคน", en: "Move people" },
+  nav_summary: { th: "สรุปปลายกะ", en: "Shift summary" },
+  nav_label: { th: "เมนูหลัก", en: "Main navigation" },
+  open_menu: { th: "เปิดเมนู", en: "Open menu" },
+  close: { th: "ปิด", en: "Close" },
+  lang: { th: "ภาษา", en: "Language" },
+  theme: { th: "สลับโหมดสว่าง/มืด", en: "Toggle light/dark" },
+  data_range: { th: "ข้อมูล {from} ถึง {to}", en: "Data {from} to {to}" },
+  db_down: { th: "ต่อฐานข้อมูลไม่ได้: {why}", en: "Cannot reach the database: {why}" },
+  as_of: { th: "ณ เวลา", en: "As of" },
+  as_of_hint: { th: "เวลาประเทศไทย ระบบไม่อ่านข้อมูลหลังเวลานี้", en: "Bangkok time. Nothing after this time is read." },
+  shift: { th: "กะ {from}–{to}", en: "Shift {from}–{to}" },
+  shift_partial: { th: "นับถึง {at} กะยังไม่จบ", en: "Counted to {at}, shift not over" },
+  loading: { th: "กำลังดูข้อมูล…", en: "Reading the data…" },
+  failed: { th: "ทำไม่สำเร็จ: {why}", en: "Failed: {why}" },
+  k_in: { th: "เข้า", en: "In" },
+  k_out: { th: "ออก", en: "Out" },
+  k_backlog: { th: "ค้างในศูนย์", en: "Backlog" },
+  k_late: { th: "รถออกช้า", en: "Late trucks" },
+  k_in_note: { th: "มาถึงศูนย์ในกะนี้", en: "Arrived this shift" },
+  k_out_note: { th: "ออกจากศูนย์แล้ว", en: "Left the hub" },
+  k_backlog_note: { th: "ยังไม่ออกจากศูนย์", en: "Not yet out of the hub" },
+  k_late_note: { th: "ช้าเกิน 10 นาที", en: "More than 10 min late" },
+  parcels: { th: "ชิ้น", en: "parcels" },
+  trips: { th: "เที่ยว", en: "trips" },
+  per_hour: { th: "ต่อชั่วโมง", en: "per hour" },
+  vs_prev_hour: { th: "จากชั่วโมงก่อน {n}", en: "from {n} an hour ago" },
+  trucks_title: { th: "รถที่กำลังจะตัดรอบ (3 ชม.ข้างหน้า)", en: "Trucks cutting off (next 3 h)" },
+  trucks_hint: {
+    th: "เรียงตามพัสดุที่ยังรอคัด มากสุดก่อน เหมือนที่ AI ใช้ตอบ",
+    en: "Sorted by parcels still waiting to be sorted, most first, as the AI answers.",
+  },
+  col_dest: { th: "ปลายทาง", en: "Destination" },
+  col_cutoff: { th: "ตัดรอบ", en: "Cut-off" },
+  col_left: { th: "เหลือ", en: "Left" },
+  col_promised: { th: "ต้องขึ้นรถ", en: "To load" },
+  col_waiting: { th: "รอคัด", en: "Waiting" },
+  col_not_arrived: { th: "ยังไม่ถึง", en: "Not arrived" },
+  col_sorted: { th: "คัดแล้ว", en: "Sorted" },
+  col_status: { th: "สถานะ", en: "Status" },
+  minutes_short: { th: "{n} นาที", en: "{n} min" },
+  risk_top: { th: "เสี่ยงสุด", en: "Most at risk" },
+  risk_watch: { th: "เฝ้าดู", en: "Watch" },
+  risk_ok: { th: "ปกติ", en: "OK" },
+  no_truck: { th: "ไม่มีรถตัดรอบในช่วงนี้", en: "No truck cuts off in this window" },
+  ask_title: { th: "ถาม AI เรื่องรถ", en: "Ask the AI about trucks" },
+  ask_hint: { th: "AI อ่านข้อมูลอย่างเดียว ไม่ส่งหรือย้ายอะไรเอง", en: "The AI only reads. It sends and moves nothing by itself." },
+  question: { th: "คำถาม", en: "Question" },
+  question_default: { th: "รถเที่ยวไหนเสี่ยงออกไม่ทันรอบ เพราะอะไร", en: "Which truck is at risk of missing its cut-off, and why?" },
+  ask: { th: "ถาม", en: "Ask" },
+  try_asking: { th: "ลองถาม", en: "Try" },
+  q1: { th: "รถเที่ยวไหนเสี่ยงออกไม่ทันรอบ เพราะอะไร", en: "Which truck is at risk of missing its cut-off, and why?" },
+  q2: { th: "รถไปขอนแก่นต้องขึ้นของทั้งหมดกี่ชิ้น", en: "How many parcels must the Khon Kaen truck load in total?" },
+  q3: { th: "ตอนนี้คิวป้อนสายพานมีกี่ชิ้น", en: "How many parcels are in the induct queue now?" },
+  answered_by: { th: "ตอบโดย {model}", en: "Answered by {model}" },
+  answered_sql: { th: "ตอบจาก SQL ไม่ใช้โมเดล", en: "Answered from SQL, no model" },
+  figures_from: { th: "ตัวเลขจาก", en: "Figures from" },
+  where_numbers: { th: "ตัวเลขในคำตอบมาจากไหน", en: "Where the numbers come from" },
+  number: { th: "ตัวเลข", en: "Number" },
+  table: { th: "ตารางที่มา", en: "Source table" },
+  flow_title: { th: "งานค้างในศูนย์รายชั่วโมง", en: "Backlog by hour" },
+  flow_hint: { th: "พัสดุในศูนย์ที่ยังไม่ออก ณ ปลายแต่ละชั่วโมง", en: "Parcels in the hub not yet out, at the end of each hour" },
+  flow2_title: { th: "เข้าและออกรายชั่วโมง", en: "In and out by hour" },
+  flow2_hint: { th: "พัสดุที่มาถึงและออกจากศูนย์ในแต่ละชั่วโมง", en: "Parcels arriving and leaving in each hour" },
+  line_backlog: { th: "ค้าง", en: "Backlog" },
+  line_in: { th: "เข้า", en: "In" },
+  line_out: { th: "ออก", en: "Out" },
+  outbox_title: { th: "ข้อความที่ยืนยันแล้ว", en: "Confirmed messages" },
+  outbox_note: { th: "อยู่ในคิว ยังไม่ได้ต่อ LINE", en: "Held in a queue, LINE is not connected" },
+  none_yet: { th: "ยังไม่มี", en: "None yet" },
+  draft_title: { th: "ร่างข้อความถึงทีมหน้างาน", en: "Draft message to the floor team" },
+  waiting_confirm: { th: "รอคุณยืนยัน", en: "Needs your confirmation" },
+  confirm: { th: "ยืนยัน", en: "Confirm" },
+  cancel: { th: "ยกเลิก", en: "Cancel" },
+  confirmed_msg: { th: "ยืนยันแล้ว เก็บเข้าคิว ยังไม่ได้ส่งออก", en: "Confirmed and queued. Nothing is sent out yet." },
+  cancelled_msg: { th: "ยกเลิกแล้ว ไม่มีอะไรถูกส่ง", en: "Cancelled. Nothing was sent." },
+  stage_unload: { th: "ขนลง", en: "Unload" },
+  stage_induct: { th: "ป้อนสายพาน", en: "Induct" },
+  stage_manual_sort: { th: "คัดมือ", en: "Manual sort" },
+  stage_load: { th: "ขึ้นรถ", en: "Load" },
+  floor_title: { th: "คิวและคนหน้างานตอนนี้", en: "Queues and people on the floor now" },
+  queue_of: { th: "คิว{stage}", en: "{stage} queue" },
+  heads_now: { th: "คนตอนนี้ {n}", en: "{n} people now" },
+  moves_page_title: { th: "เสนอการย้ายคน", en: "Suggest moves" },
+  suggest_moves: { th: "เสนอการย้ายคน", en: "Suggest moves" },
+  suggest_hint: {
+    th: "ดูคิวแต่ละสถานีกับคนที่อยู่ตอนนี้ แล้วเสนอว่าจะย้ายใครไปไหน ระบบไม่ย้ายให้เอง",
+    en: "Looks at each station's queue and who is there, then suggests who to move. Nothing moves by itself.",
+  },
+  summary_title: { th: "สรุปปลายกะ", en: "End-of-shift summary" },
+  backlog_by_stage: { th: "ค้างตามสถานี", en: "Backlog by stage" },
+  late_title: { th: "รถออกช้าและสาเหตุ", en: "Late trucks and causes" },
+  col_planned: { th: "ตามแผน", en: "Planned" },
+  col_departed: { th: "ออกจริง", en: "Left" },
+  col_late: { th: "ช้า (นาที)", en: "Late (min)" },
+  col_causes: { th: "สาเหตุที่ข้อมูลบอกได้", en: "Causes the data shows" },
+  not_left: { th: "ยังไม่ออก", en: "Not left" },
+  no_late: { th: "ไม่มีรถออกช้า", en: "No late trucks" },
+  no_cause: { th: "ข้อมูลที่มีไม่ได้บอกสาเหตุ", en: "The data gives no cause" },
+  staffing_title: { th: "คนน้อยกว่าแผนในกะนี้", en: "Fewer people than planned this shift" },
+  moves_title: { th: "การย้ายคนที่ยืนยันแล้ว", en: "Confirmed moves" },
+  moves_none: { th: "ไม่มีการยืนยันย้ายคนในกะนี้", en: "No moves confirmed this shift" },
+  moves_count: { th: "{n} ครั้ง", en: "{n} confirmations" },
+  people: { th: "{n} คน", en: "{n} people" },
+  sources: { th: "ที่มาของตัวเลข", en: "Sources" },
+  full_text: { th: "ข้อความสรุป (คัดลอกไปวางได้)", en: "Summary text (copy and paste)" },
+  copy: { th: "คัดลอก", en: "Copy" },
+  copied: { th: "คัดลอกแล้ว", en: "Copied" },
+  waiting_for: { th: "รอคัด · รถไป{hub}", en: "Waiting · truck to {hub}" },
+} as const;
+
+export type Key = keyof typeof dict;
+type Vars = Record<string, string | number>;
+
+type Ctx = { lang: Lang; setLang: (l: Lang) => void; t: (key: Key, vars?: Vars) => string };
+const I18n = createContext<Ctx | null>(null);
+
+const listeners = new Set<() => void>();
+const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+};
+const stored = (): Lang => (localStorage.getItem("lang") === "en" ? "en" : "th");
+
+export function I18nProvider({ children }: { children: React.ReactNode }) {
+  // the saved choice is an outside store, so the first render matches the exported page (Thai)
+  const lang = useSyncExternalStore(subscribe, stored, () => "th" as Lang);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  const setLang = useCallback((l: Lang) => {
+    localStorage.setItem("lang", l);
+    listeners.forEach((fn) => fn());
+  }, []);
+  const t = useCallback(
+    (key: Key, vars: Vars = {}) =>
+      dict[key][lang].replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? "")),
+    [lang],
+  );
+  const value = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
+  return <I18n.Provider value={value}>{children}</I18n.Provider>;
+}
+
+export function useI18n(): Ctx {
+  const ctx = useContext(I18n);
+  if (!ctx) throw new Error("I18nProvider is missing");
+  return ctx;
+}

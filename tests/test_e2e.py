@@ -132,8 +132,8 @@ def outbox(site, monkeypatch):
     admin.close()
 
 
-def open_tab(page: Page, name: str):
-    page.get_by_role("tab", name=name).click()
+def open_page(page: Page, name: str):
+    page.get_by_role("link", name=name, exact=True).click()
 
 
 def ask(page: Page):
@@ -142,7 +142,7 @@ def ask(page: Page):
 
 
 def suggest_moves(page: Page):
-    open_tab(page, "ย้ายคน")
+    open_page(page, "ย้ายคน")
     page.click("#plan")
     expect(page.locator("#approval")).to_be_visible()
 
@@ -161,9 +161,10 @@ def test_the_question_is_answered_with_numbers_and_their_tables(page, outbox):
     assert outbox.queued() == 0
 
 
-@pytest.mark.parametrize("tab, button", [("รถเสี่ยง", "go"), ("ย้ายคน", "plan")])
-def test_a_rejected_draft_leaves_the_outbox_empty(page, outbox, tab, button):
-    open_tab(page, tab)
+@pytest.mark.parametrize("name, button", [("ห้องคุมกะ", "go"), ("ย้ายคน", "plan")])
+def test_a_rejected_draft_leaves_the_outbox_empty(page, outbox, name, button):
+    open_page(page, name)
+    expect(page.locator("#outbox")).to_contain_text("[ข้อมูลจำลอง]")  # the list loads after the page opens
     listed = page.locator("#outbox li").count()
     page.click(f"#{button}")
     expect(page.locator("#approval")).to_be_visible()
@@ -197,13 +198,20 @@ def test_the_scene_from_question_to_confirmed_move(page, outbox):
     assert outbox.queued() == 1
 
 
-def test_the_summary_is_shown_and_sends_nothing(page, outbox):
-    page.fill("#as_of", "2026-12-01T23:00")  # inside every load
-    open_tab(page, "สรุปปลายกะ")
-    page.click("#wrap")
-    expect(page.locator("#answer")).to_have_text("กะ 15:00–23:00")
-    expect(page.locator("#result")).to_contain_text("ข้อมูลจำลอง")
+def test_the_desk_shows_the_shift_before_anyone_asks(page):
     expect(page.locator("#cards")).to_contain_text("ค้างในศูนย์")
+    expect(page.locator("#trips")).to_be_visible()
+    expect(page.locator("#backlog-chart")).to_be_visible()
+    expect(page.locator("#shift")).to_have_text("กะ 15:00–23:00")
+    expect(page.locator("#approval")).to_be_hidden()
+
+
+def test_the_summary_is_shown_without_a_button_and_sends_nothing(page, outbox):
+    page.fill("#as_of", "2026-12-01T23:00")  # inside every load
+    open_page(page, "สรุปปลายกะ")
+    expect(page.locator("#shift")).to_have_text("กะ 15:00–23:00")
+    expect(page.locator("#cards")).to_contain_text("ค้างในศูนย์")
+    expect(page.locator("#result")).to_contain_text("สรุปกะ 15:00–23:00 · ข้อมูลจำลอง")
     expect(page.locator("#source")).to_contain_text("kpi.confirmed_move")
     expect(page.locator("#approval")).to_be_hidden()
     assert outbox.queued() == 0
@@ -211,8 +219,8 @@ def test_the_summary_is_shown_and_sends_nothing(page, outbox):
 
 def test_the_page_speaks_english_and_has_a_dark_mode(page):
     page.get_by_role("button", name="EN").click()
-    expect(page.get_by_role("tab", name="Shift summary")).to_be_visible()
-    expect(page.locator("header")).to_contain_text("Simulated data")
+    expect(page.get_by_role("link", name="Shift summary")).to_be_visible()
+    expect(page.locator("nav")).to_contain_text("Simulated data")
     page.get_by_role("button", name="Toggle light/dark").click()
     dark = page.evaluate("document.documentElement.classList.contains('dark')")
     page.get_by_role("button", name="Toggle light/dark").click()
