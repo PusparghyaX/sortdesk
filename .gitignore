@@ -11,3 +11,7 @@ dbt/dbt_packages/
 dbt/logs/
 logs/
 dbt/.user.yml
+web/node_modules/
+web/.next/
+web/out/
+web/AGENTS.md

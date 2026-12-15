@@ -2,7 +2,9 @@
 RUN = docker compose run --rm dev
 DEMO_DAYS ?= 14
 
-.PHONY: build db data data-small data-demo kpi app demo down lint test check eval
+WEB = docker compose run --rm web
+
+.PHONY: web web-check build db data data-small data-demo kpi app demo down lint test check eval
 
 build:         ## the image with all Python dependencies
 	docker compose build dev
@@ -22,20 +24,27 @@ data-demo: db  ## up to the demo scene on 13 Dec
 kpi: db        ## build and test the dbt models in the kpi schema
 	docker compose run --rm --workdir /work/dbt dev dbt build --profiles-dir .
 
-app: db        ## the API and page on http://localhost:8000
+web:           ## build the page (Next.js, exported to web/out)
+	$(WEB) sh -c "[ -d node_modules ] || npm ci; npm run build"
+
+web-check:     ## type check and lint the page
+	$(WEB) sh -c "[ -d node_modules ] || npm ci; npx tsc --noEmit && npx eslint ."
+
+app: db web    ## the API and page on http://localhost:8000
 	docker compose up app
 
-demo: build data-demo kpi  ## everything from nothing, then leave the page running
+demo: build data-demo kpi web  ## everything from nothing, then leave the page running
 	docker compose up -d app
 	@echo "sortdesk (simulated data): http://localhost:8000"
 
 down:          ## stop the containers, keep the data
 	docker compose --profile tools down
 
-lint:
+lint: web-check
 	$(RUN) sh -c "ruff check . && mypy app"
 
-test:
+test: web
+
 	$(RUN) pytest -q
 
 eval: db       ## the 30 questions against the real model (needs .env; uses quota)

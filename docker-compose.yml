@@ -42,6 +42,14 @@ services:
     <<: *dev
     profiles: [tools]
 
+  # `make web`: builds the page. Node runs only here; the result is plain files in web/out.
+  web:
+    image: node:22-slim
+    profiles: [tools]
+    working_dir: /work/web
+    volumes:
+      - .:/work
+
   # `make eval`: asks the real model
   eval:
     <<: *dev

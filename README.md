@@ -54,6 +54,7 @@ Then open http://localhost:8000, press ถาม or เสนอย้ายค�
 The first run takes several minutes; each later run reloads the data.
 
 ```bash
+make web         # build the page (web/, Next.js + shadcn/ui, Docker only)
 make app         # start the page again on the data already loaded
 make data        # all 28 days
 make data-small  # 7 days (does not reach the 13 Dec scene)

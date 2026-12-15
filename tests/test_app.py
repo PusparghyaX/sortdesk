@@ -89,8 +89,10 @@ def test_ask_rejects_an_empty_question(client):
 
 def test_page_is_served(client):
     r = client.get("/")
-    assert r.status_code == 200
-    assert "sortdesk" in r.text
+    if api.WEB_DIR.is_dir():
+        assert r.status_code == 200 and "sortdesk" in r.text
+    else:  # the page is built by `make web`; the API says so instead of a blank screen
+        assert r.status_code == 503 and "make web" in r.text
 
 
 def test_tool_refuses_a_time_without_zone():

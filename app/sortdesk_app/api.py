@@ -5,12 +5,13 @@ import os
 import threading
 import uuid
 from datetime import datetime
-from importlib.resources import files
+from pathlib import Path
 from typing import Any
 
 import psycopg
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
@@ -112,11 +113,6 @@ def _config(thread_id: str) -> RunnableConfig:
     return {"configurable": {"thread_id": thread_id}}
 
 
-@app.get("/", response_class=HTMLResponse)
-def index() -> str:
-    return files("sortdesk_app").joinpath("static/index.html").read_text(encoding="utf-8")
-
-
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     try:
@@ -185,3 +181,15 @@ def shift_summary(as_of: datetime) -> dict[str, Any]:
 @app.get("/api/outbox")
 def outbox_list() -> list[dict[str, Any]]:
     return outbox.recent()
+
+
+# The page is the exported Next.js site in web/ (`make web`). It is mounted last so /api wins.
+WEB_DIR = Path(os.environ.get("WEB_DIR", Path(__file__).resolve().parents[2] / "web" / "out"))
+if WEB_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
+else:
+
+    @app.get("/", response_class=HTMLResponse)
+    def missing_page() -> HTMLResponse:
+        note = "<p>ยังไม่ได้สร้างหน้าเว็บ รัน make web ก่อน (the page is not built, run make web)</p>"
+        return HTMLResponse(note, status_code=503)

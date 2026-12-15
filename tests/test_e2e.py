@@ -132,14 +132,23 @@ def outbox(site, monkeypatch):
     admin.close()
 
 
+def open_tab(page: Page, name: str):
+    page.get_by_role("tab", name=name).click()
+
+
 def ask(page: Page):
     page.click("#go")
     expect(page.locator("#approval")).to_be_visible()
 
 
 def suggest_moves(page: Page):
+    open_tab(page, "ย้ายคน")
     page.click("#plan")
     expect(page.locator("#approval")).to_be_visible()
+
+
+def press(page: Page, name: str):
+    page.locator("#approval").get_by_role("button", name=name, exact=True).click()
 
 
 def test_the_question_is_answered_with_numbers_and_their_tables(page, outbox):
@@ -148,18 +157,19 @@ def test_the_question_is_answered_with_numbers_and_their_tables(page, outbox):
     expect(page.locator("#answer")).to_contain_text("367")
     expect(page.locator("#numbers")).to_contain_text("kpi.parcel_progress (waiting_sort)")
     expect(page.locator("#source")).to_contain_text("ตอบโดย replay")
-    expect(page.locator("#draft")).to_contain_text("[ข้อมูลจำลอง]")
+    expect(page.locator("#approval")).to_contain_text("[ข้อมูลจำลอง]")
     assert outbox.queued() == 0
 
 
-@pytest.mark.parametrize("button", ["go", "plan"])
-def test_a_rejected_draft_leaves_the_outbox_empty(page, outbox, button):
+@pytest.mark.parametrize("tab, button", [("รถเสี่ยง", "go"), ("ย้ายคน", "plan")])
+def test_a_rejected_draft_leaves_the_outbox_empty(page, outbox, tab, button):
+    open_tab(page, tab)
     listed = page.locator("#outbox li").count()
     page.click(f"#{button}")
     expect(page.locator("#approval")).to_be_visible()
     assert outbox.queued() == 0  # nothing leaves while it waits for the lead
-    page.click("#reject")
-    expect(page.locator("#decision")).to_have_text("ยกเลิกแล้ว ไม่มีอะไรถูกส่ง")
+    press(page, "ยกเลิก")
+    expect(page.get_by_text("ยกเลิกแล้ว ไม่มีอะไรถูกส่ง")).to_be_visible()
     expect(page.locator("#approval")).to_be_hidden()
     assert outbox.queued() == 0
     expect(page.locator("#outbox li")).to_have_count(listed)
@@ -172,8 +182,8 @@ def test_the_scene_from_question_to_confirmed_move(page, outbox):
     expect(page.locator("#cards")).to_contain_text("31,365")
     assert outbox.queued() == 0
 
-    page.click("#approve")
-    expect(page.locator("#decision")).to_have_text("ยืนยันแล้ว เก็บเข้าคิว")
+    press(page, "ยืนยัน")
+    expect(page.get_by_text("ยืนยันแล้ว เก็บเข้าคิว")).to_be_visible()
     expect(page.locator("#outbox")).to_contain_text("ย้ายคัดมือ 1 คนไปป้อนสายพาน")
     assert outbox.queued() == 1
     [(moves,)] = outbox.moves()
@@ -189,9 +199,31 @@ def test_the_scene_from_question_to_confirmed_move(page, outbox):
 
 def test_the_summary_is_shown_and_sends_nothing(page, outbox):
     page.fill("#as_of", "2026-12-01T23:00")  # inside every load
+    open_tab(page, "สรุปปลายกะ")
     page.click("#wrap")
-    expect(page.locator("#answer")).to_contain_text("สรุปกะ 15:00–23:00 · ข้อมูลจำลอง")
+    expect(page.locator("#answer")).to_have_text("กะ 15:00–23:00")
+    expect(page.locator("#result")).to_contain_text("ข้อมูลจำลอง")
     expect(page.locator("#cards")).to_contain_text("ค้างในศูนย์")
     expect(page.locator("#source")).to_contain_text("kpi.confirmed_move")
     expect(page.locator("#approval")).to_be_hidden()
     assert outbox.queued() == 0
+
+
+def test_the_page_speaks_english_and_has_a_dark_mode(page):
+    page.get_by_role("button", name="EN").click()
+    expect(page.get_by_role("tab", name="Shift summary")).to_be_visible()
+    expect(page.locator("header")).to_contain_text("Simulated data")
+    page.get_by_role("button", name="Toggle light/dark").click()
+    dark = page.evaluate("document.documentElement.classList.contains('dark')")
+    page.get_by_role("button", name="Toggle light/dark").click()
+    assert dark != page.evaluate("document.documentElement.classList.contains('dark')")
+
+
+def test_a_narrow_screen_does_not_scroll_sideways(browser, site):
+    narrow = browser.new_page(viewport={"width": 390, "height": 800})
+    narrow.goto(site)
+    narrow.wait_for_load_state("networkidle")
+    narrow.click("#go")
+    expect(narrow.locator("#approval")).to_be_visible()
+    assert narrow.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    narrow.close()
