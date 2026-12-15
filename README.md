@@ -8,10 +8,10 @@ public.
 **All data here is simulated.** No real company's parcels, staff or systems.
 
 **Status:** work in progress. A thin path runs end to end: simulator, placeholder dbt
-models in the `kpi` schema, a LangGraph graph that answers "which truck still has the
-most parcels waiting" and suggests which people to move, a page, and a confirm step
-before a message is queued. There is no language model yet, nothing is sent to LINE,
-and the KPI SQL, the move rule and the simulator are placeholders to be rewritten. What it should do is in [SPEC.md](SPEC.md), why it is
+models in the `kpi` schema, a LangGraph agent that answers "which truck is at risk, and
+why" with a Gemini model, a rule that suggests which people to move, a page, and a
+confirm step before a message is queued. Nothing is sent to LINE, and the KPI SQL, the
+move rule, the simulator and the eval questions are drafts to be rewritten or reviewed. What it should do is in [SPEC.md](SPEC.md), why it is
 built this way in [docs/adr](docs/adr), and how to work on it in
 [docs/development.md](docs/development.md).
 
@@ -89,6 +89,26 @@ ends (07:00, 15:00 or 23:00). A suggestion made before another move of the same 
 was confirmed can no longer be confirmed. Loading data again ends the effect of every
 move; restart the app afterwards so that no older suggestion is still waiting. A database
 created before confirmed moves existed needs one `make data-demo && make kpi`.
+
+## The agent
+
+Put `GEMINI_API_KEY` and `SORTDESK_MODEL` in `.env` (see `.env.example`), then
+`make app`. Without them, or when the model cannot be reached, the same questions are
+answered by a fixed query. Questions and the simulated numbers are sent to Google.
+
+The model can call two read-only tools, `trucks` and `floor`, and one `reply`. The time
+asked about is fixed by the server. Every number in a reply must be one a tool returned,
+and the page lists the table each came from; otherwise the reply is sent back once and
+then replaced by the fixed answer. A turned-down request shows a fixed sentence. The
+model never words or sends an outgoing message.
+
+`make eval` asks the 30 draft questions in `evals/questions.json` (10 are prompt
+injections) and compares the replies with values computed from the raw scans, written to
+`evals/truth.csv` for checking by hand. The last run is in `evals/results.json`. CI
+never calls a model; it replays the replies recorded in `tests/recordings.json`.
+
+Code and designs adapted from other projects are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Tables
 
