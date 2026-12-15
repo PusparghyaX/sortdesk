@@ -37,7 +37,7 @@ export function TrucksCard({ trips, asOf }: { trips: Trip[]; asOf: string }) {
         </div>
       ) : (
         <TableRoot className="mt-4">
-          <Table className="[&_td]:px-3 [&_th]:px-3">
+          <Table className="[&_td]:whitespace-nowrap [&_td]:px-3 [&_th]:whitespace-nowrap [&_th]:px-3">
             <TableHead>
               <TableRow>
                 <TableHeaderCell>{t("col_dest")}</TableHeaderCell>
@@ -52,7 +52,7 @@ export function TrucksCard({ trips, asOf }: { trips: Trip[]; asOf: string }) {
             <TableBody>
               {trips.map((trip, i) => (
                 <TableRow key={trip.trip_id}>
-                  <TableCell className="font-medium text-gray-900 dark:text-gray-50">
+                  <TableCell className="w-full font-medium text-gray-900 dark:text-gray-50">
                     {lang === "th" ? trip.hub_th : trip.hub_en}
                   </TableCell>
                   <TableCell className="num">
@@ -70,7 +70,7 @@ export function TrucksCard({ trips, asOf }: { trips: Trip[]; asOf: string }) {
                       <ProgressBar
                         value={(trip.waiting_sort / worst) * 100}
                         variant={i === 0 ? "error" : trip.waiting_sort >= worst * 0.7 ? "warning" : "success"}
-                        className="hidden w-16 sm:flex lg:w-40 [&>*]:h-2"
+                        className="hidden w-20 sm:flex lg:w-40 [&>*]:h-2"
                         aria-hidden
                       />
                     </div>

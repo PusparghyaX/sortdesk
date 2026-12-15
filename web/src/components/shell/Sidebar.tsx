@@ -136,9 +136,11 @@ export function Sidebar() {
           <div className="flex flex-col">
             <NavLinks />
           </div>
-          <div className="flex-1">{desktop && <AskCard />}</div>
+          {desktop && <AskCard />}
           <DemoScene />
-          <Controls />
+          <div className="mt-auto">
+            <Controls />
+          </div>
         </aside>
       </nav>
       {/* top navbar (xs-lg) */}

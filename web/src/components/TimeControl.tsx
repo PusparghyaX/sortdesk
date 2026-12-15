@@ -1,6 +1,8 @@
 "use client"
 
 // The time the whole page is asked about, as a small control: a big clock, steps, a slider over the shift.
+import { RiArrowDownSLine } from "@remixicon/react"
+import { useState } from "react"
 import { Button } from "@/components/Button"
 import { Input } from "@/components/Input"
 import { Label } from "@/components/Label"
@@ -20,6 +22,8 @@ const STEPS = [
 export function TimeControl({ summary, trips }: { summary?: Summary; trips?: Trip[] }) {
   const { t, lang } = useI18n()
   const { asOf, setAsOf } = useAsOf()
+  // on a narrow screen the controls fold away behind the one-line summary; from sm up they are always shown
+  const [open, setOpen] = useState(false)
   const ready = asOf.length === 16
   const [day, time] = ready ? asOf.split("T") : ["", "--:--"]
   const [hh, mm] = time.split(":")
@@ -37,7 +41,8 @@ export function TimeControl({ summary, trips }: { summary?: Summary; trips?: Tri
   return (
     <div className="rounded-lg border border-gray-200 bg-white px-4 pb-1 pt-3 shadow-sm dark:border-gray-900 dark:bg-[#090E1A]">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-      <div className="mr-auto flex items-baseline gap-3">
+      <div className="mr-auto flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start">
+      <div className="flex items-baseline gap-3">
         <Label htmlFor="as_of" className="sr-only">
           {t("as_of")}
         </Label>
@@ -51,6 +56,18 @@ export function TimeControl({ summary, trips }: { summary?: Summary; trips?: Tri
           {date}
         </p>
       </div>
+      <Button
+        variant="secondary"
+        className="p-1.5 sm:hidden"
+        aria-expanded={open}
+        aria-controls="time-controls"
+        aria-label={t("time_adjust")}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <RiArrowDownSLine className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+      </Button>
+      </div>
+      <div id="time-controls" className={`${open ? "flex" : "hidden"} w-full flex-wrap items-center gap-x-5 gap-y-3 sm:flex sm:w-auto`}>
 
       <div className="flex flex-wrap items-center gap-1.5">
         {STEPS.map(({ minutes, label }) => (
@@ -82,6 +99,7 @@ export function TimeControl({ summary, trips }: { summary?: Summary; trips?: Tri
         title={t("as_of_hint")}
         className="num w-full sm:w-52"
       />
+      </div>
       </div>
       {summary && <ShiftTimeline summary={summary} trips={trips} />}
     </div>

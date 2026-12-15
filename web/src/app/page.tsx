@@ -93,11 +93,10 @@ export default function Desk() {
 
       {data ? <TrucksCard trips={data.trips} asOf={data.as_of} /> : <Placeholder />}
 
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <Outbox version={0} wide />
+
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <HourlyCards hourly={hourly} />
-        <div className="lg:col-start-3 lg:row-span-2 lg:row-start-1 [&>*]:h-full">
-          <Outbox version={0} />
-        </div>
       </section>
     </div>
   )

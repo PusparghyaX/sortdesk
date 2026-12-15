@@ -27,6 +27,7 @@ const dict = {
   pan_forward: { th: "เลื่อนไปล่าสุด", en: "Later" },
   zoom_reset: { th: "กลับค่าเริ่มต้น", en: "Reset" },
   zoom_window: { th: "{n} ชม. ถึง {at}", en: "{n} h to {at}" },
+  time_adjust: { th: "ปรับเวลา", en: "Adjust the time" },
   step_back: { th: "ย้อนกลับ {n}", en: "Back {n}" },
   step_forward: { th: "เดินหน้า {n}", en: "Forward {n}" },
   jump_end: { th: "จบกะ", en: "Shift end" },
