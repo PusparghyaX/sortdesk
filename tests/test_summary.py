@@ -10,7 +10,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
-from sortdesk_app import api, db, summary
+from sortdesk_app import api, db, summary, tools
 from sortdesk_app.agent import BANGKOK
 
 EVENING_END = datetime(2026, 12, 1, 23, 0, tzinfo=BANGKOK)  # inside every load, CI's 7 days too
@@ -202,3 +202,46 @@ def test_the_page_can_ask_for_a_summary_and_it_says_the_data_is_simulated(clean_
     assert got["simulated"] is True and "ข้อมูลจำลอง" in got["text"]
     assert got["shift_start"].startswith("2026-12-01T15:00:00+07:00")
     assert {"kpi.truck", "kpi.confirmed_move", "kpi.parcel_progress"} <= set(got["sources"])
+
+
+RAW_HOURLY = """
+with p as (
+    select parcel_id,
+        min(ts) filter (where event = 'arrive') as arrived,
+        min(ts) filter (where event = 'depart') as departed
+    from ops.scan_event
+    where ts > %(from)s - interval '48 hours' and ts <= %(as_of)s
+    group by parcel_id
+)
+select
+    count(*) filter (where arrived > %(from)s and arrived <= %(upto)s) as received,
+    count(*) filter (where departed > %(from)s and departed <= %(upto)s) as dispatched,
+    count(*) filter (where arrived > %(upto)s - interval '48 hours' and arrived <= %(upto)s
+                       and (departed is null or departed > %(upto)s)) as backlog
+from p
+"""
+
+
+@pytest.mark.db
+def test_the_hourly_flow_matches_the_raw_scans_and_ends_at_the_shift_backlog(conn, raw):
+    points = tools.hourly_flow(conn, MID_SHIFT, hours=4)
+    assert [p["hour"] for p in points] == [MID_SHIFT.replace(hour=h, minute=0) for h in (17, 18, 19, 20)]
+    for point in points:
+        upto = min(point["hour"] + timedelta(hours=1), MID_SHIFT)
+        want = raw.execute(RAW_HOURLY, {"from": point["hour"], "upto": upto, "as_of": MID_SHIFT}).fetchone()
+        assert (point["received"], point["dispatched"], point["backlog"]) == (
+            want["received"],
+            want["dispatched"],
+            want["backlog"],
+        )
+    assert points[-1]["backlog"] == summary.end_of_shift(conn, MID_SHIFT)["backlog"]
+
+
+@pytest.mark.db
+def test_the_overview_carries_what_the_page_shows_on_opening():
+    got = TestClient(api.app).get("/api/overview", params={"as_of": "2026-12-01T20:40"}).json()
+    assert got["simulated"] is True and len(got["hourly"]) == 12
+    assert got["summary"]["backlog"] == got["hourly"][-1]["backlog"]
+    waiting = [t["waiting_sort"] for t in got["trips"]]
+    assert waiting == sorted(waiting, reverse=True) and got["trips"]
+    assert set(got["heads"]) == {"unload", "induct", "manual_sort", "load"}

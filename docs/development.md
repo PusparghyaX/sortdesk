@@ -7,7 +7,7 @@ What to build and why: SPEC.md. Tech choices: docs/adr/.
 - `make demo`: everything from nothing, page on http://localhost:8000
 - `make data-demo` (to 13 Dec), `make data` (28 days): load data, then `make kpi`
 - `make kpi` builds every dbt model: `staging`, `mart` and `kpi`
-- `make web` builds the page (`web/`, Next.js with shadcn/ui, exported to `web/out` and served by the API); `make web-check` type checks and lints it. Node and npm run only in the `web` Docker service. Add a package: `docker compose run --rm web npm install <name>`, then commit `web/package-lock.json`.
+- `make web` builds the page (`web/`, Next.js with the Tremor dashboard template, exported to `web/out` and served by the API); `make web-check` type checks and lints it. Node and npm run only in the `web` Docker service. Add a package: `docker compose run --rm web npm install <name>`, then commit `web/package-lock.json`.
 - `make check`: web type check and lint, ruff, mypy, then the page build and pytest. Run it before every commit.
 - `tests/test_e2e.py` needs Chromium: it is in the dev image, and CI installs it. Locally it skips when the database is missing and when the 13 Dec evening shift already has a confirmed move.
 - `make eval`: the job 1 questions against the real model. `evals/run.py --record` refreshes the replies CI replays.

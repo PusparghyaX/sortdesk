@@ -1,7 +1,9 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-dark.png">
-  <img src="docs/brand/hero-light.png" alt="sortdesk: know which truck will miss, why, and who to move. A drawing of the simulated sort center floor with an agent answer." width="100%">
-</picture>
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lockup-dark.svg">
+    <img src="docs/brand/lockup-light.svg" alt="sortdesk" height="56">
+  </picture>
+</h1>
 
 A desk for the shift lead of a parcel sort center: live KPIs, an agent you can ask
 "why is the 21:45 Chiang Mai truck going to miss?", and a planner that says where to
@@ -70,11 +72,6 @@ PostgreSQL is on localhost:5433: `psql postgresql://postgres:postgres@localhost:
 The passwords are for local development only; both ports listen on 127.0.0.1.
 
 ## The path
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/architecture-dark.png">
-  <img src="docs/brand/architecture-light.png" alt="Architecture: simulator to PostgreSQL schemas, dbt builds kpi, the agent reads kpi through agent_ro, FastAPI serves the page, the lead confirms before anything reaches app.outbox, and evals grade against truth." width="100%">
-</picture>
 
 ```
 simulator -> ref, ops -> dbt -> kpi -> LangGraph -> page
