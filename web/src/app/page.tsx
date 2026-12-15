@@ -12,6 +12,7 @@ import { TrucksCard } from "@/components/TrucksCard"
 import { hhmm, num } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
 import { useOverview } from "@/lib/use-overview"
+import { Loading } from "@/components/Illustrations"
 
 export default function Desk() {
   const { t } = useI18n()
@@ -114,8 +115,8 @@ export default function Desk() {
 function Placeholder() {
   const { t } = useI18n()
   return (
-    <div className="rounded-lg border border-gray-200 p-6 text-sm text-gray-500 dark:border-gray-900" role="status">
-      {t("loading")}
+    <div className="rounded-lg border border-gray-200 p-6 dark:border-gray-900">
+      <Loading label={t("loading")} />
     </div>
   )
 }

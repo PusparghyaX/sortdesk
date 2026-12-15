@@ -13,6 +13,7 @@ import { num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
 import { useOverview } from "@/lib/use-overview"
 import { useRequest } from "@/lib/use-request"
+import { Loading } from "@/components/Illustrations"
 
 const stages = ["unload", "induct", "manual_sort", "load"] as const
 
@@ -69,9 +70,7 @@ export default function MovesPage() {
             {t("suggest_moves")}
           </Button>
           {req.loading && (
-            <p role="status" className="mt-4 text-sm text-gray-500 dark:text-gray-400">
-              {t("loading")}
-            </p>
+            <Loading label={t("loading")} className="mt-4" />
           )}
           {req.error && (
             <p role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">

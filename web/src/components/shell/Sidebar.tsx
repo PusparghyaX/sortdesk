@@ -17,22 +17,16 @@ import { dayMonth } from "@/lib/format"
 import { useAsOf } from "@/lib/as-of"
 import { useI18n, type Key } from "@/lib/i18n"
 import { cx, focusRing } from "@/lib/utils"
-import {
-  RiHome2Line,
-  RiMenuLine,
-  RiMoonLine,
-  RiSunLine,
-  RiTeamLine,
-  RiFileList3Line,
-} from "@remixicon/react"
+import { ShiftEndIcon, SorterIcon, StaffMoveIcon } from "@/components/icons"
+import { RiMenuLine, RiMoonLine, RiSunLine } from "@remixicon/react"
 import { useTheme } from "next-themes"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
-const navigation: { key: Key; href: string; icon: typeof RiHome2Line }[] = [
-  { key: "nav_desk", href: "/", icon: RiHome2Line },
-  { key: "nav_moves", href: "/moves/", icon: RiTeamLine },
-  { key: "nav_summary", href: "/summary/", icon: RiFileList3Line },
+const navigation: { key: Key; href: string; icon: typeof SorterIcon }[] = [
+  { key: "nav_desk", href: "/", icon: SorterIcon },
+  { key: "nav_moves", href: "/moves/", icon: StaffMoveIcon },
+  { key: "nav_summary", href: "/summary/", icon: ShiftEndIcon },
 ]
 
 function Brand() {

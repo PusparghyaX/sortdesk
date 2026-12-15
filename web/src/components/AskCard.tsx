@@ -10,6 +10,7 @@ import { api, type Answer } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { useI18n } from "@/lib/i18n"
 import { useRequest } from "@/lib/use-request"
+import { Loading } from "@/components/Illustrations"
 
 /** The AI question box. The answer, its numbers' tables and the draft to confirm all stay in this card. */
 export function AskCard({ onDecided }: { onDecided: (message: string) => void }) {
@@ -60,9 +61,7 @@ export function AskCard({ onDecided }: { onDecided: (message: string) => void })
       {(req.loading || req.error || a) && (
         <div id="result" className="mt-5 border-t border-gray-200 pt-4 dark:border-gray-800">
           {req.loading ? (
-            <p role="status" className="text-sm text-gray-500 dark:text-gray-400">
-              {t("loading")}
-            </p>
+            <Loading label={t("loading")} />
           ) : req.error ? (
             <p role="alert" className="text-sm text-red-600 dark:text-red-400">
               {t("failed", { why: req.error })}

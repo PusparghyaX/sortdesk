@@ -9,6 +9,8 @@ const config: Config = {
         sans: ["var(--font-inter)", "var(--font-thai)", "ui-sans-serif", "system-ui", "sans-serif"],
       },
       keyframes: {
+        // the loading belt: parcels move one spacing (40 units) and repeat
+        belt: { from: { transform: "translateX(0)" }, to: { transform: "translateX(40px)" } },
         hide: {
           from: { opacity: "1" },
           to: { opacity: "0" },
@@ -46,6 +48,7 @@ const config: Config = {
         },
       },
       animation: {
+        belt: "belt 1.2s linear infinite",
         hide: "hide 150ms cubic-bezier(0.16, 1, 0.3, 1)",
         slideDownAndFade:
           "slideDownAndFade 150ms cubic-bezier(0.16, 1, 0.3, 1)",

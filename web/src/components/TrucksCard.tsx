@@ -7,6 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, Tab
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
 import type { Trip } from "@/lib/api"
+import { TruckOutIcon } from "@/components/icons"
 
 /** Trucks about to cut off, most parcels still waiting first. The bar is the share of the worst truck's queue. */
 export function TrucksCard({ trips, asOf }: { trips: Trip[]; asOf: string }) {
@@ -23,7 +24,10 @@ export function TrucksCard({ trips, asOf }: { trips: Trip[]; asOf: string }) {
   return (
     <Card id="trips" className="p-0">
       <div className="px-6 pt-6">
-        <h2 className="font-semibold text-gray-900 dark:text-gray-50">{t("trucks_title")}</h2>
+        <h2 className="flex items-center gap-2 font-semibold text-gray-900 dark:text-gray-50">
+          <TruckOutIcon className="size-4 text-gray-500 dark:text-gray-400" />
+          {t("trucks_title")}
+        </h2>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{t("trucks_hint")}</p>
       </div>
       {trips.length === 0 ? (
