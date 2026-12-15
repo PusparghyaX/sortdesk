@@ -4,9 +4,13 @@ from sortdesk_app.planner import suggest_moves
 def test_moves_a_spare_person_to_the_stage_that_is_behind():
     queues = {"unload": 0, "induct": 7000, "manual_sort": 0}
     heads = {"unload": 4, "induct": 3, "manual_sort": 2}
-    [move] = suggest_moves(queues, heads)
-    assert (move["from_role"], move["to_role"], move["people"]) == ("unload", "induct", 2)
-    assert move["hours_after"] < move["hours_before"]
+    moves = suggest_moves(queues, heads)
+    # the sorter's spare comes first; an unloader follows because one more person is not enough
+    assert [(m["from_role"], m["to_role"], m["people"]) for m in moves] == [
+        ("manual_sort", "induct", 1),
+        ("unload", "induct", 1),
+    ]
+    assert moves[0]["hours_after"] < moves[0]["hours_before"]
 
 
 def test_unloaders_move_in_pairs_because_a_dock_needs_two():
