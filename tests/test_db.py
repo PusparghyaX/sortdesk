@@ -1,13 +1,14 @@
 """Checks against a loaded database. Skipped when PostgreSQL or the dbt models are not there.
 
-    make data-small && make kpi && make test
+make data-small && make kpi && make test
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import psycopg
 import pytest
 from sortdesk_app import db, outbox, tools
+from sortdesk_app.agent import BANGKOK
 
 pytestmark = pytest.mark.db
 
@@ -39,6 +40,23 @@ def test_worst_truck_comes_first(conn):
     trips = tools.trips_at_risk(conn, first + (last - first) / 2, hours=6, limit=50)
     waiting = [t["waiting_sort"] for t in trips]
     assert waiting == sorted(waiting, reverse=True)
+
+
+def test_queues_and_heads_on_an_evening(conn):
+    as_of = datetime(2026, 12, 1, 20, 40, tzinfo=BANGKOK)  # inside every load, CI's 7 days too
+    queues = tools.queues(conn, as_of)
+    assert set(queues) == {"unload", "induct", "manual_sort"}
+    assert queues["unload"] > 0 and queues["manual_sort"] >= 0
+    assert set(tools.heads(conn, as_of)) == {"unload", "induct", "manual_sort", "load"}
+
+
+def test_a_known_missort_waits_until_it_is_sorted_again(conn):
+    row = conn.execute(
+        "select exception_at + (sorted_at - exception_at) / 2 as t from kpi.parcel_progress "
+        "where first_sorted_at < exception_at and sorted_at > exception_at limit 1"
+    ).fetchone()
+    waiting = tools.queues(conn, row["t"])["manual_sort"]
+    assert waiting > 0
 
 
 @pytest.mark.parametrize("table", ["truth.incident", "ops.scan_event", "ref.dest_hub", "app.outbox"])

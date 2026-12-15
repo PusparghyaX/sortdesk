@@ -30,9 +30,20 @@ select
     count(pp.parcel_id)::int as promised,
     count(pp.parcel_id) filter (where pp.arrived_at > %(as_of)s)::int as not_arrived,
     count(pp.parcel_id) filter (
-        where pp.arrived_at <= %(as_of)s and (pp.sorted_at is null or pp.sorted_at > %(as_of)s)
+        where pp.arrived_at <= %(as_of)s and (
+            -- a mis-sort known by now undoes the first sort until the parcel is sorted again
+            case when pp.exception_at <= %(as_of)s
+                then pp.sorted_at > pp.exception_at and pp.sorted_at <= %(as_of)s
+                else pp.first_sorted_at <= %(as_of)s
+            end
+        ) is not true
     )::int as waiting_sort,
-    count(pp.parcel_id) filter (where pp.sorted_at <= %(as_of)s)::int as sorted
+    count(pp.parcel_id) filter (
+        where case when pp.exception_at <= %(as_of)s
+            then pp.sorted_at > pp.exception_at and pp.sorted_at <= %(as_of)s
+            else pp.first_sorted_at <= %(as_of)s
+        end
+    )::int as sorted
 from kpi.truck t
 left join kpi.parcel_progress pp on pp.promised_trip_id = t.trip_id
 where t.cutoff > %(as_of)s
@@ -55,6 +66,50 @@ def trips_at_risk(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 3
     with conn.cursor() as cur:
         cur.execute(TRIPS_AT_RISK_SQL, {"as_of": as_of, "hours": hours, "limit": limit})
         return list(cur.fetchall())  # type: ignore[arg-type]
+
+
+# TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
+# Only parcels from the last 48 hours: anything older has left or is a data gap.
+QUEUES_SQL = """
+select
+    count(*) filter (where unloaded_at is null or unloaded_at > %(as_of)s)::int as unload,
+    count(*) filter (
+        where not is_large and unloaded_at <= %(as_of)s and (inducted_at is null or inducted_at > %(as_of)s)
+    )::int as induct,
+    count(*) filter (
+        where ((is_large and unloaded_at <= %(as_of)s) or exception_at <= %(as_of)s)
+          and (
+              case when exception_at <= %(as_of)s
+                  then sorted_at > exception_at and sorted_at <= %(as_of)s
+                  else first_sorted_at <= %(as_of)s
+              end
+          ) is not true
+    )::int as manual_sort
+from kpi.parcel_progress
+where arrived_at <= %(as_of)s and arrived_at > %(as_of)s - interval '48 hours'
+"""
+
+HEADS_SQL = """
+select role, count(*)::int as heads
+from kpi.staff_on_shift
+where from_ts <= %(as_of)s and until_ts > %(as_of)s
+group by role
+"""
+
+
+def queues(conn: psycopg.Connection[Any], as_of: datetime) -> dict[str, int]:
+    """Parcels waiting at each stage at `as_of` (timezone-aware)."""
+    with conn.cursor() as cur:
+        cur.execute(QUEUES_SQL, {"as_of": as_of})
+        return dict(cur.fetchone())  # type: ignore[arg-type]
+
+
+def heads(conn: psycopg.Connection[Any], as_of: datetime) -> dict[str, int]:
+    """People on the floor in each role at `as_of` (timezone-aware)."""
+    with conn.cursor() as cur:
+        cur.execute(HEADS_SQL, {"as_of": as_of})
+        rows: list[Any] = cur.fetchall()
+    return {r["role"]: r["heads"] for r in rows}
 
 
 def data_range(conn: psycopg.Connection[Any]) -> tuple[datetime, datetime]:
