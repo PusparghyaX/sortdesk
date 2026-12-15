@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, StrictBool
 
 from . import db, outbox, tools
 from .agent import BANGKOK, build_graph
+from .planner import Move
 
 app = FastAPI(title="sortdesk")
 
@@ -25,13 +26,18 @@ def _lookup(as_of: datetime, hours: int) -> list[tools.TripRisk]:
         return tools.trips_at_risk(conn, as_of, hours=hours)
 
 
+def _staffing(as_of: datetime) -> tuple[dict[str, int], dict[str, int]]:
+    with db.connect() as conn:
+        return tools.queues(conn, as_of), tools.heads(conn, as_of)
+
+
 def _queue(thread_id: str, message: str) -> int:
     return outbox.add(thread_id, message)
 
 
 # TODO: paused approvals live in memory, so a restart forgets them. Use a Postgres
 # checkpointer when that matters.
-graph = build_graph(_lookup, _queue, InMemorySaver())
+graph = build_graph(_lookup, _staffing, _queue, InMemorySaver())
 _approval_lock = threading.Lock()
 
 
@@ -51,6 +57,23 @@ class AskResponse(BaseModel):
     simulated: bool
     thread_id: str
     draft: str | None  # waiting for approval when not null
+
+
+class MovesRequest(BaseModel):
+    as_of: datetime = Field(description="Bangkok time if no offset is given")
+
+
+class MovesResponse(BaseModel):
+    as_of: str
+    text: str
+    moves: list[Move]
+    queues: dict[str, int]
+    heads: dict[str, int]
+    source: str
+    model: str | None
+    simulated: bool
+    thread_id: str
+    draft: str | None
 
 
 class Decision(BaseModel):
@@ -96,6 +119,16 @@ def ask(req: AskRequest) -> AskResponse:
     except psycopg.Error as exc:  # e.g. data is being reloaded, or the 5 s limit
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     return AskResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
+
+
+@app.post("/api/moves")
+def moves(req: MovesRequest) -> MovesResponse:
+    thread_id = uuid.uuid4().hex
+    try:
+        state = graph.invoke({"kind": "moves", "as_of": _local(req.as_of).isoformat()}, _config(thread_id))
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    return MovesResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
 
 
 @app.post("/api/approvals/{thread_id}")

@@ -1,4 +1,4 @@
-from sortdesk_app.planner import suggest_moves
+from sortdesk_app.planner import still_behind, suggest_moves
 
 
 def test_moves_a_spare_person_to_the_stage_that_is_behind():
@@ -58,3 +58,9 @@ def test_two_stations_can_each_spare_one_unloader():
     queues = {"unload": 9000, "induct": 0, "manual_sort": 0}
     moves = suggest_moves(queues, {"unload": 4, "induct": 2, "manual_sort": 2})
     assert sorted(m["from_role"] for m in moves) == ["induct", "manual_sort"]
+
+
+def test_a_full_stage_is_reported_as_full_and_hours_round_up():
+    queues = {"unload": 0, "induct": 10300, "manual_sort": 0}
+    [stage] = still_behind(queues, {"unload": 10, "induct": 6, "manual_sort": 3}, [])
+    assert stage == {"role": "induct", "hours": 1.1, "full": True}

@@ -1,11 +1,11 @@
 """The shift lead's assistant, as a LangGraph graph (ADR-003).
 
-    lookup -> compose -> (nothing to send) end
-                      -> approval (waits for the lead) -> rejected: end
-                                                       -> approved: queue -> end
+    trucks: lookup   -> compose -> (nothing to send) end
+    moves:  staffing -> suggest -> approval (waits for the lead) -> rejected: end
+                                                                -> approved: queue -> end
 
-There is no language model yet: `compose` builds the answer from one query. The
-only way to reach `queue` is through the interrupt in `approval`.
+Both paths end in the same gate. There is no language model yet: answers are built from
+fixed queries. The only way to reach `queue` is through the interrupt in `approval`.
 """
 
 from collections.abc import Callable
@@ -19,10 +19,13 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
+from .planner import Behind, Move, still_behind, suggest_moves
 from .tools import SOURCE, TripRisk
 
 BANGKOK = ZoneInfo("Asia/Bangkok")
 SIMULATED_TAG = "[ข้อมูลจำลอง]"
+ROLE_TH = {"unload": "ขนลง", "induct": "ป้อนสายพาน", "manual_sort": "คัดมือ"}
+MOVES_SOURCE = "kpi.parcel_progress, kpi.staff_on_shift"
 
 
 class Answer(TypedDict):
@@ -34,12 +37,25 @@ class Answer(TypedDict):
     model: str | None
 
 
+class MovesAnswer(TypedDict):
+    as_of: str
+    text: str
+    moves: list[Move]
+    queues: dict[str, int]
+    heads: dict[str, int]
+    source: str
+    model: str | None
+
+
 class State(TypedDict, total=False):
+    kind: str  # "moves", otherwise the truck question
     question: str
     as_of: str
     hours: int
     trips: list[TripRisk]
-    answer: Answer
+    queues: dict[str, int]
+    heads: dict[str, int]
+    answer: Answer | MovesAnswer
     draft: str | None
     approved: bool
     outbox_id: int
@@ -87,27 +103,78 @@ def draft_message(as_of: datetime, trips: list[TripRisk]) -> str | None:
     )
 
 
+def _describe_moves(moves: list[Move]) -> str:
+    """ "ย้าย คัดมือ 1 คนไปป้อนสายพาน (เคลียร์ใน 1.4 → 0.9 ชม.)", grouped by where people go."""
+    parts = []
+    for target in dict.fromkeys(m["to_role"] for m in moves):
+        into = [m for m in moves if m["to_role"] == target]
+        givers = " และ ".join(f"{ROLE_TH[m['from_role']]} {m['people']} คน" for m in into)
+        before = into[0]["hours_before"]
+        was = "ไม่มีคนทำ" if before is None else f"{before} ชม."
+        parts.append(f"ย้าย{givers}ไป{ROLE_TH[target]} (เวลาเคลียร์คิว {was} → {into[0]['hours_after']} ชม.)")
+    return " ".join(parts)
+
+
+def _compose_trucks(state: State) -> State:
+    as_of = datetime.fromisoformat(state["as_of"])
+    return {
+        "answer": answer(state["question"], as_of, state["trips"], hours=state["hours"]),
+        "draft": draft_message(as_of, state["trips"]),
+    }
+
+
+def _moves_text(when: str, moves: list[Move], behind: list[Behind]) -> str:
+    if not moves and not behind:
+        return f"{when} ไม่ต้องย้ายคน ทุกจุดเคลียร์คิวได้ในหนึ่งชั่วโมง (ยังไม่นับของที่กำลังจะมาถึง)"
+    text = f"{when} แนะนำ: {_describe_moves(moves)}" if moves else f"{when} ไม่มีคำแนะนำย้ายคน"
+    for stage in behind:
+        need = "ไม่มีคนทำ" if stage["hours"] is None else f"ยังต้องใช้ {stage['hours']} ชม."
+        full = " (สถานีเต็มแล้ว เพิ่มคนไม่ช่วย)" if stage["full"] else ""
+        text += f" · {ROLE_TH[stage['role']]}{need}{full}"
+    return f"{text} (ยังไม่นับของที่กำลังจะมาถึง)"
+
+
+def _compose_moves(state: State) -> State:
+    as_of = datetime.fromisoformat(state["as_of"])
+    moves = suggest_moves(state["queues"], state["heads"])
+    when = f"ณ {_hhmm(as_of)}"
+    if state["heads"]:
+        text = _moves_text(when, moves, still_behind(state["queues"], state["heads"], moves))
+    else:
+        text = f"{when} ไม่มีข้อมูลคนเข้างาน จึงแนะนำการย้ายคนไม่ได้"
+    draft = f"{SIMULATED_TAG} {when} ขอให้{_describe_moves(moves)}" if moves else None
+    result: MovesAnswer = {
+        "as_of": as_of.astimezone(BANGKOK).isoformat(),
+        "text": text,
+        "moves": moves,
+        "queues": state["queues"],
+        "heads": state["heads"],
+        "source": MOVES_SOURCE,
+        "model": None,
+    }
+    return {"answer": result, "draft": draft}
+
+
+def _approval(state: State) -> State:
+    # The graph stops here. This node runs again on resume, so it must not do anything else.
+    decision = interrupt({"message": state["draft"]})
+    return {"approved": decision is True}
+
+
 def build_graph(
     lookup: Callable[[datetime, int], list[TripRisk]],
+    staffing: Callable[[datetime], tuple[dict[str, int], dict[str, int]]],
     queue: Callable[[str, str], int],
     checkpointer: BaseCheckpointSaver[Any],
 ) -> CompiledStateGraph[State, Any, State, State]:
-    """`lookup(as_of, hours)` reads the KPIs; `queue(thread_id, message)` stores an approved message."""
+    """`lookup` and `staffing` read the KPIs; `queue(thread_id, message)` stores an approved message."""
 
     def lookup_node(state: State) -> State:
         return {"trips": lookup(datetime.fromisoformat(state["as_of"]), state["hours"])}
 
-    def compose_node(state: State) -> State:
-        as_of = datetime.fromisoformat(state["as_of"])
-        return {
-            "answer": answer(state["question"], as_of, state["trips"], hours=state["hours"]),
-            "draft": draft_message(as_of, state["trips"]),
-        }
-
-    def approval_node(state: State) -> State:
-        # The graph stops here. This node runs again on resume, so it must not do anything else.
-        decision = interrupt({"message": state["draft"]})
-        return {"approved": decision is True}
+    def staffing_node(state: State) -> State:
+        queues, heads = staffing(datetime.fromisoformat(state["as_of"]))
+        return {"queues": queues, "heads": heads}
 
     def queue_node(state: State, config: RunnableConfig) -> State:
         message = state["draft"]
@@ -116,12 +183,18 @@ def build_graph(
 
     graph = StateGraph(State)
     graph.add_node("lookup", lookup_node)
-    graph.add_node("compose", compose_node)
-    graph.add_node("approval", approval_node)
+    graph.add_node("compose", _compose_trucks)
+    graph.add_node("staffing", staffing_node)
+    graph.add_node("suggest", _compose_moves)
+    graph.add_node("approval", _approval)
     graph.add_node("queue", queue_node)
-    graph.add_edge(START, "lookup")
+    graph.add_conditional_edges(
+        START, lambda s: "staffing" if s.get("kind") == "moves" else "lookup", ["staffing", "lookup"]
+    )
     graph.add_edge("lookup", "compose")
-    graph.add_conditional_edges("compose", lambda s: "approval" if s.get("draft") else END, ["approval", END])
+    graph.add_edge("staffing", "suggest")
+    for composed in ("compose", "suggest"):
+        graph.add_conditional_edges(composed, lambda s: "approval" if s.get("draft") else END, ["approval", END])
     graph.add_conditional_edges("approval", lambda s: "queue" if s.get("approved") else END, ["queue", END])
     graph.add_edge("queue", END)
     return graph.compile(checkpointer=checkpointer)

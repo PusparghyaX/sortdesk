@@ -5,6 +5,8 @@ their way, a stopped sorter and who is trained for what. Loading is left out bec
 the data has no loading speed. The plan is to replace it with CP-SAT.
 """
 
+import math
+
 from typing_extensions import TypedDict
 
 # parcels per hour and station limits from docs/assumptions.md and the simulator's stations
@@ -91,3 +93,24 @@ def suggest_moves(queues: dict[str, int], heads: dict[str, int]) -> list[Move]:
             }
         )
     return moves
+
+
+class Behind(TypedDict):
+    role: str
+    hours: float | None  # None: nobody can work it
+    full: bool  # every station is taken, so more people would not help
+
+
+def still_behind(queues: dict[str, int], heads: dict[str, int], moves: list[Move]) -> list[Behind]:
+    """Stages that still need more than an hour after the moves."""
+    now = {r: heads.get(r, 0) for r in queues}
+    for m in moves:
+        now[m["from_role"]] -= m["people"]
+        now[m["to_role"]] += m["people"]
+    hours = {r: _hours(r, queues[r], now[r]) for r in queues}
+    return [
+        # rounded up so that a late stage never reads as exactly one hour
+        {"role": r, "hours": None if h == float("inf") else math.ceil(h * 10) / 10, "full": now[r] >= MAX_HEADS[r]}
+        for r, h in hours.items()
+        if h > 1
+    ]

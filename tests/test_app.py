@@ -152,3 +152,48 @@ def test_a_database_error_is_reported_not_crashed(client, monkeypatch):
     r = client.post("/api/ask", json={"question": "?", "as_of": "2026-12-13T20:40"})
     assert r.status_code == 503
     assert "QueryCanceled" in r.json()["detail"]
+
+
+def suggest(client, monkeypatch, queues):
+    monkeypatch.setattr(api.tools, "queues", lambda conn, as_of: queues)
+    monkeypatch.setattr(api.tools, "heads", lambda conn, as_of: {"unload": 4, "induct": 3, "manual_sort": 2})
+    return client.post("/api/moves", json={"as_of": "2026-12-13T20:40"}).json()
+
+
+BEHIND = {"unload": 0, "induct": 7000, "manual_sort": 0}
+
+
+def test_a_suggested_move_waits_for_the_lead(client, monkeypatch):
+    s = suggest(client, monkeypatch, BEHIND)
+    assert s["queues"] == BEHIND and s["heads"]["induct"] == 3
+    assert s["draft"].startswith("[ข้อมูลจำลอง]")
+    assert "คัดมือ 1 คน" in s["draft"] and "ป้อนสายพาน" in s["draft"]
+    assert "queued" not in client.seen
+
+
+def test_a_confirmed_move_is_queued_and_a_rejected_one_is_not(client, monkeypatch):
+    rejected = suggest(client, monkeypatch, BEHIND)
+    decide(client, rejected["thread_id"], False)
+    assert "queued" not in client.seen
+    confirmed = suggest(client, monkeypatch, BEHIND)
+    assert decide(client, confirmed["thread_id"], True).json()["status"] == "approved"
+    assert client.seen["queued"] == [confirmed["draft"]]
+
+
+def test_no_draft_when_there_is_nobody_to_move(client, monkeypatch):
+    s = suggest(client, monkeypatch, {"unload": 0, "induct": 0, "manual_sort": 0})
+    assert s["moves"] == [] and s["draft"] is None
+    assert "ไม่ต้องย้ายคน" in s["text"]
+    assert decide(client, s["thread_id"], True).status_code == 404
+
+
+def test_a_stage_that_stays_behind_is_named(client, monkeypatch):
+    s = suggest(client, monkeypatch, {"unload": 31000, "induct": 0, "manual_sort": 0})
+    assert "ขนลงยังต้องใช้" in s["text"]
+
+
+def test_a_time_without_staff_data_is_not_called_fine(client, monkeypatch):
+    monkeypatch.setattr(api.tools, "queues", lambda conn, as_of: {"unload": 0, "induct": 0, "manual_sort": 0})
+    monkeypatch.setattr(api.tools, "heads", lambda conn, as_of: {})
+    s = client.post("/api/moves", json={"as_of": "2027-03-01T20:40"}).json()
+    assert "ไม่มีข้อมูล" in s["text"] and s["draft"] is None
