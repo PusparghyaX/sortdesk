@@ -1,5 +1,7 @@
 """HTTP API and the one page that uses it. Run with `make app`."""
 
+import logging
+import os
 import threading
 import uuid
 from datetime import datetime
@@ -15,15 +17,17 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field, StrictBool
 
 from . import db, outbox, tools
-from .agent import BANGKOK, Floor, build_graph
+from .agent import BANGKOK, Floor, State, build_graph
+from .assistant import Model, ModelError, Number, gemini
 from .planner import Move, after_moves
 
 app = FastAPI(title="sortdesk")
+log = logging.getLogger(__name__)
 
 
-def _lookup(as_of: datetime, hours: int) -> list[tools.TripRisk]:
+def _lookup(as_of: datetime, hours: int, limit: int) -> list[tools.TripRisk]:
     with db.connect() as conn:
-        return tools.trips_at_risk(conn, as_of, hours=hours)
+        return tools.trips_at_risk(conn, as_of, hours=hours, limit=limit)
 
 
 def _staffing(as_of: datetime) -> Floor:
@@ -40,7 +44,17 @@ def _queue(thread_id: str, message: str, effect: outbox.Effect | None) -> int:
 
 # TODO: paused approvals live in memory, so a restart forgets them. Use a Postgres
 # checkpointer when that matters.
-graph = build_graph(_lookup, _staffing, _queue, InMemorySaver())
+def configured_model() -> tuple[str, Model] | None:
+    """The model named in .env, or None to answer from fixed queries only."""
+    key, name = os.environ.get("GEMINI_API_KEY"), os.environ.get("SORTDESK_MODEL")
+    return (name, gemini(key, name)) if key and name else None
+
+
+_checkpoints = InMemorySaver()
+graph = build_graph(_lookup, _staffing, _queue, _checkpoints, configured_model())
+# answers from fixed queries when the model cannot be reached, e.g. the free quota is used up
+plain_graph = build_graph(_lookup, _staffing, _queue, _checkpoints)
+NO_MODEL_NOTE = "(โมเดลตอบไม่ได้ตอนนี้ จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)"
 _approval_lock = threading.Lock()
 
 
@@ -57,6 +71,8 @@ class AskResponse(BaseModel):
     trips: list[tools.TripRisk]
     source: str
     model: str | None
+    kind: str
+    numbers: list[Number]
     simulated: bool
     thread_id: str
     draft: str | None  # waiting for approval when not null
@@ -114,11 +130,15 @@ def health() -> dict[str, Any]:
 @app.post("/api/ask")
 def ask(req: AskRequest) -> AskResponse:
     thread_id = uuid.uuid4().hex
+    question: State = {"question": req.question, "as_of": _local(req.as_of).isoformat(), "hours": req.hours}
     try:
-        state = graph.invoke(
-            {"question": req.question, "as_of": _local(req.as_of).isoformat(), "hours": req.hours},
-            _config(thread_id),
-        )
+        try:
+            state = graph.invoke(question, _config(thread_id))
+        except ModelError as exc:
+            log.warning("model unavailable: %s", exc)
+            thread_id = uuid.uuid4().hex
+            state = plain_graph.invoke(question, _config(thread_id))
+            state["answer"]["text"] = f"{state['answer']['text']}\n{NO_MODEL_NOTE}"
     except psycopg.Error as exc:  # e.g. data is being reloaded, or the 5 s limit
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     return AskResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))

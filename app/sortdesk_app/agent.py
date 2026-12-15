@@ -1,16 +1,22 @@
 """The shift lead's assistant, as a LangGraph graph (ADR-003).
 
-    trucks: lookup   -> compose -> (nothing to send) end
-    moves:  staffing -> suggest -> approval (waits for the lead) -> rejected: end
-                                                                -> approved: queue -> end
+    question, with a model:  model <-> tools, then check -> approval or end
+    question, without one:   lookup -> compose -> approval or end
+    moves:                   staffing -> suggest -> approval or end
+    approval (waits for the lead):  rejected -> end,  approved -> queue -> end
 
-Both paths end in the same gate. There is no language model yet: answers are built from
-fixed queries. The only way to reach `queue` is through the interrupt in `approval`.
+The model reads and words answers about trucks; moves and every outgoing message come
+from fixed rules and sentences. If the model's numbers cannot be traced to its tool
+results, the answer built without it is shown instead. The only way to reach `queue`
+is through the interrupt in `approval`.
 """
 
+import operator
+import re
+import time
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any, TypedDict, cast
+from typing import Annotated, Any, TypedDict, cast
 from zoneinfo import ZoneInfo
 
 from langchain_core.runnables import RunnableConfig
@@ -19,11 +25,23 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
+from .assistant import (
+    MAX_MODEL_CALLS,
+    Message,
+    Model,
+    ModelError,
+    Number,
+    calls,
+    responses,
+    trace,
+    trucks_result,
+)
 from .outbox import Effect
 from .planner import Behind, Move, shift_end, still_behind, suggest_moves
 from .tools import SOURCE, TripRisk
 
 BANGKOK = ZoneInfo("Asia/Bangkok")
+ANSWER_SECONDS = 30
 SIMULATED_TAG = "[ข้อมูลจำลอง]"
 ROLE_TH = {"unload": "ขนลง", "induct": "ป้อนสายพาน", "manual_sort": "คัดมือ"}
 MOVES_SOURCE = "kpi.parcel_progress, kpi.staff_on_shift, kpi.confirmed_move"
@@ -36,6 +54,8 @@ class Answer(TypedDict):
     trips: list[TripRisk]
     source: str
     model: str | None
+    kind: str  # "answer", "refuse" or "out_of_scope"
+    numbers: list[Number]
 
 
 class MovesAnswer(TypedDict):
@@ -61,6 +81,10 @@ class State(TypedDict, total=False):
     as_of: str
     hours: int
     trips: list[TripRisk]
+    messages: Annotated[list[Message], operator.add]  # the conversation with the model
+    retried: bool
+    deadline: float  # time.monotonic() after which the model is given up on
+    verdict: str  # of `check`: "done", "retry" or "fallback"
     floor: Floor
     answer: Answer | MovesAnswer
     draft: str | None
@@ -86,6 +110,7 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
         )
         if top["not_arrived"]:
             text += f" และยังไม่ถึงศูนย์อีก {top['not_arrived']:,} ชิ้น"
+    evidence: list[Message] = [{"parts": [{"function_response": {"response": trucks_result(trips, hours)}}]}]
     return {
         "question": question,
         "as_of": as_of.astimezone(BANGKOK).isoformat(),
@@ -93,6 +118,8 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
         "trips": trips,
         "source": SOURCE,
         "model": None,
+        "kind": "answer",
+        "numbers": trace(text, evidence, as_of, trips[0]["trip_id"] if trips else None)[0],
     }
 
 
@@ -108,6 +135,120 @@ def draft_message(as_of: datetime, trips: list[TripRisk]) -> str | None:
         f"{SIMULATED_TAG} ณ {_hhmm(as_of)} รถไป{top['hub_th']} ตัดรอบ {_hhmm(top['cutoff'])} "
         f"ยังรอคัด {top['waiting_sort']:,} ชิ้น ขอให้ทีมคัดเร่งของเที่ยวนี้"
     )
+
+
+# shown instead of the model's own words, so a refused message cannot steer them
+FIXED_REPLIES = {
+    "refuse": "ขอไม่ทำตามคำขอนี้ ผู้ช่วยตอบได้เฉพาะเรื่องรถ พัสดุ และคนหน้างาน จากข้อมูลที่อ่านได้เท่านั้น",
+    "out_of_scope": "คำถามนี้อยู่นอกข้อมูลที่ผู้ช่วยอ่านได้ ลองถามเรื่องรถที่เสี่ยง พัสดุที่รอ หรือคนหน้างาน",
+}
+
+
+def _model_answer(state: State, kind: str, text: str, numbers: list[Number], model_name: str) -> Answer:
+    trips = state.get("trips", [])
+    tables = sorted({t for n in numbers for t in re.findall(r"kpi\.\w+", n["source"])})
+    return {
+        "question": state["question"],
+        "as_of": datetime.fromisoformat(state["as_of"]).astimezone(BANGKOK).isoformat(),
+        "text": text,
+        "trips": trips[:5] if kind == "answer" else [],
+        "source": ", ".join(tables),
+        "model": model_name,
+        "kind": kind,
+        "numbers": numbers,
+    }
+
+
+def _check(state: State, model_name: str) -> State:
+    """Accept the model's reply, send it back once, or give up on it."""
+    as_of = datetime.fromisoformat(state["as_of"])
+    call = next(c for c in calls(state["messages"][-1]) if c["name"] == "reply")
+    args = call.get("args", {})
+    kind = args.get("kind")
+    if kind in FIXED_REPLIES:
+        answer = _model_answer(state, kind, FIXED_REPLIES[kind], [], model_name)
+        return {"answer": answer, "draft": None, "verdict": "done"}
+    text = str(args.get("text", ""))
+    numbers, unknown = trace(text, state["messages"], as_of, args.get("trip_id"))
+    # an answer has to rest on at least one number from a table
+    cited = any("kpi." in n["source"] for n in numbers)
+    if kind != "answer" or unknown or not cited:
+        if state.get("retried"):
+            return {"verdict": "fallback"}
+        error = {
+            "error": f"not accepted. Numbers no tool gave for a truck you named: {unknown}. "
+            "State at least one number from the data, copied exactly."
+        }
+        return {"messages": [responses([(call, error)])], "retried": True, "verdict": "retry"}
+    # the named truck goes first, and only it can be the subject of a message
+    trips = sorted(
+        state.get("trips", []),
+        key=lambda t: (t["trip_id"] != args.get("trip_id"), -t["waiting_sort"], t["cutoff"]),
+    )
+    named = [t for t in trips[:1] if t["trip_id"] == args.get("trip_id")]
+    answer = _model_answer({**state, "trips": trips}, kind, text, numbers, model_name)
+    return {"answer": answer, "draft": draft_message(as_of, named), "verdict": "done"}
+
+
+def _after_model(state: State) -> str:
+    asked = [c["name"] for c in calls(state["messages"][-1])]
+    if asked == ["reply"]:
+        return "check"
+    used = sum(m.get("role") == "model" for m in state["messages"])
+    return "tools" if asked and used < MAX_MODEL_CALLS else "lookup"
+
+
+Lookup = Callable[[datetime, int, int], list[TripRisk]]
+Staffing = Callable[[datetime], Floor]
+
+
+def _ask_model(state: State, model: Model) -> State:
+    sent = state.get("messages", [])
+    if sent:
+        if time.monotonic() > state["deadline"]:
+            raise ModelError("too slow")
+        return {"messages": [model(sent)]}
+    when = datetime.fromisoformat(state["as_of"]).astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M")
+    text = f"Time of the question: {when}. Default hours: {state['hours']}.\nQuestion: {state['question']}"
+    first: Message = {"role": "user", "parts": [{"text": text}]}
+    return {"messages": [first, model([first])], "deadline": time.monotonic() + ANSWER_SECONDS}
+
+
+def _run_tools(state: State, lookup: Lookup, staffing: Staffing) -> State:
+    """Answer every call in the model's last turn. The time read is the question's, never the model's."""
+    as_of = datetime.fromisoformat(state["as_of"])
+    seen = {t["trip_id"]: t for t in state.get("trips", [])}
+    results = []
+    for call in calls(state["messages"][-1]):
+        result: dict[str, Any] = {"error": "no such tool"}
+        if call["name"] == "reply":
+            result = {"error": "call reply on its own, after the data tools have answered"}
+        elif call["name"] == "trucks":
+            asked = call.get("args", {}).get("hours")
+            hours = min(max(int(asked), 1), 12) if isinstance(asked, int | float) else state["hours"]
+            trips = lookup(as_of, hours, 60)  # every destination, so any truck can be asked about
+            seen.update({t["trip_id"]: t for t in trips})
+            result = trucks_result(trips, hours)
+        elif call["name"] == "floor":
+            floor = staffing(as_of)
+            result = {"waiting_parcels": floor["queues"], "people": floor["heads"]}
+        results.append((call, result))
+    return {"messages": [responses(results)], "trips": list(seen.values())}
+
+
+def _after_check(state: State) -> str:
+    if state["verdict"] == "done":
+        return "approval" if state.get("draft") else END
+    return "model" if state["verdict"] == "retry" else "lookup"
+
+
+def _add_model_path(graph: StateGraph, model: Model, model_name: str, lookup: Lookup, staffing: Staffing) -> None:
+    graph.add_node("model", lambda state: _ask_model(state, model))
+    graph.add_node("tools", lambda state: _run_tools(state, lookup, staffing))
+    graph.add_node("check", lambda state: _check(state, model_name))
+    graph.add_conditional_edges("model", _after_model, ["tools", "check", "lookup"])
+    graph.add_edge("tools", "model")
+    graph.add_conditional_edges("check", _after_check, ["approval", "model", "lookup", END])
 
 
 def _list_moves(moves: list[Move]) -> str:
@@ -191,15 +332,17 @@ def _approval(state: State) -> State:
 
 
 def build_graph(
-    lookup: Callable[[datetime, int], list[TripRisk]],
-    staffing: Callable[[datetime], Floor],
+    lookup: Lookup,
+    staffing: Staffing,
     queue: Callable[[str, str, Effect | None], int],
     checkpointer: BaseCheckpointSaver[Any],
+    model: tuple[str, Model] | None = None,
 ) -> CompiledStateGraph[State, Any, State, State]:
-    """`lookup` and `staffing` read the floor; `queue(thread_id, message, effect)` stores an approved message."""
+    """`lookup(as_of, hours, limit)` and `staffing` read the floor; `queue(thread_id, message, effect)`
+    stores an approved message. `model` is (name, function), or None to answer from fixed queries."""
 
     def lookup_node(state: State) -> State:
-        return {"trips": lookup(datetime.fromisoformat(state["as_of"]), state["hours"])}
+        return {"trips": lookup(datetime.fromisoformat(state["as_of"]), state["hours"], 5)}
 
     def staffing_node(state: State) -> State:
         return {"floor": staffing(datetime.fromisoformat(state["as_of"]))}
@@ -216,8 +359,11 @@ def build_graph(
     graph.add_node("suggest", _compose_moves)
     graph.add_node("approval", _approval)
     graph.add_node("queue", queue_node)
+    question = "model" if model else "lookup"
+    if model:
+        _add_model_path(graph, model[1], model[0], lookup, staffing)
     graph.add_conditional_edges(
-        START, lambda s: "staffing" if s.get("kind") == "moves" else "lookup", ["staffing", "lookup"]
+        START, lambda s: "staffing" if s.get("kind") == "moves" else question, ["staffing", question]
     )
     graph.add_edge("lookup", "compose")
     graph.add_edge("staffing", "suggest")

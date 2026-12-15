@@ -6,7 +6,8 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from sortdesk_app import api, outbox, tools
-from sortdesk_app.agent import BANGKOK, answer
+from sortdesk_app.agent import BANGKOK, answer, build_graph
+from sortdesk_app.assistant import ModelError
 from sortdesk_app.planner import Move
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -238,3 +239,14 @@ def test_a_stale_suggestion_cannot_be_confirmed(client, monkeypatch):
     assert r.status_code == 409
     assert "คำแนะนำนี้ไม่ได้นับ" in r.json()["detail"]
     assert decide(client, s["thread_id"], True).status_code == 404
+
+
+def test_a_model_that_cannot_be_reached_still_gets_an_answer_from_the_data(client, monkeypatch):
+    def quota(*args, **kwargs):
+        raise ModelError("429 RESOURCE_EXHAUSTED")
+
+    monkeypatch.setattr(
+        api, "graph", build_graph(api._lookup, api._staffing, api._queue, api._checkpoints, ("m", quota))
+    )
+    a = ask(client)
+    assert a["model"] is None and "812" in a["text"] and api.NO_MODEL_NOTE in a["text"]

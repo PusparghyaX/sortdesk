@@ -3,7 +3,7 @@ x-dev: &dev
   image: sortdesk-dev
   volumes:
     - .:/work
-  environment:
+  environment: &env
     PYTHONPATH: /work/sim:/work/app
     SORTDESK_DSN: postgresql://postgres:postgres@db:5432/sortdesk
     AGENT_DSN: postgresql://agent_ro:agent_ro@db:5432/sortdesk
@@ -12,6 +12,12 @@ x-dev: &dev
     PGUSER: postgres
     PGPASSWORD: postgres
     PGDATABASE: sortdesk
+
+# The model key reaches only the services that call the model, never `dev`, so tests
+# cannot call it. Compose reads both values from .env.
+x-model: &model
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  SORTDESK_MODEL: ${SORTDESK_MODEL:-}
 
 services:
   db:
@@ -36,8 +42,19 @@ services:
     <<: *dev
     profiles: [tools]
 
+  # `make eval`: asks the real model
+  eval:
+    <<: *dev
+    profiles: [tools]
+    environment:
+      <<: [*env, *model]
+      # builds the truth table from the raw scans, which the agent's role cannot read
+      EVAL_DSN: postgresql://eval_ro:eval_ro@db:5432/sortdesk
+
   app:
     <<: *dev
+    environment:
+      <<: [*env, *model]
     command: uvicorn sortdesk_app.api:app --host 0.0.0.0 --port 8000 --reload --reload-dir app
     ports:
       - "127.0.0.1:${APP_PORT:-8000}:8000"
