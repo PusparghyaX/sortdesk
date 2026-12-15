@@ -46,8 +46,16 @@ def test_queues_and_heads_on_an_evening(conn):
     as_of = datetime(2026, 12, 1, 20, 40, tzinfo=BANGKOK)  # inside every load, CI's 7 days too
     queues = tools.queues(conn, as_of)
     assert set(queues) == {"unload", "induct", "manual_sort"}
-    assert queues["unload"] > 0 and queues["manual_sort"] >= 0
     assert set(tools.heads(conn, as_of)) == {"unload", "induct", "manual_sort", "load"}
+
+
+def test_a_parcel_still_on_the_truck_is_in_the_unload_queue(conn):
+    # how long queues are depends on the load, so pick a moment from the data itself
+    row = conn.execute(
+        "select arrived_at + (unloaded_at - arrived_at) / 2 as t from kpi.parcel_progress "
+        "where unloaded_at > arrived_at limit 1"
+    ).fetchone()
+    assert tools.queues(conn, row["t"])["unload"] > 0
 
 
 def test_a_known_missort_waits_until_it_is_sorted_again(conn):
