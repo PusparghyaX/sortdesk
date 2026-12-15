@@ -1,4 +1,9 @@
-# sortdesk
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lockup-dark.svg">
+    <img src="docs/brand/lockup-light.svg" alt="sortdesk" height="56">
+  </picture>
+</h1>
 
 A desk for the shift lead of a parcel sort center: live KPIs, an agent you can ask
 "why is the 21:45 Chiang Mai truck going to miss?", and a planner that says where to

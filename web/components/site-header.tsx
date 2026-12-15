@@ -5,6 +5,7 @@ import { useTheme } from "next-themes";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Logo } from "@/components/logo";
 import { useI18n, type Lang } from "@/lib/i18n";
 
 export function SiteHeader({ status, error }: { status: string; error: boolean }) {
@@ -13,7 +14,9 @@ export function SiteHeader({ status, error }: { status: string; error: boolean }
   return (
     <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
-        <h1 className="text-base font-semibold tracking-tight">sortdesk</h1>
+        <h1 className="text-lg font-semibold tracking-tight">
+          <Logo />
+        </h1>
         <Badge variant="outline" className="border-warn text-warn">{t("simulated")}</Badge>
         <span className={`text-xs ${error ? "text-crit" : "text-muted-foreground"}`} role="status">{status}</span>
         <div className="ml-auto flex items-center gap-2">
