@@ -3,6 +3,7 @@
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TruckOutIcon } from "@/components/icons";
 import { useI18n } from "@/lib/i18n";
 import { hhmm, num, risk } from "@/lib/format";
 import type { Trip } from "@/lib/api";
@@ -16,7 +17,7 @@ export function TrucksTable({ trips }: { trips: Trip[] }) {
   return (
     <Card size="sm" id="trips">
       <CardHeader>
-        <CardTitle>{t("trucks_title")}</CardTitle>
+        <CardTitle className="flex items-center gap-2"><TruckOutIcon className="size-4 text-muted-foreground" />{t("trucks_title")}</CardTitle>
       </CardHeader>
       <CardContent className="overflow-x-auto">
         <Table>

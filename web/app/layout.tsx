@@ -17,6 +17,10 @@ const plexMono = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin"
 export const metadata: Metadata = {
   title: "sortdesk",
   description: "Sort center control room, simulated data",
+  openGraph: {
+    title: "sortdesk",
+    description: "Know which truck will miss, why, and who to move. All data is simulated.",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

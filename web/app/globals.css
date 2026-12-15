@@ -142,3 +142,8 @@
   /* numbers line up in columns and do not jump when they change */
   .num { font-variant-numeric: tabular-nums; }
 }
+/* the parcels on the loading belt move one spacing (40 units) and repeat */
+@keyframes belt-move {
+  from { transform: translateX(0); }
+  to { transform: translateX(40px); }
+}

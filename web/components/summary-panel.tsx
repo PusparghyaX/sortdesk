@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Skeleton } from "@/components/ui/skeleton";
+import { BeltLoader } from "@/components/illustrations";
 import { Stat } from "@/components/stat";
 import { api, type Summary } from "@/lib/api";
 import { hhmm, num } from "@/lib/format";
@@ -27,7 +27,12 @@ export function SummaryPanel({ asOf }: { asOf: string }) {
         </Button>
         <p className="text-sm text-muted-foreground">{t("summary_hint")}</p>
       </div>
-      {req.loading && <Skeleton className="h-24 w-full" role="status" aria-label={t("asking")} />}
+      {req.loading && (
+        <div className="flex items-center gap-3 rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground" role="status">
+          <BeltLoader className="w-24 shrink-0" />
+          {t("asking")}
+        </div>
+      )}
       {req.error && <p className="text-sm text-crit" role="alert">{t("failed", { why: req.error })}</p>}
       {s && <SummaryBody s={s} />}
     </div>

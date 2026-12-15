@@ -8,6 +8,7 @@ import { MovesPanel } from "@/components/moves-panel";
 import { Outbox } from "@/components/outbox";
 import { SiteHeader } from "@/components/site-header";
 import { SummaryPanel } from "@/components/summary-panel";
+import { ShiftEndIcon, StaffMoveIcon, TruckLateIcon } from "@/components/icons";
 import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -51,9 +52,9 @@ export default function Home() {
           </div>
           <Tabs defaultValue="ask">
             <TabsList variant="line" className="w-full justify-start border-b">
-              <TabsTrigger value="ask" className="flex-none px-3">{t("tab_ask")}</TabsTrigger>
-              <TabsTrigger value="moves" className="flex-none px-3">{t("tab_moves")}</TabsTrigger>
-              <TabsTrigger value="summary" className="flex-none px-3">{t("tab_summary")}</TabsTrigger>
+              <TabsTrigger value="ask" className="flex-none gap-1.5 px-3"><TruckLateIcon />{t("tab_ask")}</TabsTrigger>
+              <TabsTrigger value="moves" className="flex-none gap-1.5 px-3"><StaffMoveIcon />{t("tab_moves")}</TabsTrigger>
+              <TabsTrigger value="summary" className="flex-none gap-1.5 px-3"><ShiftEndIcon />{t("tab_summary")}</TabsTrigger>
             </TabsList>
             <TabsContent value="ask" className="pt-3">
               <AskPanel asOf={asOf} onDecided={() => setOutboxVersion((v) => v + 1)} />

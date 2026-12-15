@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, type OutboxRow } from "@/lib/api";
+import { EmptyBin } from "@/components/illustrations";
 import { useI18n } from "@/lib/i18n";
 
 export function Outbox({ version }: { version: number }) {
@@ -21,7 +22,11 @@ export function Outbox({ version }: { version: number }) {
       <CardContent>
         <ul id="outbox" className="flex flex-col gap-2 text-sm">
           {rows.length ? rows.map((r, i) => <li key={i} className="border-l-2 border-border pl-3">{r.message}</li>) : (
-            <li className="text-muted-foreground">{t("none_yet")}</li>
+            <li className="flex flex-col items-center gap-1 py-3 text-center text-muted-foreground">
+              <EmptyBin className="mb-1 w-32" />
+              <span className="font-medium">{t("none_yet")}</span>
+              <span className="text-xs">{t("outbox_empty_hint")}</span>
+            </li>
           )}
         </ul>
       </CardContent>
