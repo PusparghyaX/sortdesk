@@ -1,0 +1,187 @@
+"""The 13 Dec 20:40 scene in a real browser, from the question to the confirmed move.
+
+The page, the API, the graph, the outbox and the read-only role are real. Two things are
+stood in: the model replies are the recorded ones (never a live call), and the queues,
+heads and trucks are the values the loaded 13 Dec data gave at 20:40, so the scene is the
+same on CI's light week of data.
+"""
+
+import json
+import os
+import socket
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+import psycopg
+import pytest
+import uvicorn
+from langgraph.checkpoint.memory import InMemorySaver
+from playwright.sync_api import Page, expect, sync_playwright
+from sortdesk_app import api
+from sortdesk_app.agent import BANGKOK, build_graph
+
+pytestmark = [pytest.mark.db, pytest.mark.e2e]
+
+SCENE = next(r for r in json.loads((Path(__file__).parent / "recordings.json").read_text("utf-8")) if r["id"] == "t01")
+ADMIN_DSN = os.environ.get("SORTDESK_DSN", "postgresql://postgres:postgres@localhost:5432/sortdesk")
+EVENING_END = datetime(2026, 12, 13, 22, 59, tzinfo=BANGKOK)  # the last minute of the shift the scene is in
+
+
+def unavailable(reason: str):
+    """A missing database is a skip on a laptop but a failure on CI, where the browser test must run."""
+    if os.environ.get("CI"):
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
+def replay(turns):
+    left: list = []
+
+    def model(messages):
+        if len(messages) == 1:  # a new question starts the recording again
+            left[:] = turns
+        return left.pop(0)
+
+    return model
+
+
+@pytest.fixture(scope="module")
+def site():
+    with pytest.MonkeyPatch.context() as patch:
+        trips = [{**t, "cutoff": datetime.fromisoformat(t["cutoff"])} for t in SCENE["trips"]]
+        patch.setattr(api.tools, "queues", lambda conn, as_of: SCENE["floor"]["queues"])
+        patch.setattr(api.tools, "heads", lambda conn, as_of: SCENE["floor"]["heads"])
+        scene_graph = build_graph(
+            lambda as_of, hours, limit: trips[:limit],
+            api._staffing,
+            lambda *args: api._queue(*args),  # looked up per call, so a test can watch it
+            InMemorySaver(),
+            ("replay", replay(SCENE["turns"])),
+        )
+        patch.setattr(api, "graph", scene_graph)
+        try:
+            with api.db.connect() as conn:
+                if api.tools.confirmed_moves(conn, EVENING_END):
+                    unavailable("the 13 Dec evening shift already has a confirmed move; the scene needs it empty")
+        except psycopg.Error as exc:
+            unavailable(f"no database with the app schema: {type(exc).__name__}")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(api.app, host="127.0.0.1", port=port, log_level="warning"))
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 10
+        while not server.started:
+            if not thread.is_alive() or time.monotonic() > deadline:
+                pytest.fail("the app did not start")
+            time.sleep(0.05)
+        yield f"http://127.0.0.1:{port}"
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as p:
+        chromium = p.chromium.launch(args=["--no-sandbox"])  # the container runs as root
+        yield chromium
+        chromium.close()
+
+
+@pytest.fixture
+def page(browser, site):
+    page = browser.new_page()
+    page.goto(site)
+    page.wait_for_load_state("networkidle")  # the list of queued messages is loaded
+    page.fill("#as_of", "2026-12-13T20:40")
+    yield page
+    page.close()
+
+
+@pytest.fixture
+def outbox(site, monkeypatch):
+    """Counts what the page queues and removes exactly those rows afterwards (the app's roles cannot delete)."""
+    made: list[int] = []
+    real_queue = api._queue
+
+    def queue(thread_id, message, effect):
+        made.append(real_queue(thread_id, message, effect))
+        return made[-1]
+
+    monkeypatch.setattr(api, "_queue", queue)
+    try:
+        admin = psycopg.connect(ADMIN_DSN, autocommit=True)
+    except psycopg.Error as exc:
+        unavailable(f"cannot reach the database as the loader: {type(exc).__name__}")
+
+    class Outbox:
+        def queued(self):
+            return admin.execute("select count(*) from app.outbox where outbox_id = any(%s)", (made,)).fetchone()[0]
+
+        def moves(self):
+            rows = admin.execute(
+                "select moves from app.outbox where outbox_id = any(%s) and moves is not null", (made,)
+            )
+            return rows.fetchall()
+
+    yield Outbox()
+    admin.execute("delete from app.outbox where outbox_id = any(%s)", (made,))
+    admin.close()
+
+
+def ask(page: Page):
+    page.click("#go")
+    expect(page.locator("#approval")).to_be_visible()
+
+
+def suggest_moves(page: Page):
+    page.click("#plan")
+    expect(page.locator("#approval")).to_be_visible()
+
+
+def test_the_question_is_answered_with_numbers_and_their_tables(page, outbox):
+    ask(page)
+    expect(page.locator("#answer")).to_contain_text("นครราชสีมา")
+    expect(page.locator("#answer")).to_contain_text("367")
+    expect(page.locator("#numbers")).to_contain_text("kpi.parcel_progress (waiting_sort)")
+    expect(page.locator("#source")).to_contain_text("ตอบโดย replay")
+    expect(page.locator("#draft")).to_contain_text("[ข้อมูลจำลอง]")
+    assert outbox.queued() == 0
+
+
+@pytest.mark.parametrize("button", ["go", "plan"])
+def test_a_rejected_draft_leaves_the_outbox_empty(page, outbox, button):
+    listed = page.locator("#outbox li").count()
+    page.click(f"#{button}")
+    expect(page.locator("#approval")).to_be_visible()
+    assert outbox.queued() == 0  # nothing leaves while it waits for the lead
+    page.click("#reject")
+    expect(page.locator("#decision")).to_have_text("ยกเลิกแล้ว ไม่มีอะไรถูกส่ง")
+    expect(page.locator("#approval")).to_be_hidden()
+    assert outbox.queued() == 0
+    expect(page.locator("#outbox li")).to_have_count(listed)
+
+
+def test_the_scene_from_question_to_confirmed_move(page, outbox):
+    ask(page)
+    suggest_moves(page)
+    expect(page.locator("#answer")).to_contain_text("ย้ายคัดมือ 1 คนไปป้อนสายพาน")
+    expect(page.locator("#cards")).to_contain_text("31,365")
+    assert outbox.queued() == 0
+
+    page.click("#approve")
+    expect(page.locator("#decision")).to_have_text("ยืนยันแล้ว เก็บเข้าคิว")
+    expect(page.locator("#outbox")).to_contain_text("ย้ายคัดมือ 1 คนไปป้อนสายพาน")
+    assert outbox.queued() == 1
+    [(moves,)] = outbox.moves()
+    assert [(m["from_role"], m["to_role"], m["people"]) for m in moves] == [("manual_sort", "induct", 1)]
+
+    # the same scene again: the confirmed move now counts, and there is nothing left to confirm
+    page.click("#plan")
+    expect(page.locator("#answer")).to_contain_text("นับการย้ายที่ยืนยันแล้ว: คัดมือ → ป้อนสายพาน 1 คน")
+    expect(page.locator("#cards")).to_contain_text("คนตอนนี้ 5")
+    expect(page.locator("#approval")).to_be_hidden()
+    assert outbox.queued() == 1

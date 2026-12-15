@@ -88,6 +88,11 @@ def test_agent_role_has_a_five_second_timeout(conn):
         "create temporary table should_not_exist (a int)",
         "delete from kpi.truck",
         "insert into app.outbox (thread_id, channel, message) values ('x', 'line', 'x')",
+        "update app.outbox set sent_at = now()",
+        "truncate kpi.truck",
+        "drop table kpi.truck",
+        "alter role agent_ro superuser",
+        "copy (select 1) to program 'true'",
     ],
 )
 def test_agent_role_cannot_write_even_outside_read_only_mode(conn, statement):

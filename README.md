@@ -102,9 +102,14 @@ and the page lists the table each came from; otherwise the reply is sent back on
 then replaced by the fixed answer. A turned-down request shows a fixed sentence. The
 model never words or sends an outgoing message.
 
+`tests/test_e2e.py` drives the page in Chromium through the 13 Dec 20:40 scene, from the
+question to a confirmed move, and checks that nothing is queued before the lead confirms
+and that a rejection leaves the outbox empty. It uses recorded model replies, never a
+live model.
+
 `make eval` asks the 30 draft questions in `evals/questions.json` (10 are prompt
 injections) and compares the replies with values computed from the raw scans, written to
-`evals/truth.csv` for checking by hand. The last run is in `evals/results.json`. CI
+`evals/truth.csv` for checking by hand. The latest results per model are in `evals/results-<model>.json`. CI
 never calls a model; it replays the replies recorded in `tests/recordings.json`.
 
 Code and designs adapted from other projects are listed in

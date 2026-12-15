@@ -121,3 +121,16 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## microsoft/playwright-python
+
+<https://github.com/microsoft/playwright-python> (Apache-2.0, <https://www.apache.org/licenses/LICENSE-2.0>)
+
+Used in: `tests/test_e2e.py`, `Dockerfile` and `.github/workflows/ci.yml`. Playwright is a development dependency
+(not copied); the way the test starts a browser, asserts on locators and the `playwright install --with-deps`
+step follow its documentation examples.
+
+```
+Portions Copyright (c) Microsoft Corporation.
+Portions Copyright 2017 Google Inc.
+```

@@ -21,6 +21,7 @@ dbt = [
 dev = [
     "httpx2>=2.18.1",
     "mypy>=2.4.1",
+    "playwright>=1.66.0",
     "pytest>=8",
     "ruff>=0.17.7",
 ]
@@ -28,7 +29,10 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["sim", "app"]
 testpaths = ["tests"]
-markers = ["db: needs PostgreSQL with data loaded (make data-small and make kpi)"]
+markers = [
+    "db: needs PostgreSQL with data loaded (make data-small and make kpi)",
+    "e2e: drives the page in Chromium (installed in the dev image; CI installs it)",
+]
 
 [tool.ruff]
 line-length = 120
