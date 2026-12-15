@@ -33,7 +33,7 @@ const Table = React.forwardRef<
     ref={forwardedRef}
     className={cx(
       // base
-      "w-full caption-bottom border-b",
+      "w-full caption-bottom",
       // border color
       "border-gray-200 dark:border-gray-800",
       className,
@@ -61,9 +61,9 @@ const TableHeaderCell = React.forwardRef<
     ref={forwardedRef}
     className={cx(
       // base
-      "border-b px-4 py-3.5 text-left text-sm font-semibold",
+      "border-b px-3 py-2 text-left text-xs font-normal",
       // text color
-      "text-gray-900 dark:text-gray-50",
+      "text-gray-500 dark:text-gray-400",
       // border color
       "border-gray-200 dark:border-gray-800",
       className,
@@ -100,8 +100,8 @@ const TableRow = React.forwardRef<
   <tr
     ref={forwardedRef}
     className={cx(
-      "[&_td:last-child]:pr-4 [&_th:last-child]:pr-4",
-      "[&_td:first-child]:pl-4 [&_th:first-child]:pl-4",
+      "[&_td:last-child]:pr-0 [&_th:last-child]:pr-0",
+      "[&_td:first-child]:pl-0 [&_th:first-child]:pl-0",
       className,
     )}
     {...props}
@@ -118,7 +118,7 @@ const TableCell = React.forwardRef<
     ref={forwardedRef}
     className={cx(
       // base
-      "p-4 text-sm",
+      "px-3 py-2 text-[13px]",
       // text color
       "text-gray-600 dark:text-gray-400",
       className,

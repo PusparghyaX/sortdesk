@@ -3,9 +3,10 @@ import { ThemeProvider } from "next-themes"
 import { Inter, Noto_Sans_Thai } from "next/font/google"
 import "./globals.css"
 
-import { Sidebar } from "@/components/shell/Sidebar"
+import { AppShell } from "@/components/shell/AppShell"
 import { AsOfProvider } from "@/lib/as-of"
 import { I18nProvider } from "@/lib/i18n"
+import { layoutScript } from "@/lib/layout-script"
 
 const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" })
 // Inter has no Thai letters; this takes over for them so a mixed line keeps one weight and size
@@ -23,22 +24,17 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="th" suppressHydrationWarning className={`${inter.variable} ${thai.variable}`}>
-      <body
-        className="overflow-y-scroll scroll-auto font-sans antialiased selection:bg-indigo-100 selection:text-indigo-700 dark:bg-gray-950"
-        suppressHydrationWarning
-      >
-        <div className="mx-auto max-w-screen-2xl">
-          <ThemeProvider defaultTheme="system" attribute="class">
-            <I18nProvider>
-              <AsOfProvider>
-                <Sidebar />
-                <main className="lg:pl-72">
-                  <div className="p-4 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10 lg:pt-7">{children}</div>
-                </main>
-              </AsOfProvider>
-            </I18nProvider>
-          </ThemeProvider>
-        </div>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: layoutScript }} />
+      </head>
+      <body className="font-sans antialiased selection:bg-accent-100 selection:text-accent-900" suppressHydrationWarning>
+        <ThemeProvider defaultTheme="system" attribute="class">
+          <I18nProvider>
+            <AsOfProvider>
+              <AppShell>{children}</AppShell>
+            </AsOfProvider>
+          </I18nProvider>
+        </ThemeProvider>
       </body>
     </html>
   )

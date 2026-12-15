@@ -1,4 +1,4 @@
-// The sortdesk logo (docs/brand, PR #2): a conveyor belt bent into an S with parcels riding on it.
+// The sortdesk mark (docs/brand, PR #2): a conveyor belt bent into an S with parcels riding on it.
 // The belt takes the text colour; the empty parcels take the page colour so one component fits both themes.
 export function LogoMark({ className }: { className?: string }) {
   return (
@@ -10,21 +10,18 @@ export function LogoMark({ className }: { className?: string }) {
         strokeWidth={10}
       />
       <rect x={38.8} y={9.3} width={6.4} height={6.4} rx={1.28} className="fill-white dark:fill-gray-950" />
-      <rect x={28.8} y={28.8} width={6.4} height={6.4} rx={1.28} className="fill-indigo-500" />
+      <rect x={28.8} y={28.8} width={6.4} height={6.4} rx={1.28} className="fill-accent-500" />
       <rect x={18.8} y={48.3} width={6.4} height={6.4} rx={1.28} className="fill-white dark:fill-gray-950" />
     </svg>
   )
 }
 
-// Sized by font size: the mark stands on the baseline and is as tall as the "d".
-export function Logo({ className }: { className?: string }) {
+/** The mark as its own icon, then the name as plain text, so neither has to line up with the other's baseline. */
+export function Logo({ className, nameClass = "" }: { className?: string; nameClass?: string }) {
   return (
-    <span className={className}>
-      <span className="sr-only">sortdesk</span>
-      <span aria-hidden="true" className="whitespace-nowrap">
-        <LogoMark className="mr-[0.05em] inline-block h-[0.74em] w-[0.733em] align-baseline" />
-        ortdesk
-      </span>
+    <span className={`inline-flex items-center gap-2 ${className ?? ""}`}>
+      <LogoMark className="size-5 shrink-0" />
+      <span className={`text-[15px] font-semibold tracking-tight ${nameClass}`}>sortdesk</span>
     </span>
   )
 }

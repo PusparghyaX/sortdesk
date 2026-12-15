@@ -13,24 +13,24 @@ const progressBarVariants = tv({
   variants: {
     variant: {
       default: {
-        background: "bg-indigo-100 dark:bg-indigo-500/30",
-        bar: "bg-indigo-600 dark:bg-indigo-500",
+        background: "bg-accent-100 dark:bg-accent-500/30",
+        bar: "bg-accent-600 dark:bg-accent-500",
       },
       neutral: {
         background: "bg-gray-200 dark:bg-gray-500/40",
         bar: "bg-gray-500 dark:bg-gray-500",
       },
       warning: {
-        background: "bg-yellow-200 dark:bg-yellow-500/30",
-        bar: "bg-yellow-500 dark:bg-yellow-500",
+        background: "bg-gray-200 dark:bg-gray-800",
+        bar: "bg-caution",
       },
       error: {
-        background: "bg-red-200 dark:bg-red-500/30",
-        bar: "bg-red-500 dark:bg-red-500",
+        background: "bg-gray-200 dark:bg-gray-800",
+        bar: "bg-danger",
       },
       success: {
-        background: "bg-emerald-200 dark:bg-emerald-500/30",
-        bar: "bg-emerald-500 dark:bg-emerald-500",
+        background: "bg-gray-200 dark:bg-gray-800",
+        bar: "bg-gray-400 dark:bg-gray-500",
       },
     },
   },

@@ -17,11 +17,11 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
         ref={forwardedRef}
         className={cx(
           // base
-          "relative w-full rounded-lg border p-6 text-left shadow-sm",
+          "relative w-full rounded-md border p-4 text-left",
           // background color
-          "bg-white dark:bg-[#090E1A]",
+          "bg-transparent",
           // border color
-          "border-gray-200 dark:border-gray-900",
+          "border-gray-200 dark:border-gray-800",
           className,
         )}
         {...props}

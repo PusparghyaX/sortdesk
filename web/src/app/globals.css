@@ -1,3 +1,38 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  /* Panel sizes live on <html> so a saved layout is right on the first paint, before React runs. */
+  html {
+    --nav-w: 224px;
+    --chat-w: 0px;
+    font-size: 14px;
+    -webkit-text-size-adjust: 100%;
+  }
+  html[data-nav="rail"] {
+    --nav-w: 48px;
+  }
+  html[data-chat="open"] {
+    --chat-w: var(--chat-size, 360px);
+  }
+  body {
+    @apply bg-white text-gray-900 dark:bg-gray-950 dark:text-gray-50;
+  }
+}
+
+@layer utilities {
+  /* figures line up in columns and do not jump when they change */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /* things that exist only in the full sidebar, or only in the rail, or only while the chat is open */
+  html[data-nav="rail"] .rail-hide,
+  html:not([data-nav="rail"]) .rail-only,
+  html[data-chat="closed"] .chat-panel {
+    display: none;
+  }
+}

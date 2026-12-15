@@ -1,14 +1,16 @@
 "use client"
 
-import { RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiRestartLine, RiSubtractLine } from "@remixicon/react"
+import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw } from "lucide-react"
 import { useEffect, useState } from "react"
-import { Button } from "@/components/Button"
-import { Card } from "@/components/Card"
+import { Section } from "@/components/Section"
 import { LineChart } from "@/components/LineChart"
 import { api, type HourPoint } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { hhmm, num, shiftLocal } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
+
+const zoomButton =
+  "grid size-7 place-items-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:pointer-events-none disabled:opacity-30 dark:text-gray-400 dark:hover:bg-gray-900 dark:hover:text-gray-50"
 
 // null is the chosen shift, which the overview already carries; the others are hours to show
 const ZOOMS = [3, 6, 12, 24, 48] as const
@@ -16,7 +18,7 @@ type Zoom = (typeof ZOOMS)[number] | null
 
 /** The two hourly charts, with zoom (how many hours) and pan (how far back the window ends). */
 function ChartSkeleton() {
-  return <div className="mt-6 h-56 animate-pulse rounded bg-gray-100 dark:bg-gray-900" aria-hidden="true" />
+  return <div className="h-56 animate-pulse rounded bg-gray-100 dark:bg-gray-900" aria-hidden="true" />
 }
 
 export function HourlyCards({ hourly }: { hourly: HourPoint[] }) {
@@ -57,59 +59,55 @@ export function HourlyCards({ hourly }: { hourly: HourPoint[] }) {
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-1.5 lg:col-span-2" role="group" aria-label={t("zoom_label")}>
-        <h2 className="mr-auto text-base font-semibold text-gray-900 dark:text-gray-50">
+      <div className="flex flex-wrap items-center gap-1 lg:col-span-2" role="group" aria-label={t("zoom_label")}>
+        <h2 className="mr-auto text-[13px] font-medium">
           {t("zoom_label")}
-          <span className="num ml-2 text-sm font-normal text-gray-500 dark:text-gray-400">
+          <span className="num ml-2 font-normal text-gray-500 dark:text-gray-400">
             {zoom === null && !back ? t("zoom_shift") : t("zoom_window", { n: hours, at: hhmm(`${end}:00+07:00`) })}
           </span>
         </h2>
-        <Button variant="secondary" className="p-1.5" onClick={() => setBack((b) => b + step)} aria-label={t("pan_back")}>
-          <RiArrowLeftSLine className="size-4" aria-hidden="true" />
-        </Button>
-        <Button variant="secondary" className="p-1.5" disabled={back === 0} onClick={() => setBack((b) => Math.max(0, b - step))} aria-label={t("pan_forward")}>
-          <RiArrowRightSLine className="size-4" aria-hidden="true" />
-        </Button>
-        <Button variant="secondary" className="p-1.5" disabled={!smaller} onClick={() => setZoom(smaller ?? zoom)} aria-label={t("zoom_in")}>
-          <RiAddLine className="size-4" aria-hidden="true" />
-        </Button>
-        <Button variant="secondary" className="p-1.5" disabled={!larger} onClick={() => setZoom(larger ?? zoom)} aria-label={t("zoom_out")}>
-          <RiSubtractLine className="size-4" aria-hidden="true" />
-        </Button>
-        <Button variant="secondary" className="p-1.5" disabled={!custom} onClick={() => (setZoom(null), setBack(0))} aria-label={t("zoom_reset")}>
-          <RiRestartLine className="size-4" aria-hidden="true" />
-        </Button>
+        <button type="button" className={zoomButton} onClick={() => setBack((b) => b + step)} aria-label={t("pan_back")}>
+          <ChevronLeft className="size-4" aria-hidden="true" />
+        </button>
+        <button type="button" className={zoomButton} disabled={back === 0} onClick={() => setBack((b) => Math.max(0, b - step))} aria-label={t("pan_forward")}>
+          <ChevronRight className="size-4" aria-hidden="true" />
+        </button>
+        <button type="button" className={zoomButton} disabled={!smaller} onClick={() => setZoom(smaller ?? zoom)} aria-label={t("zoom_in")}>
+          <Plus className="size-4" aria-hidden="true" />
+        </button>
+        <button type="button" className={zoomButton} disabled={!larger} onClick={() => setZoom(larger ?? zoom)} aria-label={t("zoom_out")}>
+          <Minus className="size-4" aria-hidden="true" />
+        </button>
+        <button type="button" className={zoomButton} disabled={!custom} onClick={() => (setZoom(null), setBack(0))} aria-label={t("zoom_reset")}>
+          <RotateCcw className="size-4" aria-hidden="true" />
+        </button>
       </div>
-      <Card id="backlog-chart">
-        <h2 className="font-semibold text-gray-900 dark:text-gray-50">{t("flow_title")}</h2>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{t("flow_hint")}</p>
+      <Section id="backlog-chart" title={t("flow_title")} info={t("flow_hint")}>
         {rows.length === 0 ? <ChartSkeleton /> : <LineChart
-          className="mt-6 h-56"
+          className="h-56"
           data={rows}
           index="hour"
           categories={[t("line_backlog")]}
-          colors={["indigo"]}
+          colors={["accent"]}
           showLegend={false}
           autoMinValue
           yAxisWidth={56}
           tickGap={28}
           valueFormatter={(v) => num(v)}
         />}
-      </Card>
-      <Card id="flow-chart">
-        <h2 className="font-semibold text-gray-900 dark:text-gray-50">{t("flow2_title")}</h2>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{t("flow2_hint")}</p>
+      </Section>
+      <Section id="flow-chart" title={t("flow2_title")} info={t("flow2_hint")}>
         {rows.length === 0 ? <ChartSkeleton /> : <LineChart
-          className="mt-6 h-56"
+          className="h-56"
           data={rows}
           index="hour"
           categories={[t("line_in"), t("line_out")]}
-          colors={["emerald", "amber"]}
+          colors={["accent", "gray"]}
           yAxisWidth={56}
           tickGap={28}
           valueFormatter={(v) => num(v)}
         />}
-      </Card>
+      </Section>
     </>
   )
 }

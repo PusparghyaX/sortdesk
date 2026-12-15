@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from "react"
-import { Badge } from "@/components/Badge"
 import { Button } from "@/components/Button"
 import { Card } from "@/components/Card"
 import { api } from "@/lib/api"
@@ -36,13 +35,11 @@ export function Approval({
   }
 
   return (
-    <Card id={id} className="border-amber-500 dark:border-amber-500/60">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-semibold text-gray-900 dark:text-gray-50">{t("draft_title")}</h3>
-        <Badge variant="warning">{t("waiting_confirm")}</Badge>
-      </div>
-      <p className="mt-3 text-sm text-gray-900 dark:text-gray-50">{draft}</p>
-      <div className="mt-4 flex gap-2">
+    <Card id={id} className="p-3">
+      <h3 className="text-[13px] font-medium">{t("draft_title")}</h3>
+      <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{t("waiting_confirm")}</p>
+      <p className="mt-3 text-[13px] leading-5">{draft}</p>
+      <div className="mt-3 flex gap-2">
         <Button disabled={busy} onClick={() => decide(true)}>
           {t("confirm")}
         </Button>

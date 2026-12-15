@@ -26,54 +26,35 @@ export default function Desk() {
   const first = data?.first_departure ? hhmm(data.first_departure) : null
   const nothingLeft = s?.dispatched === 0 && first
 
+  const delta_text = delta ? `${delta > 0 ? "+" : "−"}${num(Math.abs(delta))}` : undefined
   return (
-    <div className="flex flex-col gap-8">
-      <PageHeader title={t("nav_desk")} summary={s} trips={data?.trips} />
+    <div className="flex flex-col gap-6">
+      <PageHeader summary={s} trips={data?.trips} />
       {error && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="text-[13px] text-danger">
           {t("failed", { why: error })}
         </p>
       )}
 
       <section aria-label="KPI" id="cards" className={loading ? "opacity-60 transition" : "transition"}>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-8 sm:gap-x-14 sm:gap-y-10 xl:grid-cols-4">
-          <Kpi
-            label={t("k_in")}
-            value={s?.received}
-            note={t("k_in_note")}
-            series={points("received")}
-            seriesLabel={t("line_in")}
-            color="emerald"
-          />
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-6 xl:grid-cols-4 xl:gap-x-0 xl:divide-x xl:divide-gray-200 xl:dark:divide-gray-800">
+          <Kpi label={t("k_in")} value={s?.received} info={t("k_in_note")} series={points("received")} seriesLabel={t("line_in")} />
           <Kpi
             label={t("k_out")}
             value={s?.dispatched}
-            note={t("k_out_note")}
-            hint={nothingLeft ? t("none_left", { at: first }) : undefined}
+            info={nothingLeft ? `${t("k_out_note")}. ${t("none_left", { at: first })}` : t("k_out_note")}
             series={points("dispatched")}
             seriesLabel={t("line_out")}
-            color="indigo"
           />
-          <Kpi
-            label={t("k_backlog")}
-            value={s?.backlog}
-            note={t("k_backlog_note")}
-            badge={delta ? `${delta > 0 ? "+" : "−"}${num(Math.abs(delta))}` : undefined}
-            badgeVariant={delta > 0 ? "warning" : "success"}
-            series={points("backlog")}
-            seriesLabel={t("line_backlog")}
-            color="amber"
-          />
+          <Kpi label={t("k_backlog")} value={s?.backlog} info={t("k_backlog_note")} delta={delta_text} series={points("backlog")} seriesLabel={t("line_backlog")} />
           <Kpi
             label={t("k_late")}
             value={s?.late_trucks.length}
-            note={t("k_late_note")}
-            badge={s?.late_trucks.length ? t("trips") : undefined}
-            badgeVariant="error"
+            info={nothingLeft ? `${t("k_late_note")}. ${t("none_late", { at: first })}` : t("k_late_note")}
             seriesLabel={t("k_late")}
             extra={
               s?.late_trucks.length ? (
-                <ul className="space-y-1">
+                <ul className="space-y-0.5">
                   {s.late_trucks.slice(0, 3).map((l) => (
                     <li key={l.trip_id} className="flex justify-between gap-2">
                       <span className="text-gray-900 dark:text-gray-50">{l.destination}</span>
@@ -81,21 +62,19 @@ export default function Desk() {
                     </li>
                   ))}
                 </ul>
-              ) : (
-                nothingLeft ? t("none_late", { at: first }) : t("no_late")
-              )
+              ) : null
             }
           />
         </dl>
       </section>
 
-      {data && <FloorMap queues={data.summary.queues} heads={data.heads} trips={data.trips} />}
+      {data && <FloorMap queues={data.summary.queues} heads={data.heads} />}
 
       {data ? <TrucksCard trips={data.trips} asOf={data.as_of} /> : <Placeholder />}
 
-      <Outbox version={0} wide />
+      <Outbox version={0} />
 
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <section className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
         <HourlyCards hourly={hourly} />
       </section>
     </div>
@@ -105,7 +84,7 @@ export default function Desk() {
 function Placeholder() {
   const { t } = useI18n()
   return (
-    <div className="rounded-lg border border-gray-200 p-6 dark:border-gray-900">
+    <div className="border-t border-gray-200 pt-4 dark:border-gray-800">
       <Loading label={t("loading")} />
     </div>
   )

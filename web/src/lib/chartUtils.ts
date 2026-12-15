@@ -39,11 +39,11 @@ export const chartColors = {
     fill: "fill-cyan-500",
     text: "text-cyan-500",
   },
-  indigo: {
-    bg: "bg-indigo-600 dark:bg-indigo-500",
-    stroke: "stroke-indigo-600 dark:stroke-indigo-500",
-    fill: "fill-indigo-600 dark:fill-indigo-500",
-    text: "text-indigo-600 dark:text-indigo-500",
+  accent: {
+    bg: "bg-accent-500 dark:bg-accent-400",
+    stroke: "stroke-accent-500 dark:stroke-accent-400",
+    fill: "fill-accent-500 dark:fill-accent-400",
+    text: "text-accent-500 dark:text-accent-400",
   },
   pink: {
     bg: "bg-pink-500",

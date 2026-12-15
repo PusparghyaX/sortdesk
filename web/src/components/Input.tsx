@@ -1,6 +1,6 @@
 // Tremor Raw Input [v1.0.3]
 
-import { RiEyeFill, RiEyeOffFill, RiSearchLine } from "@remixicon/react"
+import { Eye, EyeOff, Search } from "lucide-react"
 import React from "react"
 import { tv, type VariantProps } from "tailwind-variants"
 
@@ -94,7 +94,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
               "text-gray-400 dark:text-gray-600",
             )}
           >
-            <RiSearchLine
+            <Search
               className="size-[1.125rem] shrink-0"
               aria-hidden="true"
             />
@@ -126,9 +126,9 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
                 {typeState === "password" ? "Show password" : "Hide password"}
               </span>
               {typeState === "password" ? (
-                <RiEyeFill aria-hidden="true" className="size-5 shrink-0" />
+                <Eye aria-hidden="true" className="size-5 shrink-0" />
               ) : (
-                <RiEyeOffFill aria-hidden="true" className="size-5 shrink-0" />
+                <EyeOff aria-hidden="true" className="size-5 shrink-0" />
               )}
             </button>
           </div>
