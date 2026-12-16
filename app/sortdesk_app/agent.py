@@ -108,9 +108,12 @@ def by_risk(trips: list[TripRisk]) -> list[TripRisk]:
     return sorted(trips, key=lambda t: (-t["waiting_sort"], t["cutoff"]))
 
 
+THAI = re.compile(r"[\u0e00-\u0e7f]")
+
+
 def lang_of(question: str) -> str:
     """ "en" for a question written in English, otherwise "th" (the desk's own language)."""
-    if re.search(r"[\u0e00-\u0e7f]", question):
+    if THAI.search(question):
         return "th"
     return "en" if re.search(r"[A-Za-z]", question) else "th"
 
@@ -239,6 +242,17 @@ def _model_answer(state: State, kind: str, text: str, numbers: list[Number], mod
     }
 
 
+def _wording(text: str, lang: str) -> str | None:
+    """Why the reply's wording is not accepted, if it isn't: the question's language, no field names."""
+    if "trip_id" in text:
+        return "not accepted. trip_id is internal: name the destination instead and do not write trip_id."
+    if lang == "en" and THAI.search(text):
+        return "not accepted. The question is in English: write the whole answer in English."
+    if lang == "th" and not THAI.search(text):
+        return "not accepted. The question is in Thai: write the answer in Thai."
+    return None
+
+
 def _check(state: State, model_name: str) -> State:
     """Accept the model's reply, send it back once, or give up on it."""
     as_of = datetime.fromisoformat(state["as_of"])
@@ -253,11 +267,13 @@ def _check(state: State, model_name: str) -> State:
     numbers, unknown = trace(text, state["evidence"], as_of, args.get("trip_id"))
     # an answer has to rest on at least one number from a table
     cited = any("kpi." in n["source"] for n in numbers)
-    if kind != "answer" or unknown or not cited:
+    problem = _wording(text, lang_of(state["question"]))
+    if kind != "answer" or unknown or not cited or problem:
         if state.get("retried"):
             return {"verdict": "fallback"}
         error = {
-            "error": f"not accepted. Numbers no tool gave for a truck you named: {unknown}. "
+            "error": problem
+            or f"not accepted. Numbers no tool gave for a truck you named: {unknown}. "
             "State at least one number from the data, copied exactly."
         }
         return {"messages": [responses([(call, error)])], "retried": True, "verdict": "retry"}
@@ -295,7 +311,8 @@ def _ask_model(state: State, model: Model, lookup: Lookup, staffing: Staffing) -
     when = as_of.astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M")
     text = (
         f"Time of the question: {when}. Data: {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}\n"
-        f"Question: {state['question']}"
+        f"Question: {state['question']}\n"
+        f"Answer in {'English' if lang_of(state['question']) == 'en' else 'Thai'}."
     )
     first: Message = {"role": "user", "parts": [{"text": text}]}
     return {

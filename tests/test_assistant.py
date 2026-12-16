@@ -162,3 +162,38 @@ def test_a_trip_id_in_the_reply_is_traced_like_any_other_number():
     state, _, _ = ask(reply("รถไปนครราชสีมา (เที่ยว 1) รอคัด 367 ชิ้น", trip_id=1))
     assert state["answer"]["model"] == "scripted"
     assert state["answer"]["numbers"][0] == {"value": "1", "source": "kpi.truck.trip_id · รถไปนครราชสีมา"}
+
+
+def test_an_english_question_answered_in_thai_is_sent_back_once():
+    state, sent, _ = ask(
+        reply("รถไปนครราชสีมา รอคัด 367 ชิ้น", trip_id=1),
+        reply("The truck to นครราชสีมา has 367 parcels waiting.", trip_id=1),
+        question="Which truck is at risk?",
+    )
+    assert "Answer in English." in sent[0][0]["parts"][0]["text"]
+    assert "English" in json.dumps(sent[1][-1])
+    # Thai in a place name still counts as Thai, so the second try fails too and the fixed answer shows
+    assert state["answer"]["model"] is None and state["answer"]["text"].startswith("At 20:40")
+
+
+def test_an_english_answer_to_an_english_question_goes_through():
+    trucks = [{**TRUCKS[0], "hub_en": "Nakhon Ratchasima"}, TRUCKS[1]]
+    state, _, _ = ask(
+        reply("The truck to Nakhon Ratchasima has 367 parcels waiting.", trip_id=1),
+        question="Which truck is at risk?",
+        trucks=trucks,
+    )
+    assert state["answer"]["model"] == "scripted"
+
+
+def test_a_thai_question_answered_in_english_is_sent_back_once():
+    state, sent, _ = ask(reply("367 parcels are waiting.", trip_id=1), reply("รอคัด 367 ชิ้น", trip_id=1))
+    assert "Answer in Thai." in sent[0][0]["parts"][0]["text"]
+    assert "Thai" in json.dumps(sent[1][-1])
+    assert state["answer"]["text"] == "รอคัด 367 ชิ้น"
+
+
+def test_the_field_name_trip_id_is_sent_back():
+    state, sent, _ = ask(reply("รถไปนครราชสีมา (trip_id 1) รอคัด 367 ชิ้น", trip_id=1), reply("รอคัด 367 ชิ้น", trip_id=1))
+    assert "trip_id is internal" in json.dumps(sent[1][-1])
+    assert state["answer"]["text"] == "รอคัด 367 ชิ้น"
