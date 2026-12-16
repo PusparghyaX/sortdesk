@@ -8,6 +8,7 @@ import { FloorPlan } from "@/components/desk/FloorPlan"
 import { FlowChart } from "@/components/desk/FlowChart"
 import { TruckList } from "@/components/desk/TruckList"
 import { Loading } from "@/components/Illustrations"
+import { useAsOf } from "@/lib/as-of"
 import { useI18n } from "@/lib/i18n"
 import { useOverview } from "@/lib/use-overview"
 import { cx } from "@/lib/utils"
@@ -15,9 +16,11 @@ import { cx } from "@/lib/utils"
 export default function Desk() {
   const { t } = useI18n()
   const { data, error, loading } = useOverview()
+  // while the clock plays, a reload every minute is expected, so the page does not dim for it
+  const { playing } = useAsOf()
 
   return (
-    <div className={cx("flex flex-col gap-3 p-3 lg:h-full lg:min-h-[600px] lg:px-5 lg:py-4", loading && data && "opacity-70 transition-opacity")}>
+    <div className={cx("flex flex-col gap-3 p-3 lg:h-full lg:min-h-[600px] lg:px-5 lg:py-4", loading && data && !playing && "opacity-70 transition-opacity")}>
       <h1 className="sr-only">{t("nav_desk")}</h1>
       {error && (
         <p role="alert" className="rounded-lg border border-line bg-raise px-3 py-2 text-[13px] text-[var(--red)]">

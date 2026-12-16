@@ -4,6 +4,7 @@
 // sorted against what needed sorting, loaded against what trucks due by now were promised, and the
 // queue against the same minute yesterday. The figures are the last point of the chart below, so
 // the cards and the chart always agree.
+import { Count } from "@/components/Count"
 import type { Overview } from "@/lib/api"
 import { num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
@@ -80,7 +81,9 @@ export function DeskKpis({ data }: { data: Overview | null }) {
                   )}
                 </dt>
                 <dd className="mt-1 flex items-end gap-1">
-                  <span className="num text-[28px] font-medium leading-8 tracking-tight text-ink max-sm:text-2xl">{num(c.value)}</span>
+                  <span className="num text-[28px] font-medium leading-8 tracking-tight text-ink max-sm:text-2xl">
+                    <Count value={c.value} />
+                  </span>
                   <span className="pb-0.5 text-[13px] text-faint">{t("unit")}</span>
                   <span className="kpi-target num ml-auto whitespace-nowrap pb-0.5 text-[13px] text-faint">
                     <span className="kpi-word">{t(c.vs)} </span>

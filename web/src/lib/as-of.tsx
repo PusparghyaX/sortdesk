@@ -8,6 +8,9 @@ type Ctx = {
   setAsOf: (v: string) => void
   range: { first: string; last: string } | null
   dbError: string | null
+  /** whether the clock runs forward on its own, a minute at a time */
+  playing: boolean
+  setPlaying: (v: boolean) => void
 }
 const AsOf = createContext<Ctx | null>(null)
 
@@ -16,6 +19,7 @@ export function AsOfProvider({ children }: { children: React.ReactNode }) {
   const [asOf, setAsOf] = useState("")
   const [range, setRange] = useState<Ctx["range"]>(null)
   const [dbError, setDbError] = useState<string | null>(null)
+  const [playing, setPlaying] = useState(false)
 
   useEffect(() => {
     api
@@ -31,11 +35,13 @@ export function AsOfProvider({ children }: { children: React.ReactNode }) {
             : new Date(last.getTime() - 86400000)
         const day = pick.toLocaleDateString("sv-SE", { timeZone: "Asia/Bangkok" })
         setAsOf(`${day}T20:40`)
+        // the shift plays on by itself, unless the visitor has asked for less motion
+        setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
       })
       .catch((e: Error) => setDbError(e.message))
   }, [])
 
-  return <AsOf.Provider value={{ asOf, setAsOf, range, dbError }}>{children}</AsOf.Provider>
+  return <AsOf.Provider value={{ asOf, setAsOf, range, dbError, playing, setPlaying }}>{children}</AsOf.Provider>
 }
 
 export function useAsOf(): Ctx {
