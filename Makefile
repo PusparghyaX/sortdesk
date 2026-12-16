@@ -4,7 +4,7 @@ DEMO_DAYS ?= 14
 
 WEB = docker compose run --rm web
 
-.PHONY: web web-check build db data data-small data-demo kpi app demo demo-db down lint test check eval
+.PHONY: web web-check build db data data-small data-demo kpi app demo demo-db demo-indexes down lint test check eval
 
 build:         ## the image with all Python dependencies
 	docker compose build dev
@@ -39,6 +39,9 @@ demo: build data-demo kpi web  ## everything from nothing, then leave the page r
 
 demo-db: db    ## copy the KPI data to the online demo's database (docs/deploy.md)
 	sh deploy/load-demo-db.sh
+
+demo-indexes: db  ## add the lookup indexes to a demo database copied before they existed
+	sh deploy/add-demo-indexes.sh
 
 down:          ## stop the containers, keep the data
 	docker compose --profile tools down

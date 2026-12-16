@@ -107,6 +107,22 @@ def test_agent_role_reads_only_the_kpi_schema(conn, table):
     conn.rollback()
 
 
+@pytest.mark.parametrize("column", ["promised_trip_id", "arrived_at", "unloaded_at", "inducted_at", "departed_at"])
+def test_parcel_lookups_use_an_index(conn, column):
+    # without one, every lookup reads the whole table, and on a cold cache that runs past
+    # the agent's 5-second limit
+    row = conn.execute(
+        """
+        select count(*) as n
+        from pg_index i
+        join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
+        where i.indrelid = 'kpi.parcel_progress'::regclass and a.attname = %s
+        """,
+        (column,),
+    ).fetchone()
+    assert row["n"] >= 1
+
+
 def test_agent_role_has_a_five_second_timeout(conn):
     assert conn.execute("show statement_timeout").fetchone()["statement_timeout"] == "5s"
     conn.rollback()
