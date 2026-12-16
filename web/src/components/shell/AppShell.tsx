@@ -1,7 +1,7 @@
 "use client"
 
-// The frame of every page, in the manner of VS Code and Cursor: a title bar (logo, a line of
-// insights, the assistant button), the page with the assistant panel beside it, and a status bar.
+// The frame of every page, in the manner of VS Code and Cursor: a title bar (logo, the clock, a line
+// of insights, the assistant button), the page with the assistant panel beside it, and a status bar.
 // Below 1024 px the menu and the assistant open as sheets from the title bar.
 import { Menu } from "lucide-react"
 import Link from "next/link"
@@ -13,6 +13,7 @@ import { Mascot } from "@/components/Mascot"
 import { Tooltip } from "@/components/Tooltip"
 import { AgentPanel } from "@/components/shell/AgentPanel"
 import { DataStatus, LangSwitch, SessionLinks, ThemeButton } from "@/components/shell/Nav"
+import { ShiftClock } from "@/components/shell/ShiftClock"
 import { StatusBar } from "@/components/shell/StatusBar"
 import { Ticker } from "@/components/shell/Ticker"
 import { useI18n } from "@/lib/i18n"
@@ -33,6 +34,7 @@ function TitleBar() {
       <Link href="/" className={cx("shrink-0 rounded-md text-ink", focusRing)}>
         <Logo />
       </Link>
+      <ShiftClock className="ml-1 lg:ml-2" />
       <Ticker className="mx-1 hidden flex-1 sm:flex lg:mx-2" />
       <span className="flex-1 sm:hidden" />
       <button type="button" aria-label={t("agent_open")} className={cx(iconButton, "lg:hidden")} onClick={() => setSheet("chat")}>
