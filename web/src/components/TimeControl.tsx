@@ -1,18 +1,23 @@
 "use client"
 
-// The time the whole page is asked about, as one compact control: step back, the time (which opens a
-// picker for the day and the clock), step forward. Arrow keys in the clock field move it by 15 minutes.
-import { ChevronLeft, ChevronRight } from "lucide-react"
+// The time the whole page is asked about, as one compact control: play or pause, step back, the time
+// (which opens a picker for the day and the clock), step forward. Arrow keys in the clock field move it
+// by 15 minutes. While playing, the clock moves one minute once the page has the last minute's figures
+// and has shown them for a moment, so a slow server slows the clock instead of piling up requests.
+import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/Popover"
-import { localInput, shiftLocal } from "@/lib/format"
+import { clockMinutes, localInput, shiftLocal } from "@/lib/format"
 import { useAsOf } from "@/lib/as-of"
+import { useOverview } from "@/lib/use-overview"
 import { useI18n } from "@/lib/i18n"
 import type { Summary } from "@/lib/api"
 import { cx } from "@/lib/utils"
 
 const DEMO = "2026-12-13T20:40"
 const STEP = 15
+/** how long each minute stays on screen while playing */
+const TICK_MS = 1500
 const bkk = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "Asia/Bangkok" })
 
 function daysIn(range: { first: string; last: string } | null): string[] {
@@ -32,8 +37,24 @@ const step = "grid size-6 place-items-center rounded text-faint hover:bg-grid ho
 
 export function TimeControl({ summary }: { summary?: Summary }) {
   const { t, lang } = useI18n()
-  const { asOf, setAsOf, range } = useAsOf()
+  const { asOf, setAsOf, range, playing, setPlaying } = useAsOf()
+  const { loading } = useOverview()
   const ready = asOf.length === 16
+  const visible = useVisible()
+
+  // the last minute the clock may reach: the end of this shift, or the end of the data
+  const end = [summary?.shift_end, range?.last].filter(Boolean).map((v) => clockMinutes(localInput(v!)))
+  const atEnd = ready && end.length > 0 && clockMinutes(asOf) >= Math.min(...end)
+
+  useEffect(() => {
+    if (!playing || !ready || loading || !visible) return
+    if (atEnd) {
+      setPlaying(false)
+      return
+    }
+    const timer = setTimeout(() => setAsOf(shiftLocal(asOf, 1)), TICK_MS)
+    return () => clearTimeout(timer)
+  }, [playing, ready, loading, visible, atEnd, asOf, setAsOf, setPlaying])
   const [day, time] = ready ? asOf.split("T") : ["", "--:--"]
   const [draft, setDraft] = useState(time)
   useEffect(() => setDraft(time), [time])
@@ -52,6 +73,17 @@ export function TimeControl({ summary }: { summary?: Summary }) {
 
   return (
     <div className="flex items-center gap-0.5">
+      <button
+        type="button"
+        className={step}
+        aria-label={t(playing ? "time_pause" : "time_play")}
+        title={t(playing ? "time_pause" : "time_play")}
+        aria-pressed={playing}
+        disabled={!ready || (atEnd && !playing)}
+        onClick={() => setPlaying(!playing)}
+      >
+        {playing ? <Pause className="size-3.5" aria-hidden="true" /> : <Play className="size-3.5" aria-hidden="true" />}
+      </button>
       <button type="button" className={step} aria-label={t("time_prev")} disabled={!ready} onClick={() => go(-STEP)}>
         <ChevronLeft className="size-4" aria-hidden="true" />
       </button>
@@ -124,4 +156,16 @@ export function TimeControl({ summary }: { summary?: Summary }) {
       </button>
     </div>
   )
+}
+
+/** Whether the tab is on screen. A hidden tab does not play, so nobody keeps the server busy by leaving it open. */
+function useVisible(): boolean {
+  const [visible, setVisible] = useState(true)
+  useEffect(() => {
+    const update = () => setVisible(document.visibilityState === "visible")
+    update()
+    document.addEventListener("visibilitychange", update)
+    return () => document.removeEventListener("visibilitychange", update)
+  }, [])
+  return visible
 }

@@ -23,6 +23,8 @@ const dict = {
   time_pick: { th: "เลือกวันและเวลา", en: "Pick a day and time" },
   time_prev: { th: "ย้อนกลับ 15 นาที", en: "Back 15 min" },
   time_next: { th: "เดินหน้า 15 นาที", en: "Forward 15 min" },
+  time_play: { th: "ให้เวลาเดิน", en: "Play" },
+  time_pause: { th: "หยุดเวลา", en: "Pause" },
   time_day: { th: "วัน", en: "Day" },
   time_clock: { th: "เวลา (ชม:นาที)", en: "Time (hh:mm)" },
   jump_start: { th: "ต้นกะ", en: "Shift start" },
