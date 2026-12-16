@@ -195,3 +195,8 @@ for the agent go in `kpi`.
 | `fct_hourly_flow` | hour | parcels in and through each stage, backlog, sorter down minutes |
 | `fct_shift_staffing` | shift and role | heads planned vs heads who showed up, overtime |
 | `fct_daily_kpi` | day | on-time rate, dwell p50/p90, missort and no-read rates, forecast error |
+
+## License
+
+MIT, see [LICENSE](LICENSE). The code adapted from other MIT projects keeps its own notices in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
