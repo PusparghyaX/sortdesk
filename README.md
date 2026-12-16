@@ -10,6 +10,9 @@ public.
 
 **All data here is simulated.** No real company's parcels, staff or systems.
 
+**Try it:** [sortdesk.onrender.com](https://sortdesk.onrender.com). It runs on a free
+plan that sleeps when nobody is using it, so the first load can take about a minute.
+
 **Status:** work in progress. A thin path runs end to end: simulator, placeholder dbt
 models in the `kpi` schema, a LangGraph agent that answers "which truck is at risk, and
 why" with a Gemini model, a rule that suggests which people to move, a page, and a
@@ -66,7 +69,7 @@ make check       # lint, types, tests
 make down        # stop, keep the data
 ```
 
-The online demo runs the same page on Render and Neon's free plans, with a limit on how many
+The [online demo](https://sortdesk.onrender.com) runs the same page on Render and Neon's free plans, with a limit on how many
 questions each visitor can send to the model. How it is set up: [docs/deploy.md](docs/deploy.md).
 
 PostgreSQL is on localhost:5433: `psql postgresql://postgres:postgres@localhost:5433/sortdesk`.
