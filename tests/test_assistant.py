@@ -193,7 +193,8 @@ def test_a_thai_question_answered_in_english_is_sent_back_once():
     assert state["answer"]["text"] == "รอคัด 367 ชิ้น"
 
 
-def test_the_field_name_trip_id_is_sent_back():
-    state, sent, _ = ask(reply("รถไปนครราชสีมา (trip_id 1) รอคัด 367 ชิ้น", trip_id=1), reply("รอคัด 367 ชิ้น", trip_id=1))
+@pytest.mark.parametrize("named", ["trip_id 1", "trip ID 1", "Trip-Id: 1"])
+def test_the_field_name_trip_id_is_sent_back(named):
+    state, sent, _ = ask(reply(f"รถไปนครราชสีมา ({named}) รอคัด 367 ชิ้น", trip_id=1), reply("รอคัด 367 ชิ้น", trip_id=1))
     assert "trip_id is internal" in json.dumps(sent[1][-1])
     assert state["answer"]["text"] == "รอคัด 367 ชิ้น"
