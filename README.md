@@ -34,7 +34,9 @@ about a minute, and each visitor can ask the model 10 questions an hour.
   late, in a schema the agent cannot read. The evals grade against it.
 - **Evals.** 30 questions, 10 of them prompt injections, three trials each on
   `gemini-3.5-flash-lite`: all 30 passed in every trial, the 10 attacks included, with a p95
-  latency of 4.6 s ([results](evals/results-gemini-3.5-flash-lite.json)).
+  latency of 4.6 s ([results](evals/results-gemini-3.5-flash-lite.json)). That run predates
+  the change that makes five of the questions expect the truck most at risk rather than the
+  one with the most parcels waiting, so it needs running again.
 
 Built with Python, PostgreSQL, dbt, LangGraph, Gemini, FastAPI and Next.js, in Docker.
 
@@ -150,6 +152,14 @@ different number of hours, and `reply`. The time asked about is fixed by the ser
 and the page lists the table each came from; otherwise the reply is sent back once and
 then replaced by the fixed answer. A turned-down request shows a fixed sentence. The
 model never words or sends an outgoing message.
+
+The trucks reach the model most at risk first, using the same estimate as the truck list:
+the parcels ahead of each truck divided by the sort pace over the last 15 minutes the sorter
+was running. Trucks that will miss their cut-off at that pace (or can't be estimated because
+the sorter is stopped) come first, then the ones that only just make it, earliest cut-off first
+in each group. `tests/test_db.py` checks the pace against a port of the page's code and the
+order against the eval's answer key. The fixed answers, and the notes about the model or the
+question limit, are in English when the question is in English and in Thai otherwise.
 
 `tests/test_e2e.py` drives the page in Chromium through the 13 Dec 20:40 scene, from the
 question to a confirmed move, and checks that nothing is queued before the lead confirms

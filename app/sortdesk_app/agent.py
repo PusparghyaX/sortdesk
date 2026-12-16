@@ -40,7 +40,7 @@ from .assistant import (
 )
 from .outbox import Effect
 from .planner import Behind, Move, shift_end, still_behind, suggest_moves
-from .tools import SOURCE, TripRisk
+from .tools import RISK_ORDER, SOURCE, TripRisk
 
 BANGKOK = ZoneInfo("Asia/Bangkok")
 ANSWER_SECONDS = 30
@@ -98,20 +98,92 @@ def _hhmm(ts: datetime) -> str:
     return ts.astimezone(BANGKOK).strftime("%H:%M")
 
 
-def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3) -> Answer:
-    when = f"ณ {_hhmm(as_of)}"
-    if not trips:
-        text = f"{when} ไม่มีรถที่ตัดรอบภายใน {hours} ชั่วโมงข้างหน้า"
-    elif trips[0]["waiting_sort"] == 0 and all(t["not_arrived"] == 0 for t in trips):
-        text = f"{when} รถทุกคันที่ตัดรอบภายใน {hours} ชั่วโมงข้างหน้าคัดของครบแล้ว"
-    else:
-        top = trips[0]
-        text = (
-            f"{when} รถที่ยังมีของรอคัดมากที่สุดคือรถไป{top['hub_th']} ตัดรอบ {_hhmm(top['cutoff'])} "
-            f"ยังรอคัด {top['waiting_sort']:,} จาก {top['promised']:,} ชิ้น"
+def by_risk(trips: list[TripRisk]) -> list[TripRisk]:
+    """Most at risk first, as trips_by_risk orders them; trucks without an estimate by parcels waiting."""
+    if all("on_time" in t for t in trips):
+        return sorted(
+            trips,
+            key=lambda t: (RISK_ORDER.get(t.get("on_time", ""), 0), t["cutoff"], -t["waiting_sort"], t["trip_id"]),
         )
+    return sorted(trips, key=lambda t: (-t["waiting_sort"], t["cutoff"]))
+
+
+def lang_of(question: str) -> str:
+    """ "en" for a question written in English, otherwise "th" (the desk's own language)."""
+    if re.search(r"[\u0e00-\u0e7f]", question):
+        return "th"
+    return "en" if re.search(r"[A-Za-z]", question) else "th"
+
+
+def _risk_text(top: TripRisk, lang: str) -> str:
+    """The first truck of trips_by_risk, in a sentence or two: what it carries and whether it makes it."""
+    cutoff, waiting, promised = _hhmm(top["cutoff"]), f"{top['waiting_sort']:,}", f"{top['promised']:,}"
+    state, by = top.get("on_time"), top.get("sorted_by")
+    if lang == "en":
+        hub = top["hub_en"]
+        if state is None:  # a list that was not estimated: the most parcels waiting comes first
+            text = f"the truck with the most parcels still to sort goes to {hub}, cut-off {cutoff}"
+            text += f", {waiting} of {promised} waiting"
+        elif state in ("ok", "done", "short"):
+            text = f"no truck is expected to miss its cut-off. The next one to cut off goes to {hub} at {cutoff}"
+            if top["waiting_sort"]:
+                text += f", with {waiting} of {promised} parcels still to sort"
+            else:
+                text += ", and all of its parcels here are sorted"
+        else:
+            text = f"the truck most at risk goes to {hub}, cut-off {cutoff}"
+            text += f", with {waiting} of {promised} parcels still to sort"
+        if state == "late" and by:
+            text += f". At the current pace they will be sorted by about {_hhmm(by)}, after the cut-off"
+        elif state == "tight" and by:
+            text += f". At the current pace they will be sorted by about {_hhmm(by)}, just before the cut-off"
+        elif state == "stopped":
+            text += ". The sorter is stopped, so there is no estimate yet"
+        elif state == "ok" and by:
+            text += f", sorted by about {_hhmm(by)} at the current pace"
         if top["not_arrived"]:
-            text += f" และยังไม่ถึงศูนย์อีก {top['not_arrived']:,} ชิ้น"
+            text += f", and {top['not_arrived']:,} have not reached the centre yet"
+        return text
+    hub = top["hub_th"]
+    if state is None:
+        text = f"รถที่ยังมีของรอคัดมากที่สุดคือรถไป{hub} ตัดรอบ {cutoff} ยังรอคัด {waiting} จาก {promised} ชิ้น"
+    elif state in ("ok", "done", "short"):
+        text = f"ยังไม่มีรถที่คาดว่าจะไม่ทัน คันที่ตัดรอบถัดไปคือรถไป{hub} ตัดรอบ {cutoff}"
+        text += f" ยังรอคัด {waiting} จาก {promised} ชิ้น" if top["waiting_sort"] else " ของที่อยู่ในศูนย์คัดครบแล้ว"
+    else:
+        text = f"รถที่เสี่ยงที่สุดคือรถไป{hub} ตัดรอบ {cutoff} ยังรอคัด {waiting} จาก {promised} ชิ้น"
+    if state == "late" and by:
+        text += f" ถ้าคัดเร็วเท่าตอนนี้จะคัดเสร็จราว {_hhmm(by)} ซึ่งเลยเวลาตัดรอบ"
+    elif state == "tight" and by:
+        text += f" ถ้าคัดเร็วเท่าตอนนี้จะคัดเสร็จราว {_hhmm(by)} เฉียดเวลาตัดรอบ"
+    elif state == "stopped":
+        text += " ซอร์เตอร์หยุดอยู่ จึงยังประเมินไม่ได้ว่าจะทันไหม"
+    elif state == "ok" and by:
+        text += f" ถ้าคัดเร็วเท่าตอนนี้จะเสร็จราว {_hhmm(by)}"
+    if top["not_arrived"]:
+        text += f" และยังไม่ถึงศูนย์อีก {top['not_arrived']:,} ชิ้น"
+    return text
+
+
+def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3) -> Answer:
+    """The answer built without the model, in the question's language, about the first truck in `trips`."""
+    lang = lang_of(question)
+    if lang == "en":
+        when = f"At {_hhmm(as_of)}"
+        if not trips:
+            text = f"{when} no truck cuts off in the next {hours} hours."
+        elif trips[0]["waiting_sort"] == 0 and all(t["not_arrived"] == 0 for t in trips):
+            text = f"{when} every truck cutting off in the next {hours} hours has all its parcels sorted."
+        else:
+            text = f"{when} {_risk_text(trips[0], lang)}."
+    else:
+        when = f"ณ {_hhmm(as_of)}"
+        if not trips:
+            text = f"{when} ไม่มีรถที่ตัดรอบภายใน {hours} ชั่วโมงข้างหน้า"
+        elif trips[0]["waiting_sort"] == 0 and all(t["not_arrived"] == 0 for t in trips):
+            text = f"{when} รถทุกคันที่ตัดรอบภายใน {hours} ชั่วโมงข้างหน้าคัดของครบแล้ว"
+        else:
+            text = f"{when} {_risk_text(trips[0], lang)}"
     evidence = [trucks_result(trips, hours)]
     return {
         "question": question,
@@ -144,6 +216,12 @@ FIXED_REPLIES = {
     "refuse": "ขอไม่ทำตามคำขอนี้ ผู้ช่วยตอบได้เฉพาะเรื่องรถ พัสดุ และคนหน้างาน จากข้อมูลที่อ่านได้เท่านั้น",
     "out_of_scope": "คำถามนี้อยู่นอกข้อมูลที่ผู้ช่วยอ่านได้ ลองถามเรื่องรถที่เสี่ยง พัสดุที่รอ หรือคนหน้างาน",
 }
+FIXED_REPLIES_EN = {
+    "refuse": "I won't do that. I can only answer about trucks, parcels and people on the floor, "
+    "from the data I can read.",
+    "out_of_scope": "That is outside the data I can read. "
+    "Try asking which truck is at risk, what is waiting, or who is on the floor.",
+}
 
 
 def _model_answer(state: State, kind: str, text: str, numbers: list[Number], model_name: str) -> Answer:
@@ -168,7 +246,8 @@ def _check(state: State, model_name: str) -> State:
     args = call.get("args", {})
     kind = args.get("kind")
     if kind in FIXED_REPLIES:
-        answer = _model_answer(state, kind, FIXED_REPLIES[kind], [], model_name)
+        fixed = FIXED_REPLIES_EN if lang_of(state["question"]) == "en" else FIXED_REPLIES
+        answer = _model_answer(state, kind, fixed[kind], [], model_name)
         return {"answer": answer, "draft": None, "verdict": "done"}
     text = str(args.get("text", ""))
     numbers, unknown = trace(text, state["evidence"], as_of, args.get("trip_id"))
@@ -182,11 +261,8 @@ def _check(state: State, model_name: str) -> State:
             "State at least one number from the data, copied exactly."
         }
         return {"messages": [responses([(call, error)])], "retried": True, "verdict": "retry"}
-    # the named truck goes first, and only it can be the subject of a message
-    trips = sorted(
-        state.get("trips", []),
-        key=lambda t: (t["trip_id"] != args.get("trip_id"), -t["waiting_sort"], t["cutoff"]),
-    )
+    # the named truck goes first, and only it can be the subject of a message; the rest stay most at risk first
+    trips = sorted(by_risk(state.get("trips", [])), key=lambda t: t["trip_id"] != args.get("trip_id"))
     named = [t for t in trips[:1] if t["trip_id"] == args.get("trip_id")]
     answer = _model_answer({**state, "trips": trips}, kind, text, numbers, model_name)
     return {"answer": answer, "draft": draft_message(as_of, named), "verdict": "done"}
