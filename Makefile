@@ -4,7 +4,7 @@ DEMO_DAYS ?= 14
 
 WEB = docker compose run --rm web
 
-.PHONY: web web-check build db data data-small data-demo kpi app demo down lint test check eval
+.PHONY: web web-check build db data data-small data-demo kpi app demo demo-db down lint test check eval
 
 build:         ## the image with all Python dependencies
 	docker compose build dev
@@ -36,6 +36,9 @@ app: db web    ## the API and page on http://localhost:8000
 demo: build data-demo kpi web  ## everything from nothing, then leave the page running
 	docker compose up -d app
 	@echo "sortdesk (simulated data): http://localhost:8000"
+
+demo-db: db    ## copy the KPI data to the online demo's database (docs/deploy.md)
+	sh deploy/load-demo-db.sh
 
 down:          ## stop the containers, keep the data
 	docker compose --profile tools down

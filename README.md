@@ -66,6 +66,9 @@ make check       # lint, types, tests
 make down        # stop, keep the data
 ```
 
+The online demo runs the same page on Render and Neon's free plans, with a limit on how many
+questions each visitor can send to the model. How it is set up: [docs/deploy.md](docs/deploy.md).
+
 PostgreSQL is on localhost:5433: `psql postgresql://postgres:postgres@localhost:5433/sortdesk`.
 The passwords are for local development only; both ports listen on 127.0.0.1.
 

@@ -1,4 +1,12 @@
-# The build only needs the dependency files; the source is mounted at run time.
+# Only what the images need. The dev image copies the dependency files and mounts the rest
+# at run time; the demo image (deploy/Dockerfile) also copies the app and the page source.
 *
 !pyproject.toml
 !uv.lock
+!app/
+!web/
+web/node_modules/
+web/.next/
+web/out/
+web/AGENTS.md
+**/__pycache__/
