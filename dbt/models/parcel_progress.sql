@@ -5,6 +5,16 @@
 -- One row per parcel: which truck it was promised, when it reached the hub, when
 -- it was sorted into a chute, and which truck it actually left on. First and last
 -- sort differ when a parcel was mis-sorted and sorted again after rework.
+-- The app looks parcels up by truck and by time, and the agent's role stops any query after
+-- 5 s. Without these, every lookup reads the whole table, which is slow on a cold cache.
+{{ config(indexes=[
+    {'columns': ['promised_trip_id']},
+    {'columns': ['arrived_at']},
+    {'columns': ['unloaded_at']},
+    {'columns': ['inducted_at']},
+    {'columns': ['departed_at']},
+]) }}
+
 with scans as (
     select
         parcel_id,

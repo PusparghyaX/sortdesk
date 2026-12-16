@@ -2,7 +2,7 @@
 
 import math
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, NotRequired
 
 import psycopg
 from typing_extensions import TypedDict
@@ -21,6 +21,9 @@ class TripRisk(TypedDict):
     not_arrived: int
     waiting_sort: int
     sorted: int
+    # from trips_by_risk only: the desk's estimate, see on_time()
+    on_time: NotRequired[str]
+    sorted_by: NotRequired[datetime | None]
 
 
 # TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
@@ -522,3 +525,114 @@ def queue_ahead(conn: psycopg.Connection[Any], as_of: datetime, trip_ids: list[i
     with conn.cursor() as cur:
         cur.execute(QUEUE_AHEAD_SQL, {"as_of": as_of, "trips": trip_ids})
         return {r["trip_id"]: r["ahead"] for r in cur.fetchall()}
+
+
+# The desk's estimate of whether each truck makes its cut-off, the same one the truck list shows
+# (web/src/lib/pace.ts): the line keeps the pace of its last 15 running minutes and parcels go
+# through in the order they reached the centre. The agent ranks trucks by it, so the truck it calls
+# most at risk is the one the board marks first.
+PACE_LOOK_BACK = timedelta(minutes=15)
+TIGHT = timedelta(minutes=10)
+# most at risk first: no estimate because the sorter is stopped counts as badly as late
+RISK_ORDER = {"late": 0, "stopped": 0, "tight": 1, "short": 2, "ok": 3, "done": 4}
+
+PACE_DOWN_SQL = """
+select greatest(start_ts, %(start)s) as start, least(end_ts, %(as_of)s) as "end", end_ts > %(as_of)s as ongoing
+from kpi.sorter_outage
+where state = 'down' and start_ts < %(as_of)s and end_ts > %(start)s
+order by start_ts
+"""
+
+# parcels sorted for good (as the shift board counts them) inside the given stretches of time
+PACE_SORTED_SQL = """
+with p as (
+    select case when exception_at is null then first_sorted_at
+                when sorted_at > exception_at then sorted_at end as sorted_at
+    from kpi.parcel_progress
+    where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
+)
+select count(*)::int as n
+from p
+join unnest(%(lo)s::timestamptz[], %(hi)s::timestamptz[]) as w(lo, hi)
+  on p.sorted_at > w.lo and p.sorted_at <= w.hi
+"""
+
+
+class Pace(TypedDict):
+    per_min: float  # parcels sorted per minute over the last 15 minutes the line was running
+    waiting: int  # parcels waiting to be sorted at as_of
+    down: bool  # the sorter is stopped at as_of
+
+
+Span = tuple[datetime, datetime]
+
+
+def _running(start: datetime, as_of: datetime, stops: list[Span]) -> list[Span]:
+    """The last PACE_LOOK_BACK of running time before `as_of`, not before `start`, as stretches newest first."""
+    left, hi, out = PACE_LOOK_BACK, as_of, []
+    for a, b in sorted(stops, key=lambda s: s[1], reverse=True) + [(start, start)]:
+        if b < hi:
+            lo = max(b, hi - left)
+            out.append((lo, hi))
+            left -= hi - lo
+        hi = min(hi, a)
+        if left <= timedelta(0) or hi <= start:
+            break
+    return [(lo, hi) for lo, hi in out if hi > lo]
+
+
+def sort_pace(conn: psycopg.Connection[Any], as_of: datetime, start: datetime) -> Pace:
+    """How fast the line is sorting at `as_of` in the shift that began at `start`. Stops are left out."""
+    args = {"as_of": as_of, "start": start}
+    with conn.cursor() as cur:
+        cur.execute(PACE_DOWN_SQL, args)
+        downs: list[Any] = cur.fetchall()
+        stretches = _running(start, as_of, [(d["start"], d["end"]) for d in downs])
+        cur.execute(PACE_SORTED_SQL, args | {"lo": [s[0] for s in stretches], "hi": [s[1] for s in stretches]})
+        sorted_: Any = cur.fetchone()
+        cur.execute(BOARD_WAITING_SQL, {"at": as_of})
+        waiting: Any = cur.fetchone()
+    minutes = sum((hi - lo for lo, hi in stretches), timedelta(0)) / timedelta(minutes=1)
+    return {
+        "per_min": sorted_["n"] / minutes if minutes else 0.0,
+        "waiting": waiting["to_sort"],
+        "down": any(d["ongoing"] for d in downs),
+    }
+
+
+def on_time(trip: TripRisk, pace: Pace, as_of: datetime, ahead: int | None = None) -> tuple[str, datetime | None]:
+    """(state, when its last waiting parcel should be sorted), as the truck list works them out.
+
+    late: after the cut-off. tight: less than 10 minutes before it. ok: earlier. done: nothing left
+    to sort. short: all of it here is sorted but some has not reached the centre. stopped: parcels
+    wait and the sorter is not sorting, so there is no estimate.
+    """
+    if trip["waiting_sort"] == 0:
+        return ("short" if trip["not_arrived"] > 0 else "done"), None
+    if pace["down"] or pace["per_min"] <= 0:
+        return "stopped", None
+    finish = as_of + timedelta(minutes=(pace["waiting"] if ahead is None else ahead) / pace["per_min"])
+    cutoff = trip["cutoff"]
+    return ("late" if finish > cutoff else "tight" if finish > cutoff - TIGHT else "ok"), finish
+
+
+def shift_start(as_of: datetime) -> datetime:
+    """When the shift running at `as_of` began (one that ends exactly at `as_of` counts as running)."""
+    return shift_end(as_of - timedelta(microseconds=1)) - timedelta(hours=8)
+
+
+def trips_by_risk(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 3, limit: int = 5) -> list[TripRisk]:
+    """Trucks whose cut-off is within `hours` of `as_of`, most at risk of missing it first.
+
+    Every truck in the window is estimated, then they are ordered: late or stopped, tight, short,
+    ok, done; within each the earliest cut-off first, then the most parcels waiting.
+    """
+    trips = trips_at_risk(conn, as_of, hours=hours, limit=1000)
+    if not trips:
+        return []
+    pace = sort_pace(conn, as_of, shift_start(as_of))
+    ahead = queue_ahead(conn, as_of, [t["trip_id"] for t in trips if t["waiting_sort"]])
+    for trip in trips:
+        trip["on_time"], trip["sorted_by"] = on_time(trip, pace, as_of, ahead.get(trip["trip_id"]))
+    trips.sort(key=lambda t: (RISK_ORDER[t["on_time"]], t["cutoff"], -t["waiting_sort"], t["trip_id"]))
+    return trips[:limit]

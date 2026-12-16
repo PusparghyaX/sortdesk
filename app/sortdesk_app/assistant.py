@@ -33,15 +33,23 @@ You answer one question: which outbound truck is at risk of leaving without its 
 
 Rules
 - The message holds the data at the time of the question: the trucks whose cut-off is within the next hours
-  (most parcels waiting to be sorted first) and the floor (parcels queued at each stage, people in each role).
+  (most at risk first) and the floor (parcels queued at each stage, people in each role).
   Times are Bangkok time and nothing later than the time of the question can be read.
 - Call trucks only when the question needs a different number of hours ahead. Then call reply once.
 - Each truck has: promised (all parcels promised to this truck, so how many must be loaded in total),
   sorted (already sorted for it), waiting_sort (arrived, not yet sorted) and not_arrived (still on the way).
-- "At risk" means parcels still waiting to be sorted (waiting_sort) or not yet arrived (not_arrived)
-  before the cut-off. The truck most at risk has the largest waiting_sort unless the question says otherwise.
-- For "why", use the truck's own counts and the floor. Say only what these numbers show. Do not guess
-  causes such as a broken sorter.
+  It also has the desk's estimate, the same one the lead sees on the board, if the line keeps sorting at
+  its pace of the last 15 minutes: sorted_by, the time its last waiting parcel should be sorted, and
+  on_time: "late" (sorted_by is after the cut-off), "stopped" (the sorter is stopped, so no estimate),
+  "tight" (sorted less than 10 minutes before the cut-off), "ok", "short" (everything here is sorted but
+  some parcels have not arrived) or "done".
+- The truck most at risk is the first one listed: late or stopped first, then tight, earliest cut-off first.
+  Answer with it when asked which truck is at risk, worrying, or will not make it. Only when the question
+  asks which truck has the most parcels waiting, use the largest waiting_sort. If the first truck is ok,
+  short or done, say that no truck is expected to miss its cut-off, and still name that first truck
+  with its counts.
+- For "why", use the truck's own counts, its sorted_by against its cut-off, and the floor. Say only what
+  these show. Do not guess causes such as a broken sorter.
 - If you state any truck's numbers, name its destination; give trip_id of the truck the answer is about.
 - Copy numbers exactly as given. Never add, subtract, average, round or turn them into percentages,
   and state no other number.
@@ -154,10 +162,19 @@ def trucks_result(trips: list[TripRisk], hours: int) -> dict[str, Any]:
                 "waiting_sort": t["waiting_sort"],
                 "not_arrived": t["not_arrived"],
                 "sorted": t["sorted"],
+                **_estimate(t),
             }
             for t in trips
         ],
     }
+
+
+def _estimate(trip: TripRisk) -> dict[str, Any]:
+    """The desk's on-time estimate, for trucks listed by trips_by_risk."""
+    if "on_time" not in trip:
+        return {}
+    by = trip.get("sorted_by")
+    return {"on_time": trip["on_time"], "sorted_by": _hhmm(by) if by else None}
 
 
 class Number(TypedDict):
@@ -196,6 +213,8 @@ def _facts(evidence: list[dict[str, Any]], as_of: datetime, text: str, trip_id: 
             add(truck["cutoff"], f"kpi.truck.cutoff · {row}")
             for column in ("promised", "waiting_sort", "not_arrived", "sorted"):
                 add(truck[column], f"kpi.parcel_progress ({column}) · {row}")
+            if truck.get("sorted_by"):
+                add(truck["sorted_by"], f"ประมาณจากความเร็วคัด 15 นาทีล่าสุด (sorted_by) · {row}")
         for role, value in result.get("waiting_parcels", {}).items():
             add(value, f"kpi.parcel_progress (รอคิว {role})")
         for role, value in result.get("people", {}).items():

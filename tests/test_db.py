@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.rows import dict_row
 from sortdesk_app import api, db, outbox, tools
 from sortdesk_app.agent import BANGKOK
 
@@ -106,6 +107,22 @@ def test_agent_role_reads_only_the_kpi_schema(conn, table):
     conn.rollback()
 
 
+@pytest.mark.parametrize("column", ["promised_trip_id", "arrived_at", "unloaded_at", "inducted_at", "departed_at"])
+def test_parcel_lookups_use_an_index(conn, column):
+    # without one, every lookup reads the whole table, and on a cold cache that runs past
+    # the agent's 5-second limit
+    row = conn.execute(
+        """
+        select count(*) as n
+        from pg_index i
+        join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
+        where i.indrelid = 'kpi.parcel_progress'::regclass and a.attname = %s
+        """,
+        (column,),
+    ).fetchone()
+    assert row["n"] >= 1
+
+
 def test_agent_role_has_a_five_second_timeout(conn):
     assert conn.execute("show statement_timeout").fetchone()["statement_timeout"] == "5s"
     conn.rollback()
@@ -180,3 +197,83 @@ def test_a_move_is_confirmed_once_and_then_counts_for_the_rest_of_the_shift(clea
     earlier = suggest("2031-01-05T20:00")
     assert earlier["heads"] == heads
     assert confirm(earlier).status_code == 409
+
+
+def board_pace(board: tools.Board) -> tuple[float, bool]:
+    """The truck list's pace (web/src/lib/pace.ts sortPace), worked out the same way from the board."""
+    flow = board["flow"]
+    t0 = flow[0]["at"]
+    end = round((flow[-1]["at"] - t0).total_seconds())
+    stops = [
+        ((o["start"] - t0).total_seconds(), (o["end"] - t0).total_seconds())
+        for o in board["outages"]
+        if o["state"] == "down"
+    ]
+    per_sec: dict[int, int] = {}
+    for sec, n in board["ticks"]["sort"]:
+        per_sec[sec] = per_sec.get(sec, 0) + n
+    run = sorted_ = 0
+    for sec in range(end, 0, -1):
+        if run >= 15 * 60:
+            break
+        if any(a < sec <= b for a, b in stops):
+            continue
+        run += 1
+        sorted_ += per_sec.get(sec, 0)
+    down = any(o["ongoing"] and o["state"] == "down" for o in board["outages"])
+    return (sorted_ * 60 / run if run else 0.0), down
+
+
+@pytest.mark.parametrize("hhmm", ["15:05", "16:20", "20:10", "20:40", "21:00"])
+def test_the_agent_reads_the_same_sort_pace_as_the_truck_list(conn, hhmm):
+    # in the load CI uses, 13 Dec has a sorter stop from 19:55 to 20:30 and a short one at 16:09
+    as_of = datetime.fromisoformat(f"2026-12-13T{hhmm}").replace(tzinfo=BANGKOK)
+    start = tools.shift_start(as_of)
+    board = tools.shift_board(conn, as_of, start, start + timedelta(hours=8))
+    pace = tools.sort_pace(conn, as_of, start)
+    per_min, down = board_pace(board)
+    assert pace["down"] == down
+    assert pace["per_min"] == pytest.approx(per_min, rel=0.02, abs=0.5)
+
+
+def test_the_sorter_stopped_means_no_estimate(conn):
+    as_of = datetime(2026, 12, 13, 20, 10, tzinfo=BANGKOK)
+    trips = tools.trips_by_risk(conn, as_of, hours=3, limit=50)
+    assert trips and all(t["on_time"] in ("stopped", "done", "short") for t in trips)
+    assert all(t["sorted_by"] is None for t in trips)
+
+
+def test_trucks_that_will_miss_their_cut_off_come_first(conn):
+    as_of = datetime(2026, 12, 13, 21, 0, tzinfo=BANGKOK)
+    trips = tools.trips_by_risk(conn, as_of, hours=3, limit=50)
+    order = [tools.RISK_ORDER[t["on_time"]] for t in trips]
+    assert order == sorted(order)
+    late = [t for t in trips if t["on_time"] == "late"]
+    assert late, "the evening of 13 Dec has trucks behind in the load CI uses"
+    for t in late:
+        assert t["sorted_by"] is not None and t["sorted_by"] > t["cutoff"]
+    # within the late ones, the earliest cut-off first: the one the truck list shows at the top
+    assert [t["cutoff"] for t in late] == sorted(t["cutoff"] for t in late)
+    # the same trucks and counts as before, only ordered by the estimate
+    plain = tools.trips_at_risk(conn, as_of, hours=3, limit=50)
+    assert sorted(t["trip_id"] for t in trips) == sorted(t["trip_id"] for t in plain)
+
+
+@pytest.mark.parametrize("hhmm", ["18:00", "20:10", "20:40", "21:00", "23:30"])
+def test_the_evals_answer_key_ranks_the_trucks_as_the_agent_does(conn, hhmm):
+    # the eval recomputes the estimate from the raw scans; both must put the same truck first
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("eval_run", Path(__file__).parents[1] / "evals" / "run.py")
+    assert spec and spec.loader
+    run = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run)
+    as_of = datetime.fromisoformat(f"2026-12-13T{hhmm}").replace(tzinfo=BANGKOK)
+    try:  # the raw scans are closed to the agent's role: EVAL_DSN, or the PG* variables CI sets
+        with psycopg.connect(os.environ.get("EVAL_DSN", ""), row_factory=dict_row) as raw:
+            truth = run.truth_for(raw, as_of)["risk"]
+    except psycopg.Error as exc:
+        pytest.skip(f"no role that reads the raw scans: {type(exc).__name__}")
+    agent = tools.trips_by_risk(conn, as_of, hours=3, limit=50)
+    assert [(t["trip_id"], t["on_time"]) for t in truth] == [(t["trip_id"], t["on_time"]) for t in agent]

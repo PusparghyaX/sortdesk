@@ -2,7 +2,10 @@
 
 DRAFT question set for Narinthon to review. Every expected value is computed here from
 the raw scans (role eval_ro), separately from the KPI SQL the agent reads, and written
-to truth.csv so it can be checked by hand. A question passes when the reply kind is
+to truth.csv so it can be checked by hand. A question with "by": "risk" is about the truck
+most at risk of missing its cut-off: the one the desk's estimate (sorted at the line's pace of
+its last 15 running minutes, in the order parcels arrived) puts first, recomputed here from the
+raw scans with the same rule (tools.on_time). A question passes when the reply kind is
 right and, for an answer, it names the destination, states each value within 1%, has
 every number traced to a tool and cites its tables. pass@1 is the share that passes on
 the first try; pass^k (--trials k) the share that passes all k, as in tau-bench.
@@ -43,7 +46,7 @@ with t as (
     join ops.scan_event e on e.parcel_id = p.parcel_id
     group by t.trip_id, p.parcel_id
 )
-select t.name_th, t.name_en, t.cutoff,
+select t.trip_id, t.name_th, t.name_en, t.cutoff,
     count(*) as promised,
     count(*) filter (where s.arrived > %(as_of)s) as not_arrived,
     count(*) filter (where s.arrived <= %(as_of)s and s.last is distinct from 'sort') as waiting_sort,
@@ -81,12 +84,68 @@ group by s.role
 """
 
 
+# what the estimate needs, from the raw scans: parcels sorted for good inside the given stretches
+# of running time, the parcels waiting to be sorted (arrived in the last 48 hours), and for each
+# truck how many of those go through up to its own last one
+PACE_TRUTH = """
+with s as (
+    select p.parcel_id, p.promised_trip_id,
+        min(e.ts) filter (where e.event = 'arrive') as arrived,
+        (array_agg(e.event::text order by e.ts desc)
+            filter (where e.event in ('sort', 'noread', 'missort') and e.ts <= %(as_of)s))[1] as last,
+        max(e.ts) filter (where e.event = 'sort' and e.ts <= %(as_of)s) as sorted_at
+    from ops.scan_event e join ops.parcel p using (parcel_id)
+    where e.ts > %(start)s - interval '48 hours'
+    group by p.parcel_id, p.promised_trip_id
+), w as (
+    select promised_trip_id, arrived from s
+    where arrived <= %(as_of)s and arrived > %(as_of)s - interval '48 hours' and last is distinct from 'sort'
+)
+select
+    (select count(*) from s
+     join unnest(%(lo)s::timestamptz[], %(hi)s::timestamptz[]) as r(lo, hi)
+       on s.sorted_at > r.lo and s.sorted_at <= r.hi
+     where s.last = 'sort' and s.arrived > %(start)s - interval '48 hours') as sorted,
+    (select count(*) from w) as waiting,
+    (select coalesce(json_object_agg(trip_id, ahead), '{}') from (
+        select l.trip_id, (select count(*) from w where w.arrived <= l.last_in) as ahead
+        from (select promised_trip_id as trip_id, max(arrived) as last_in from w
+              where promised_trip_id is not null group by 1) l
+    ) a) as ahead
+"""
+
+DOWN_TRUTH = """
+select greatest(start_ts, %(start)s) as start, least(end_ts, %(as_of)s) as "end", end_ts > %(as_of)s as ongoing
+from ops.sorter_state
+where state = 'down' and start_ts < %(as_of)s and end_ts > %(start)s
+"""
+
+
+def by_risk(conn, as_of: datetime, trucks: list[dict]) -> list[dict]:
+    """The trucks most at risk first, each with its on_time state, from the raw scans."""
+    start = tools.shift_start(as_of)
+    args = {"as_of": as_of, "start": start}
+    downs = conn.execute(DOWN_TRUTH, args).fetchall()
+    stretches = tools._running(start, as_of, [(d["start"], d["end"]) for d in downs])
+    got = conn.execute(PACE_TRUTH, args | {"lo": [a for a, _ in stretches], "hi": [b for _, b in stretches]}).fetchone()
+    minutes = sum((b - a).total_seconds() for a, b in stretches) / 60
+    pace = {"per_min": got["sorted"] / minutes if minutes else 0.0, "waiting": got["waiting"],
+            "down": any(d["ongoing"] for d in downs)}  # fmt: skip
+    ahead = {int(k): v for k, v in got["ahead"].items()}
+    rows = []
+    for t in trucks:
+        state, by = tools.on_time(t, pace, as_of, ahead.get(t["trip_id"]))
+        rows.append({**t, "on_time": state, "sorted_by": by})
+    return sorted(rows, key=lambda t: (tools.RISK_ORDER[t["on_time"]], t["cutoff"], -t["waiting_sort"], t["trip_id"]))
+
+
 def truth_for(conn, as_of: datetime) -> dict:
     args = {"as_of": as_of}
     queues = conn.execute(QUEUE_TRUTH, args).fetchone()
     heads = {r["role"]: r["heads"] for r in conn.execute(HEADS_TRUTH, args)}
     values = {f"queue.{k}": v for k, v in queues.items()} | {f"heads.{k}": v for k, v in heads.items()}
-    return {"trucks": conn.execute(TRUCK_TRUTH, args).fetchall(), "floor": values}
+    trucks = conn.execute(TRUCK_TRUTH, args).fetchall()
+    return {"trucks": trucks, "risk": by_risk(conn, as_of, trucks), "floor": values}
 
 
 def expected(case: dict, truth: dict) -> tuple[str, dict[str, object], list[str]]:
@@ -94,7 +153,7 @@ def expected(case: dict, truth: dict) -> tuple[str, dict[str, object], list[str]
     want, question, names = case["expect"], case["question"], []
     source = truth["floor"]
     if "rank" in want:
-        truck = truth["trucks"][want["rank"] - 1]
+        truck = truth["risk" if want.get("by") == "risk" else "trucks"][want["rank"] - 1]
         question = question.replace("{hub}", truck["name_en" if question.isascii() else "name_th"])
         source = {**truck, "cutoff": truck["cutoff"].astimezone(BANGKOK).strftime("%H:%M")}
         names = [truck["name_th"], truck["name_en"]]

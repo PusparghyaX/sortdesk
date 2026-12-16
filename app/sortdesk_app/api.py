@@ -21,7 +21,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field, StrictBool
 
 from . import db, limits, outbox, summary, tools
-from .agent import BANGKOK, Floor, State, build_graph
+from .agent import BANGKOK, Floor, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
 from .planner import Move, after_moves
 
@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 def _lookup(as_of: datetime, hours: int, limit: int) -> list[tools.TripRisk]:
     with db.connect() as conn:
-        return tools.trips_at_risk(conn, as_of, hours=hours, limit=limit)
+        return tools.trips_by_risk(conn, as_of, hours=hours, limit=limit)
 
 
 def _staffing(as_of: datetime) -> Floor:
@@ -59,12 +59,22 @@ model = configured_model()
 graph = build_graph(_lookup, _staffing, _queue, _checkpoints, model)
 # answers from fixed queries when the model cannot be reached, e.g. the free quota is used up
 plain_graph = build_graph(_lookup, _staffing, _queue, _checkpoints)
-NO_MODEL_NOTE = "(โมเดลตอบไม่ได้ตอนนี้ จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)"
+NO_MODEL_NOTE = {
+    "th": "(โมเดลตอบไม่ได้ตอนนี้ จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)",
+    "en": "(The model can't answer right now, so this answer comes from a fixed query.)",
+}
 # only set on the public demo (see docs/deploy.md); unset, nothing is limited
 model_limits = limits.ModelLimits.from_env()
 LIMIT_NOTES = {
-    "hour": "(เดโมนี้ให้ถามโมเดลได้ {n} ครั้งต่อชั่วโมง คำถามนี้จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว ถามโมเดลได้อีกในราว {m} นาที)",
-    "day": "(วันนี้คำถามถึงโมเดลครบจำนวนที่เดโมตั้งไว้แล้ว คำถามนี้จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)",
+    "th": {
+        "hour": "(เดโมนี้ให้ถามโมเดลได้ {n} ครั้งต่อชั่วโมง คำถามนี้จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว ถามโมเดลได้อีกในราว {m} นาที)",
+        "day": "(วันนี้คำถามถึงโมเดลครบจำนวนที่เดโมตั้งไว้แล้ว คำถามนี้จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)",
+    },
+    "en": {
+        "hour": "(This demo lets each visitor ask the model {n} times an hour, "
+        "so this answer comes from a fixed query. You can ask the model again in about {m} minutes.)",
+        "day": "(The demo has used today's questions to the model, so this answer comes from a fixed query.)",
+    },
 }
 _approval_lock = threading.Lock()
 
@@ -146,21 +156,22 @@ def health() -> dict[str, Any]:
     return {"first_cutoff": first, "last_cutoff": last, "simulated": True}
 
 
-def _limit_note(visitor: str) -> str | None:
+def _limit_note(visitor: str, lang: str) -> str | None:
     """The note to show when this question may not go to the model, else None."""
     if model is None:
         return None  # no model to protect; the fixed query answers anyway
     hit = model_limits.take(visitor)
     if hit is None:
         return None
-    return LIMIT_NOTES[hit].format(n=model_limits.per_hour, m=model_limits.wait_minutes(visitor))
+    return LIMIT_NOTES[lang][hit].format(n=model_limits.per_hour, m=model_limits.wait_minutes(visitor))
 
 
 @app.post("/api/ask")
 def ask(req: AskRequest, request: Request) -> AskResponse:
     thread_id = uuid.uuid4().hex
     question: State = {"question": req.question, "as_of": _local(req.as_of).isoformat(), "hours": req.hours}
-    note = _limit_note(request.client.host if request.client else "unknown")
+    lang = lang_of(req.question)
+    note = _limit_note(request.client.host if request.client else "unknown", lang)
     try:
         if note:
             state = plain_graph.invoke(question, _config(thread_id))
@@ -172,7 +183,7 @@ def ask(req: AskRequest, request: Request) -> AskResponse:
                 log.warning("model unavailable: %s", exc)
                 thread_id = uuid.uuid4().hex
                 state = plain_graph.invoke(question, _config(thread_id))
-                state["answer"]["text"] = f"{state['answer']['text']}\n{NO_MODEL_NOTE}"
+                state["answer"]["text"] = f"{state['answer']['text']}\n{NO_MODEL_NOTE[lang]}"
     except psycopg.Error as exc:  # e.g. data is being reloaded, or the 5 s limit
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     return AskResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
@@ -256,7 +267,7 @@ def overview(as_of: datetime) -> Overview:
     # each query reads the parcel table on its own; separate connections let them run side by side
     jobs = {
         "summary": (summary.end_of_shift, at),
-        "trips": (tools.trips_at_risk, at, 3, 8),
+        "trips": (tools.trips_by_risk, at, 3, 8),
         "inbound": (tools.inbound_trucks, at),
         "hourly": (tools.hourly_flow, at, shift_hours),
         "first": (tools.first_planned_departure, start),

@@ -49,7 +49,9 @@ Nothing is sent to LINE: the outbox is a table.
    It copies the two schemas, sets the roles up with `deploy/setup-roles.sql`, checks the
    truck count on both sides and writes `AGENT_DSN` and `OUTBOX_DSN` for those roles to
    `deploy/render.env` (git-ignored). Running it again replaces the data and the passwords,
-   so paste the new lines into Render afterwards.
+   so paste the new lines into Render afterwards. A database copied before the
+   `parcel_progress` indexes existed gets them with `make demo-indexes`, which keeps the data
+   and the passwords.
 
 3. **Render.** Sign up with GitHub, then New > Blueprint, pick this repository and apply
    `render.yaml`. It asks for three values: `GEMINI_API_KEY`, and the two lines from

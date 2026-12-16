@@ -67,7 +67,7 @@ def client(monkeypatch):
         return len(seen["queued"])
 
     monkeypatch.setattr(api.db, "connect", lambda: FakeConn())
-    monkeypatch.setattr(api.tools, "trips_at_risk", fake_trips)
+    monkeypatch.setattr(api.tools, "trips_by_risk", fake_trips)
     monkeypatch.setattr(api.outbox, "add", fake_add)
     monkeypatch.setattr(api.tools, "confirmed_moves", lambda conn, as_of: [])
     c = TestClient(api.app)
@@ -144,7 +144,7 @@ def test_unknown_approval_is_refused(client):
 
 def test_no_draft_and_no_pause_when_nothing_is_waiting(client, monkeypatch):
     done = {**TRIP, "waiting_sort": 0, "not_arrived": 0, "sorted": 1940}
-    monkeypatch.setattr(api.tools, "trips_at_risk", lambda *args, **kwargs: [done])
+    monkeypatch.setattr(api.tools, "trips_by_risk", lambda *args, **kwargs: [done])
     a = ask(client)
     assert a["draft"] is None
     assert decide(client, a["thread_id"], True).status_code == 404
@@ -154,7 +154,7 @@ def test_a_database_error_is_reported_not_crashed(client, monkeypatch):
     def fail(*args, **kwargs):
         raise psycopg.errors.QueryCanceled("statement timeout")
 
-    monkeypatch.setattr(api.tools, "trips_at_risk", fail)
+    monkeypatch.setattr(api.tools, "trips_by_risk", fail)
     r = client.post("/api/ask", json={"question": "?", "as_of": "2026-12-13T20:40"})
     assert r.status_code == 503
     assert "QueryCanceled" in r.json()["detail"]
@@ -252,4 +252,4 @@ def test_a_model_that_cannot_be_reached_still_gets_an_answer_from_the_data(clien
         api, "graph", build_graph(api._lookup, lambda at: floor, api._queue, api._checkpoints, ("m", quota))
     )
     a = ask(client)
-    assert a["model"] is None and "812" in a["text"] and api.NO_MODEL_NOTE in a["text"]
+    assert a["model"] is None and "812" in a["text"] and api.NO_MODEL_NOTE["th"] in a["text"]
