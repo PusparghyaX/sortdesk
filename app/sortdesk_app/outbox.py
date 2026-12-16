@@ -17,8 +17,32 @@ from .planner import Move
 DEFAULT_DSN = "postgresql://outbox_writer:outbox_writer@localhost:5432/sortdesk"
 
 
+def keep_minutes() -> int | None:
+    """On the public demo, how long a confirmed message (and the move in it) lasts before it is
+    removed, so one visitor's confirmations do not change the floor for the next. Unset locally."""
+    value = os.environ.get("SORTDESK_OUTBOX_KEEP_MINUTES", "").strip()
+    return int(value) if value else None
+
+
 def _connect() -> psycopg.Connection[dict[str, Any]]:
     return psycopg.Connection.connect(os.environ.get("OUTBOX_DSN", DEFAULT_DSN), row_factory=dict_row)
+
+
+def _prune(conn: psycopg.Connection[dict[str, Any]]) -> int:
+    keep = keep_minutes()
+    if keep is None:
+        return 0
+    # needs delete on app.outbox, which only the demo database grants (deploy/setup-roles.sql)
+    cur = conn.execute("delete from app.outbox where approved_at < now() - make_interval(mins => %s)", (keep,))
+    return cur.rowcount
+
+
+def prune() -> int:
+    """Remove the messages older than keep_minutes(). Does nothing when it is not set."""
+    if keep_minutes() is None:
+        return 0
+    with _connect() as conn:
+        return _prune(conn)
 
 
 class Effect(TypedDict):
@@ -40,6 +64,7 @@ def add(thread_id: str, message: str, effect: Effect | None = None, channel: str
         if effect:
             # held to the end of the transaction, so two confirmations cannot both pass the count
             conn.execute("select pg_advisory_xact_lock(hashtext('app.outbox.moves'))")
+        _prune(conn)
         row = conn.execute("select outbox_id from app.outbox where thread_id = %s", (thread_id,)).fetchone()
         if row:
             return int(row["outbox_id"])
@@ -60,8 +85,11 @@ def add(thread_id: str, message: str, effect: Effect | None = None, channel: str
 
 
 def recent(limit: int = 10) -> list[dict[str, Any]]:
+    keep = keep_minutes()
     with _connect() as conn:
         return conn.execute(
-            "select outbox_id, channel, message, approved_at, sent_at from app.outbox order by outbox_id desc limit %s",
-            (limit,),
+            "select outbox_id, channel, message, approved_at, sent_at from app.outbox "
+            "where %s::int is null or approved_at >= now() - make_interval(mins => %s::int) "
+            "order by outbox_id desc limit %s",
+            (keep, keep, limit),
         ).fetchall()

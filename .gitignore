@@ -16,3 +16,4 @@ web/.next/
 web/out/
 web/AGENTS.md
 _cmp/
+deploy/render.env

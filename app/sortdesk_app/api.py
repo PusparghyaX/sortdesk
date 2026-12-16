@@ -4,6 +4,7 @@ import logging
 import math
 import os
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_core.runnables import RunnableConfig
@@ -19,7 +20,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field, StrictBool
 
-from . import db, outbox, summary, tools
+from . import db, limits, outbox, summary, tools
 from .agent import BANGKOK, Floor, State, build_graph
 from .assistant import Model, ModelError, Number, gemini
 from .planner import Move, after_moves
@@ -54,10 +55,17 @@ def configured_model() -> tuple[str, Model] | None:
 
 
 _checkpoints = InMemorySaver()
-graph = build_graph(_lookup, _staffing, _queue, _checkpoints, configured_model())
+model = configured_model()
+graph = build_graph(_lookup, _staffing, _queue, _checkpoints, model)
 # answers from fixed queries when the model cannot be reached, e.g. the free quota is used up
 plain_graph = build_graph(_lookup, _staffing, _queue, _checkpoints)
 NO_MODEL_NOTE = "(โมเดลตอบไม่ได้ตอนนี้ จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)"
+# only set on the public demo (see docs/deploy.md); unset, nothing is limited
+model_limits = limits.ModelLimits.from_env()
+LIMIT_NOTES = {
+    "hour": "(เดโมนี้ให้ถามโมเดลได้ {n} ครั้งต่อชั่วโมง คำถามนี้จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว ถามโมเดลได้อีกในราว {m} นาที)",
+    "day": "(วันนี้คำถามถึงโมเดลครบจำนวนที่เดโมตั้งไว้แล้ว คำถามนี้จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)",
+}
 _approval_lock = threading.Lock()
 
 
@@ -107,6 +115,19 @@ class DecisionResponse(BaseModel):
     outbox_id: int | None = None
 
 
+def _prune_outbox_every(seconds: float) -> None:
+    while True:
+        try:
+            outbox.prune()
+        except psycopg.Error as exc:
+            log.warning("could not prune the outbox: %s", exc)
+        time.sleep(seconds)
+
+
+if outbox.keep_minutes() is not None:
+    threading.Thread(target=_prune_outbox_every, args=(300,), daemon=True, name="outbox-prune").start()
+
+
 def _local(ts: datetime) -> datetime:
     return ts.replace(tzinfo=BANGKOK) if ts.tzinfo is None else ts
 
@@ -125,18 +146,33 @@ def health() -> dict[str, Any]:
     return {"first_cutoff": first, "last_cutoff": last, "simulated": True}
 
 
+def _limit_note(visitor: str) -> str | None:
+    """The note to show when this question may not go to the model, else None."""
+    if model is None:
+        return None  # no model to protect; the fixed query answers anyway
+    hit = model_limits.take(visitor)
+    if hit is None:
+        return None
+    return LIMIT_NOTES[hit].format(n=model_limits.per_hour, m=model_limits.wait_minutes(visitor))
+
+
 @app.post("/api/ask")
-def ask(req: AskRequest) -> AskResponse:
+def ask(req: AskRequest, request: Request) -> AskResponse:
     thread_id = uuid.uuid4().hex
     question: State = {"question": req.question, "as_of": _local(req.as_of).isoformat(), "hours": req.hours}
+    note = _limit_note(request.client.host if request.client else "unknown")
     try:
-        try:
-            state = graph.invoke(question, _config(thread_id))
-        except ModelError as exc:
-            log.warning("model unavailable: %s", exc)
-            thread_id = uuid.uuid4().hex
+        if note:
             state = plain_graph.invoke(question, _config(thread_id))
-            state["answer"]["text"] = f"{state['answer']['text']}\n{NO_MODEL_NOTE}"
+            state["answer"]["text"] = f"{state['answer']['text']}\n{note}"
+        else:
+            try:
+                state = graph.invoke(question, _config(thread_id))
+            except ModelError as exc:
+                log.warning("model unavailable: %s", exc)
+                thread_id = uuid.uuid4().hex
+                state = plain_graph.invoke(question, _config(thread_id))
+                state["answer"]["text"] = f"{state['answer']['text']}\n{NO_MODEL_NOTE}"
     except psycopg.Error as exc:  # e.g. data is being reloaded, or the 5 s limit
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     return AskResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
