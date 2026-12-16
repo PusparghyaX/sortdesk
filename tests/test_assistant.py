@@ -1,6 +1,7 @@
 """The model path with a scripted model in place of the real one, and replays of recorded replies."""
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -176,14 +177,26 @@ def test_an_english_question_answered_in_thai_is_sent_back_once():
     assert state["answer"]["model"] is None and state["answer"]["text"].startswith("At 20:40")
 
 
-def test_an_english_answer_to_an_english_question_goes_through():
+def test_an_english_answer_to_an_english_question_goes_through_with_english_sources():
     trucks = [{**TRUCKS[0], "hub_en": "Nakhon Ratchasima"}, TRUCKS[1]]
     state, _, _ = ask(
-        reply("The truck to Nakhon Ratchasima has 367 parcels waiting.", trip_id=1),
+        reply("At 20:40 the truck to Nakhon Ratchasima has 367 parcels waiting.", trip_id=1),
         question="Which truck is at risk?",
         trucks=trucks,
     )
     assert state["answer"]["model"] == "scripted"
+    assert state["answer"]["numbers"] == [
+        {"value": "20:40", "source": "time asked about"},
+        {"value": "367", "source": "kpi.parcel_progress (waiting_sort) · truck to Nakhon Ratchasima"},
+    ]
+
+
+def test_the_fixed_english_answer_labels_its_sources_in_english():
+    trucks = [{**TRUCKS[0], "hub_en": "Nakhon Ratchasima"}, TRUCKS[1]]
+    state, _, _ = ask(reply("รอคัด 400 ชิ้น"), reply("รอคัด 401 ชิ้น"), question="Which truck is at risk?", trucks=trucks)
+    sources = [n["source"] for n in state["answer"]["numbers"]]
+    assert state["answer"]["model"] is None and sources
+    assert not any(re.search("[\u0e00-\u0e7f]", src) for src in sources)
 
 
 def test_a_thai_question_answered_in_english_is_sent_back_once():

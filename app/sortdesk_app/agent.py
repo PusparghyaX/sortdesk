@@ -197,7 +197,7 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
         "source": SOURCE,
         "model": None,
         "kind": "answer",
-        "numbers": trace(text, evidence, as_of, trips[0]["trip_id"] if trips else None)[0],
+        "numbers": trace(text, evidence, as_of, trips[0]["trip_id"] if trips else None, lang)[0],
     }
 
 
@@ -265,7 +265,7 @@ def _check(state: State, model_name: str) -> State:
         answer = _model_answer(state, kind, fixed[kind], [], model_name)
         return {"answer": answer, "draft": None, "verdict": "done"}
     text = str(args.get("text", ""))
-    numbers, unknown = trace(text, state["evidence"], as_of, args.get("trip_id"))
+    numbers, unknown = trace(text, state["evidence"], as_of, args.get("trip_id"), lang_of(state["question"]))
     # an answer has to rest on at least one number from a table
     cited = any("kpi." in n["source"] for n in numbers)
     problem = _wording(text, lang_of(state["question"]))
