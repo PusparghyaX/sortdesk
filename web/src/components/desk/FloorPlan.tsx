@@ -192,6 +192,8 @@ export function FloorPlan({ data }: { data: Overview }) {
 
   const zone = (key: string, x: number, w: number, role: string, name: string, q: number, qLabel: string) => {
     const narrow = w < 110
+    // "parcels" is long enough in English to run into the label on the left, so the unit is Thai only
+    const unit = !narrow && lang === "th"
     const red = isStuck(role)
     return (
       <g key={key}>
@@ -202,7 +204,7 @@ export function FloorPlan({ data }: { data: Overview }) {
         <text className="zq" x={x + 12} y={166}>{narrow ? t("plan_waiting_short") : qLabel}</text>
         <text className={cx("zq", red && "red")} x={r(x + w - 12)} y={166} textAnchor="end">
           {num(q)}
-          {narrow ? "" : ` ${t("unit")}`}
+          {unit ? ` ${t("unit")}` : ""}
         </text>
         <rect className="qb" x={x + 12} y={176} width={r(w - 24)} height={6} rx={3} />
         <rect className={cx("qf", red && "red")} x={x + 12} y={176} width={r((w - 24) * bar(q))} height={6} rx={3} />

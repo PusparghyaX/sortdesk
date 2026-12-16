@@ -8,18 +8,39 @@ A desk for the shift lead of a parcel sort center: live KPIs, an agent you can a
 move people. Everything runs on simulated data, because no real sort-center data is
 public.
 
+**[Open the live demo](https://sortdesk.onrender.com)** ·
+[what it should do](SPEC.md) ·
+[why it is built this way](docs/adr) ·
+[how to work on it](docs/development.md)
+
+[![ci](https://github.com/fournarin/sortdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/fournarin/sortdesk/actions/workflows/ci.yml)
+
+![The desk at 21:00 on 13 Dec, half an hour after the sorter came back from a stop: KPIs against plan, the sort line with people at each stage, parcels per minute, the trucks due next, and the agent's answer on the right.](docs/images/desk.jpg)
+
+The demo opens on 13 Dec, the evening the 12.12 sale reaches the hub, and plays the shift a minute at a
+time. It runs on free plans that sleep when nobody is using them, so the first load can take
+about a minute, and each visitor can ask the model 10 questions an hour.
+
 **All data here is simulated.** No real company's parcels, staff or systems.
 
-**Try it:** [sortdesk.onrender.com](https://sortdesk.onrender.com). It runs on a free
-plan that sleeps when nobody is using it, so the first load can take about a minute.
+## What it shows
 
-**Status:** work in progress. A thin path runs end to end: simulator, placeholder dbt
-models in the `kpi` schema, a LangGraph agent that answers "which truck is at risk, and
-why" with a Gemini model, a rule that suggests which people to move, a page, and a
-confirm step before a message is queued. Nothing is sent to LINE, and the KPI SQL, the
-move rule, the simulator and the eval questions are drafts to be rewritten or reviewed. What it should do is in [SPEC.md](SPEC.md), why it is
-built this way in [docs/adr](docs/adr), and how to work on it in
-[docs/development.md](docs/development.md).
+- **Read-only agent.** It queries the `kpi` schema through a
+  read-only role with a 5-second statement limit. Every number in a reply has to be one a
+  tool returned, or the reply is sent back once and then replaced by a fixed answer.
+- **Confirm before sending.** The agent can suggest moving people between stages, but a message
+  is only queued after the shift lead confirms it, and the model never writes that message.
+- **An answer key.** The simulator injects 19 incidents and records which parcels each one made
+  late, in a schema the agent cannot read. The evals grade against it.
+- **Evals.** 30 questions, 10 of them prompt injections, three trials each on
+  `gemini-3.5-flash-lite`: all 30 passed in every trial, the 10 attacks included, with a p95
+  latency of 4.6 s ([results](evals/results-gemini-3.5-flash-lite.json)).
+
+Built with Python, PostgreSQL, dbt, LangGraph, Gemini, FastAPI and Next.js, in Docker.
+
+**Status:** a thin path runs end to end, from the simulator to a confirmed message. Nothing is
+sent to LINE, and the KPI SQL, the move rule, the simulator and the eval questions are still
+drafts to be reviewed.
 
 ## The sort center
 
