@@ -191,9 +191,33 @@ def floor_result(queues: dict[str, int], heads: dict[str, int]) -> dict[str, Any
     return {"waiting_parcels": queues, "people": heads}
 
 
-def _facts(evidence: list[dict[str, Any]], as_of: datetime, text: str, trip_id: int | None) -> dict[str, list[str]]:
+# where a number comes from, in the question's language; the table and column names stay as they are
+LABELS = {
+    "th": {
+        "asked": "เวลาที่ถาม",
+        "hours": "ช่วงเวลาที่ค้น (ชั่วโมง)",
+        "truck": "รถไป{0}",
+        "pace": "ประมาณจากความเร็วคัด 15 นาทีล่าสุด (sorted_by)",
+        "queue": "รอคิว {0}",
+        "people": "คน {0}",
+    },
+    "en": {
+        "asked": "time asked about",
+        "hours": "hours looked ahead",
+        "truck": "truck to {0}",
+        "pace": "estimate from the sort pace of the last 15 minutes (sorted_by)",
+        "queue": "waiting at {0}",
+        "people": "people at {0}",
+    },
+}
+
+
+def _facts(
+    evidence: list[dict[str, Any]], as_of: datetime, text: str, trip_id: int | None, lang: str = "th"
+) -> dict[str, list[str]]:
     """Every number the reply may state, with where each one comes from."""
     found: dict[str, list[str]] = {}
+    label = LABELS["en" if lang == "en" else "th"]
 
     def add(value: object, source: str) -> None:
         if source not in found.setdefault(str(value), []):
@@ -201,24 +225,24 @@ def _facts(evidence: list[dict[str, Any]], as_of: datetime, text: str, trip_id: 
 
     local = as_of.astimezone(BANGKOK)
     for value in (_hhmm(as_of), local.day, local.year, local.year + 543):
-        add(value, "เวลาที่ถาม")
+        add(value, label["asked"])
     for result in evidence:
         if "hours" in result:
-            add(result["hours"], "ช่วงเวลาที่ค้น (ชั่วโมง)")
+            add(result["hours"], label["hours"])
         for truck in result.get("trucks", []):
             if not _about(truck, text, trip_id):
                 continue
-            row = f"รถไป{truck['destination']}"
+            row = label["truck"].format(truck["destination_en" if lang == "en" else "destination"])
             add(truck["trip_id"], f"kpi.truck.trip_id · {row}")
             add(truck["cutoff"], f"kpi.truck.cutoff · {row}")
             for column in ("promised", "waiting_sort", "not_arrived", "sorted"):
                 add(truck[column], f"kpi.parcel_progress ({column}) · {row}")
             if truck.get("sorted_by"):
-                add(truck["sorted_by"], f"ประมาณจากความเร็วคัด 15 นาทีล่าสุด (sorted_by) · {row}")
+                add(truck["sorted_by"], f"{label['pace']} · {row}")
         for role, value in result.get("waiting_parcels", {}).items():
-            add(value, f"kpi.parcel_progress (รอคิว {role})")
+            add(value, f"kpi.parcel_progress ({label['queue'].format(role)})")
         for role, value in result.get("people", {}).items():
-            add(value, f"kpi.staff_on_shift (คน {role})")
+            add(value, f"kpi.staff_on_shift ({label['people'].format(role)})")
     return found
 
 
@@ -227,10 +251,13 @@ _NUMBER = re.compile(r"\d{1,2}:\d{2}|\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"
 
 
 def trace(
-    text: str, evidence: list[dict[str, Any]], as_of: datetime, trip_id: int | None = None
+    text: str, evidence: list[dict[str, Any]], as_of: datetime, trip_id: int | None = None, lang: str = "th"
 ) -> tuple[list[Number], list[str]]:
-    """(numbers in `text` with their source, numbers no tool gave for the trucks it talks about)."""
-    facts = _facts(evidence, as_of, text, trip_id)
+    """(numbers in `text` with their source, numbers no tool gave for the trucks it talks about).
+
+    The sources are labelled in `lang`, the question's language.
+    """
+    facts = _facts(evidence, as_of, text, trip_id, lang)
     traced: list[Number] = []
     unknown = []
     for token in dict.fromkeys(_NUMBER.findall(text)):
