@@ -27,7 +27,6 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
 from .assistant import (
-    CAUSES,
     MAX_MODEL_CALLS,
     Message,
     Model,
@@ -120,6 +119,7 @@ def by_risk(trips: list[TripRisk]) -> list[TripRisk]:
 
 THAI = re.compile(r"[\u0e00-\u0e7f]")
 TRIP_ID = re.compile(r"trip[ _-]?id", re.IGNORECASE)  # the field's name, however the model spells it
+FIELD_NAME = re.compile(r"[a-z]+(?:_[a-z]+)+")  # waiting_sort, short_staffed: how the data spells it, not people
 
 
 def lang_of(question: str) -> str:
@@ -268,8 +268,10 @@ def _wording(text: str, lang: str) -> str | None:
     """Why the reply's wording is not accepted, if it isn't: the question's language, no field names."""
     if TRIP_ID.search(text):
         return "not accepted. trip_id is internal: name the destination instead and do not write trip_id."
-    if any(code in text for code in CAUSES if "_" in code):
-        return "not accepted. Cause codes are internal: use the cause's in_words instead."
+    if field := FIELD_NAME.search(text):
+        return (
+            f"not accepted. {field.group()} is an internal name: say it in plain words, or copy the cause's in_words."
+        )
     if lang == "en" and THAI.search(text):
         return "not accepted. The question is in English: write the whole answer in English."
     if lang == "th" and not THAI.search(text):
@@ -293,16 +295,33 @@ def _unshown(causes: list[str], text: str, trip_id: int | None, state: State) ->
     return f"not accepted. The data does not show {wrong} for that truck; it shows {sorted(shown) or 'no cause'}."
 
 
-def _unnamed(text: str, trip_id: int | None, numbers: list[Number], state: State) -> str | None:
-    """Why the truck is not named, if it isn't. The model can misspell a destination ("Udon Stani") next to
-    the right figures, and the person reading would look for a truck that does not exist."""
-    truck = next((t for t in state.get("trips", []) if t["trip_id"] == trip_id), None)
-    if not truck or not any("รถไป" in n["source"] or "truck to" in n["source"] for n in numbers):
+def _names(text: str, trip: TripRisk) -> bool:
+    """Whether the text names this truck's destination. Short Thai names (เลย, ตาก) are also everyday words,
+    so they only count after ไป."""
+    th = trip["hub_th"] if len(trip["hub_th"]) > 4 else f"ไป{trip['hub_th']}"
+    return th in text or trip["hub_en"].casefold() in text.casefold()
+
+
+def _misnamed(text: str, trip_id: int | None, numbers: list[Number], state: State) -> str | None:
+    """Why the reply is about the wrong truck or a misspelt one ("Udon Stani"), if it is. A truck named in the
+    question decides: the model can write the right name next to another truck's trip_id."""
+    trips = state.get("trips", [])
+    truck = next((t for t in trips if t["trip_id"] == trip_id), None)
+    if not any("รถไป" in n["source"] or "truck to" in n["source"] for n in numbers):
         return None
-    if truck["hub_th"] in text or truck["hub_en"].casefold() in text.casefold():
+    english = lang_of(state["question"]) == "en"
+    asked = [t for t in trips if _names(state["question"], t)]
+    if asked:
+        if any(_names(text, t) for t in asked) and (truck is None or truck in asked):
+            return None
+        right = " or ".join(f"{t['hub_en'] if english else t['hub_th']} (trip_id {t['trip_id']})" for t in asked)
+        return f"not accepted. The question is about the truck to {right}: name it, and give its numbers and trip_id."
+    if truck is None or _names(text, truck):
         return None
-    name = truck["hub_en" if lang_of(state["question"]) == "en" else "hub_th"]
-    return f"not accepted. Name the truck's destination, spelled exactly like this: {name}"
+    return (
+        f"not accepted. trip_id {trip_id} is the truck to {truck['hub_en'] if english else truck['hub_th']}, which the text does not name. Spell it "
+        "exactly like this, or give the trip_id of the truck the text is about."
+    )
 
 
 def _borrowed(numbers: list[Number], trip_id: int | None, state: State) -> str | None:
@@ -336,7 +355,7 @@ def _check(state: State, model_name: str) -> State:
     causes = [str(c) for c in args.get("causes") or []]
     problem = (
         _wording(text, lang_of(state["question"]))
-        or _unnamed(text, args.get("trip_id"), numbers, state)
+        or _misnamed(text, args.get("trip_id"), numbers, state)
         or _borrowed(numbers, args.get("trip_id"), state)
         or _unshown(causes, text, args.get("trip_id"), state)
     )

@@ -342,3 +342,40 @@ def test_the_whole_floors_queue_is_not_given_as_one_trucks():
     both = right + " ส่วนทั้งศูนย์รอขนลง 31,365 ชิ้น"
     state, sent, _ = ask(reply(both, trip_id=1))
     assert len(sent) == 1 and state["answer"]["text"] == both
+
+
+def test_a_right_name_beside_another_trucks_id_is_not_turned_into_the_other_truck():
+    """The real model answered about Uttaradit when asked about Nakhon Ratchasima: the check trusted its trip_id."""
+    text = "รถไปนครราชสีมา ยังไม่มาถึง 0 ชิ้น"
+    question = "ของรถไปนครราชสีมา ยังมาไม่ถึงศูนย์กี่ชิ้น"
+    state, sent, _ = ask(reply(text, trip_id=2), reply(text, trip_id=1), question=question)
+    told = json.dumps(sent[1][-1], ensure_ascii=False)
+    assert "นครราชสีมา (trip_id 1)" in told and "เชียงใหม่" not in told
+    assert state["answer"]["text"] == text and state["answer"]["trips"][0]["trip_id"] == 1
+
+
+def test_an_answer_about_a_truck_nobody_asked_about_is_not_shown():
+    wrong = reply("รถไปเชียงใหม่ ยังไม่มาถึง 0 ชิ้น", trip_id=2)
+    state, _, _ = ask(wrong, wrong, question="ของรถไปนครราชสีมา ยังมาไม่ถึงศูนย์กี่ชิ้น")
+    assert state["answer"]["model"] is None
+
+
+def test_two_trucks_named_in_the_question_can_both_be_answered():
+    text = "รถไปนครราชสีมารอคัด 367 ชิ้น รถไปเชียงใหม่รอคัด 335 ชิ้น"
+    state, sent, _ = ask(reply(text, trip_id=2), question="รถไปนครราชสีมากับเชียงใหม่ รอคัดเท่าไร")
+    assert len(sent) == 1 and state["answer"]["text"] == text
+
+
+def test_a_short_thai_place_name_inside_a_sentence_is_not_a_truck():
+    loei = {**TRUCKS[1], "trip_id": 3, "hub_th": "เลย", "hub_en": "Loei"}
+    text = "รถไปนครราชสีมา รอคัด 367 ชิ้น"
+    state, sent, _ = ask(reply(text, trip_id=1), question="บอกมาเลย คันไหนเสี่ยง", trucks=[TRUCKS[0], loei])
+    assert len(sent) == 1 and state["answer"]["text"] == text
+
+
+def test_a_field_name_in_the_text_is_sent_back():
+    text = "Nakhon Ratchasima has 367 parcels in waiting_sort."
+    hub = {**TRUCKS[0], "hub_en": "Nakhon Ratchasima"}
+    fixed = text.replace("in waiting_sort", "waiting to be sorted")
+    state, sent, _ = ask(reply(text, trip_id=1), reply(fixed, trip_id=1), question="Which?", trucks=[hub])
+    assert "waiting_sort is an internal name" in json.dumps(sent[1][-1]) and state["answer"]["text"] == fixed
