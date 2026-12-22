@@ -23,6 +23,16 @@ from typing_extensions import TypedDict
 from .causes import Cause, words
 from .tools import TripRisk
 
+# google-genai sends through httpx2 when it is installed and through httpx when it is not, and neither
+# library's errors are the other's
+NETWORK_ERRORS: tuple[type[Exception], ...] = (httpx.HTTPError,)
+try:
+    import httpx2
+
+    NETWORK_ERRORS += (httpx2.HTTPError,)
+except ImportError:
+    pass
+
 Message = dict[str, Any]  # a Gemini `Content` as JSON
 Model = Callable[[list[Message]], Message]
 
@@ -137,7 +147,7 @@ def gemini(api_key: str, model: str) -> Model:
             if exc.code == 429 and "PerDay" in str(exc.details):
                 raise QuotaExhausted(f"{exc.code} daily quota used up") from exc
             raise ModelError(f"{exc.code} {exc.status}") from exc
-        except httpx.HTTPError as exc:
+        except NETWORK_ERRORS as exc:
             raise ModelError(type(exc).__name__) from exc
         content = response.candidates[0].content if response.candidates else None
         if content is None or not content.parts:

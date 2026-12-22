@@ -27,6 +27,7 @@ from sortdesk_app.planner import NOTHING_COMING
 pytestmark = [pytest.mark.db, pytest.mark.e2e]
 
 SCENE = next(r for r in json.loads((Path(__file__).parent / "recordings.json").read_text("utf-8")) if r["id"] == "t01")
+ANSWERED = next(t for t in SCENE["trips"] if t["hub_th"] in SCENE["text"])  # the truck the recorded reply is about
 ADMIN_DSN = os.environ.get("SORTDESK_DSN", "postgresql://postgres:postgres@localhost:5432/sortdesk")
 EVENING_END = datetime(2026, 12, 13, 22, 59, tzinfo=BANGKOK)  # the last minute of the shift the scene is in
 
@@ -168,8 +169,8 @@ def chat(page: Page):
 
 def test_a_free_question_is_answered_in_the_chat_and_sends_nothing(page, outbox):
     ask(page)
-    expect(chat(page)).to_contain_text("นครราชสีมา", timeout=20_000)
-    expect(chat(page)).to_contain_text("367")
+    expect(chat(page)).to_contain_text(ANSWERED["hub_th"], timeout=20_000)
+    expect(chat(page)).to_contain_text(str(ANSWERED["waiting_sort"]))
     expect(chat(page).get_by_role("status")).to_be_hidden()  # the answer replaced the loading line
     assert outbox.queued() == 0
 
@@ -187,7 +188,7 @@ def test_a_rejected_draft_leaves_the_outbox_empty(page, outbox):
 
 def test_the_scene_from_question_to_confirmed_move(page, outbox):
     ask(page)
-    expect(chat(page)).to_contain_text("นครราชสีมา", timeout=20_000)
+    expect(chat(page)).to_contain_text(ANSWERED["hub_th"], timeout=20_000)
     ask(page, MOVES)  # the same session goes on
     approval = page.locator("#ask-approval")
     expect(approval).to_be_visible(timeout=20_000)
@@ -276,7 +277,7 @@ def test_a_narrow_screen_does_not_scroll_sideways(browser, site):
     narrow.get_by_role("button", name="เปิดผู้ช่วย").click()  # the assistant is a sheet on narrow screens
     expect(narrow.get_by_role("dialog")).to_be_visible()
     ask(narrow)
-    expect(chat(narrow)).to_contain_text("นครราชสีมา", timeout=20_000)
+    expect(chat(narrow)).to_contain_text(ANSWERED["hub_th"], timeout=20_000)
     assert narrow.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     narrow.close()
 
@@ -325,10 +326,10 @@ def test_the_agent_panel_folds_and_its_width_is_dragged_and_saved(page):
 
 def test_a_conversation_survives_folding_the_agent_panel(page, outbox):
     ask(page)
-    expect(chat(page)).to_contain_text("นครราชสีมา", timeout=20_000)
+    expect(chat(page)).to_contain_text(ANSWERED["hub_th"], timeout=20_000)
     page.keyboard.press("Control+l")
     page.keyboard.press("Control+l")
-    expect(chat(page)).to_contain_text("นครราชสีมา")
+    expect(chat(page)).to_contain_text(ANSWERED["hub_th"])
 
 
 def test_the_shift_chart_reads_every_line_and_shows_one_against_its_target(page):

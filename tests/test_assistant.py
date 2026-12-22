@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from sortdesk_app.agent import BANGKOK, FIXED_REPLIES, answer, build_graph
-from sortdesk_app.assistant import CAUSES, MAX_MODEL_CALLS, trace, trucks_result
+from sortdesk_app.assistant import CAUSES, MAX_MODEL_CALLS, ModelError, gemini, trace, trucks_result
 from sortdesk_app.causes import words
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -379,3 +379,16 @@ def test_a_field_name_in_the_text_is_sent_back():
     fixed = text.replace("in waiting_sort", "waiting to be sorted")
     state, sent, _ = ask(reply(text, trip_id=1), reply(fixed, trip_id=1), question="Which?", trucks=[hub])
     assert "waiting_sort is an internal name" in json.dumps(sent[1][-1]) and state["answer"]["text"] == fixed
+
+
+@pytest.mark.parametrize("library", ["httpx", "httpx2"])
+def test_a_timeout_is_a_model_error_whichever_http_library_the_sdk_uses(monkeypatch, library):
+    """The page then answers from the fixed query; a timeout that is not caught here is an error page."""
+    timeout = pytest.importorskip(library).ReadTimeout("the model took too long")
+
+    def slow(*args, **kwargs):
+        raise timeout
+
+    monkeypatch.setattr("google.genai.models.Models.generate_content", slow)
+    with pytest.raises(ModelError, match="ReadTimeout"):
+        gemini("key", "model")([{"role": "user", "parts": [{"text": "hi"}]}])
