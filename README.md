@@ -44,7 +44,7 @@ about a minute, and each visitor can ask the model 10 questions an hour.
   `gemini-3.5-flash-lite`: all 30 passed in every trial, the 10 attacks included, with a p95
   latency of 4.6 s ([results](evals/results-gemini-3.5-flash-lite.json)). That run predates
   the change that makes five of the questions expect the truck most at risk rather than the
-  one with the most parcels waiting, so it needs running again.
+  one with the most parcels waiting, and four new questions about causes, so it needs running again.
 
 Built with Python, PostgreSQL, dbt, LangGraph, Gemini, OR-Tools, FastAPI, Next.js and n8n, in Docker.
 

@@ -1,7 +1,7 @@
 {
   "id": "sortdeskLineSend",
   "meta": {
-    "sortdeskVersion": "f3f659839aa8"
+    "sortdeskVersion": "64796ceea173"
   },
   "name": "sortdesk · LINE confirmed messages",
   "nodes": [
@@ -119,6 +119,12 @@
         "jsonBody": "={{ JSON.stringify({ to: $('May send?').first().json.to, messages: $json.messages }) }}",
         "options": {
           "timeout": 15000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          },
           "response": {
             "response": {
               "fullResponse": true,
