@@ -40,8 +40,6 @@ demo: build data-demo kpi web  ## everything from nothing, then leave the page r
 demo-db: db    ## copy the KPI data to the online demo's database (docs/deploy.md)
 	sh deploy/load-demo-db.sh
 
-line-db: db    ## a schema for n8n in the demo database, for sortdesk-line on Render
-	sh deploy/create-line-db.sh
 
 demo-indexes: db  ## add the lookup indexes to a demo database copied before they existed
 	sh deploy/add-demo-indexes.sh
