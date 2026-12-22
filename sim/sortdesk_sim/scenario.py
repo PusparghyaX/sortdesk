@@ -37,6 +37,8 @@ class Scenario:
     base_daily: int = 100_000
     seed: int = 7
     incidents: list[dict] = field(default_factory=list)
+    # people moved between roles, to ask "what if": from_min, until_min, from_role, to_role, people
+    staff_moves: list[dict] = field(default_factory=list)
 
     @property
     def t0(self) -> datetime:

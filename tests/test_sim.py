@@ -56,3 +56,39 @@ def test_quiet_day_mostly_on_time(res):
 def test_causes_only_for_missed_parcels(res):
     d = res.tables["_debug"]
     assert d["missed"][res.tables["causes"]["parcel"]].all()
+
+
+def test_parcels_in_equal_parcels_out_plus_parcels_in_the_hub_at_every_minute(res):
+    """No parcel appears or disappears: at every minute each stage holds zero or more parcels, and
+    everything that arrived is either in a stage or gone."""
+    ev, minutes = res.tables["events"], res.scenario.days * 1440
+    n = len(res.tables["parcels"]["trip"])
+
+    def first_time(name):
+        at = np.full(n, np.inf)
+        of = ev["event"] == EV[name]
+        np.minimum.at(at, ev["parcel"][of], ev["ts"][of])
+        return at
+
+    def by_minute(at):
+        return np.cumsum(np.bincount((at[np.isfinite(at)] // 60).astype(int), minlength=minutes))
+
+    arrive, unload, sort, load, depart = (first_time(e) for e in ("arrive", "unload", "sort", "load", "depart"))
+    assert (np.bincount(ev["parcel"][ev["event"] == EV["depart"]], minlength=n) <= 1).all()  # nobody leaves twice
+    passed = [by_minute(at) for at in (arrive, unload, sort, load, depart)]
+    stock = [before - after for before, after in zip(passed, passed[1:], strict=False)]
+    assert all((s >= 0).all() for s in stock)
+    assert (passed[0] == sum(stock) + passed[-1]).all()
+    # the parcels left at the end, counted one by one instead of from the running totals
+    assert sum(s[-1] for s in stock) == n - np.isfinite(depart).sum() == (np.isfinite(arrive) & np.isinf(depart)).sum()
+
+
+def test_people_moved_in_a_what_if_run_change_the_flow_and_nothing_else(res):
+    move = {"from_min": 3 * 1440 + 960, "until_min": 3 * 1440 + 1380, "from_role": "induct", "to_role": "unload"}
+    moved = Scenario(days=7, base_daily=30_000, incidents=default_incidents(), staff_moves=[{**move, "people": 3}])
+    a, b = res.tables["_debug"], simulate(moved).tables["_debug"]
+    assert np.array_equal(a["arrive"], b["arrive"]) and np.array_equal(a["promised"], b["promised"])
+    inducted = [
+        int(((d["induct"] >= move["from_min"] * 60) & (d["induct"] < move["until_min"] * 60)).sum()) for d in (a, b)
+    ]
+    assert inducted[1] < inducted[0]

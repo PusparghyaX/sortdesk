@@ -197,6 +197,16 @@ def simulate(sc: Scenario | None = None) -> SimResult:
             elif role == "manual_sort":
                 manual_n[lo:hi] += len(here)
 
+    for m in sc.staff_moves:  # what-if runs only (evals/planner.py); a normal load has none
+        lo, hi = max(0, m["from_min"]), min(T, m["until_min"])
+        for role, n in ((m["from_role"], -m["people"]), (m["to_role"], m["people"])):
+            if role == "unload":
+                unloaders[lo:hi] += n
+            elif role == "induct":
+                induct_pph[lo:hi] += n * SKILL_PPH[2]
+            elif role == "manual_sort":
+                manual_n[lo:hi] += n
+
     # ---------------------------------------------------------------- sorter state
     state = np.ones(T)  # speed multiplier
     sorter_rows = []
