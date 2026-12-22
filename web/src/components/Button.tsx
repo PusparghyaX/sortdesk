@@ -22,24 +22,24 @@ const buttonVariants = tv({
         // border
         "border-transparent",
         // text color
-        "text-white dark:text-gray-900",
+        "text-[var(--on-acc)]",
         // background color
-        "bg-gray-900 dark:bg-gray-50",
+        "bg-[var(--acc-strong)]",
         // hover color
-        "hover:bg-gray-700 dark:hover:bg-gray-200",
+        "hover:opacity-90",
         // disabled
         "disabled:bg-gray-200 disabled:text-gray-400",
         "disabled:dark:bg-gray-800 disabled:dark:text-gray-600",
       ],
       secondary: [
         // border
-        "border-gray-200 dark:border-gray-800",
+        "border-line",
         // text color
-        "text-gray-900 dark:text-gray-50",
+        "text-ink",
         // background color
-        "bg-white dark:bg-gray-950",
+        "bg-raise",
         //hover color
-        "hover:bg-gray-50 dark:hover:bg-gray-900/60",
+        "hover:bg-grid",
         // disabled
         "disabled:text-gray-400",
         "disabled:dark:text-gray-600",

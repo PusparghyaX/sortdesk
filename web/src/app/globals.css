@@ -16,7 +16,7 @@
     --line: rgba(23, 23, 23, 0.08);
     --ink: #171717;
     --mute: #525252;
-    --faint: #737373;
+    --faint: #6b6b70;
     --acc: #e8620f;
     --acc-strong: #b4500c;
     --acc-light: #ff9a52;
@@ -90,18 +90,12 @@
 
   /* --- the desk --- */
 
-  /* a narrow KPI card drops its words before its figures */
+  /* a narrow KPI card drops its small line before its figures */
   .kpi {
     container-type: inline-size;
   }
-  @container (max-width: 210px) {
-    .kpi .kpi-word {
-      display: none;
-    }
-  }
-  /* with the chat open on a desktop the cards are narrower, so the target gives way */
-  @media (min-width: 1024px) {
-    html[data-chat="open"] .kpi-target {
+  @container (max-width: 200px) {
+    .kpi .kpi-spark {
       display: none;
     }
   }
@@ -140,9 +134,51 @@
   }
   .plan .pd-miss {
     fill: none;
-    stroke: var(--red);
+    stroke: var(--faint);
     stroke-width: 1.2;
     stroke-dasharray: 2 1.6;
+  }
+  .plan .pd-miss.red {
+    fill: none;
+    stroke: var(--red);
+  }
+  .plan .stuck {
+    fill: var(--band);
+    stroke: var(--red);
+    stroke-width: 1;
+  }
+  .plan .stuck-tag {
+    fill: var(--red);
+  }
+  .plan .stuck-word {
+    font-size: 11px;
+    font-weight: 500;
+    fill: var(--raise);
+  }
+  /* parcels riding the sorter, as on the logo's belt */
+  .plan .ride {
+    fill: none;
+    stroke: var(--raise);
+    stroke-width: 5;
+    stroke-dasharray: 7 27;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .plan .belt-run.on {
+      animation: belt-run 14s linear infinite;
+    }
+    .plan .ride.on {
+      animation: ride 1.6s linear infinite;
+    }
+  }
+  @keyframes belt-run {
+    to {
+      transform: translateX(var(--run));
+    }
+  }
+  @keyframes ride {
+    to {
+      stroke-dashoffset: -34;
+    }
   }
   .plan .qb {
     fill: var(--grid);
@@ -197,36 +233,30 @@
     fill: none;
   }
 
-  /* the trucks list folds its columns as its card gets narrower (the card, not the window) */
+  /* the trucks list drops its bar, which repeats the figures, as its card gets narrower (the card, not the window) */
   .trucks {
     container-type: inline-size;
   }
   .truck-row {
     display: grid;
-    grid-template-columns: 92px minmax(0, 1fr) minmax(48px, 1fr) 40px minmax(72px, auto);
-    column-gap: 10px;
-    row-gap: 4px;
+    grid-template-columns: 76px minmax(0, 1.2fr) minmax(48px, 1fr) 38px minmax(96px, auto);
+    column-gap: 12px;
     align-items: center;
   }
   @container (max-width: 420px) {
     .truck-row {
-      grid-template-columns: 92px minmax(0, 1fr) 40px auto;
+      grid-template-columns: 76px minmax(0, 1fr) auto;
     }
-    .truck-row .truck-bar {
-      grid-column: 1 / -1;
-      grid-row: 2;
-    }
+    .truck-row .truck-bar,
     .truck-row .truck-pct {
-      grid-row: 1;
-      grid-column: 3;
-    }
-    .truck-row .truck-state {
-      grid-row: 1;
-      grid-column: 4;
-    }
-    .truck-row .truck-more {
       display: none;
     }
+  }
+
+  /* a list that scrolls fades out at its end instead of cutting a row in half */
+  .fade-end {
+    padding-bottom: 12px;
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
   }
 
   /* the chart's header loses its subtitle before its buttons */

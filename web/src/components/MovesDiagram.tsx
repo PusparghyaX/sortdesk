@@ -1,77 +1,88 @@
 "use client"
 
-// The suggested moves as plain lines: who goes from where to where, the people at each station
-// before and after, the parcels expected to miss their truck, how long each queue takes to clear as two
-// thin bars, and the people the plan expects to need in the hours after.
+// What the suggested moves change: first the parcels expected to miss their truck, with and without
+// the moves, then the people at each station before and after, how long the queue that gets help
+// takes to clear, and the people the plan expects to need in the hours after.
 import { ArrowRight } from "lucide-react"
+import type { Moves } from "@/lib/api"
 import { hhmm, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
-import type { Moves } from "@/lib/api"
+import { cx } from "@/lib/utils"
 
 const stations = ["unload", "induct", "manual_sort"] as const
 
 export function MovesDiagram({ answer }: { answer: Moves }) {
   const { moves, heads, steps, missed_before, missed_after, until } = answer
   const { t } = useI18n()
-  const delta = (s: string) => moves.reduce((n, m) => n + (m.to_role === s ? m.people : 0) - (m.from_role === s ? m.people : 0), 0)
   if (!moves.length) return null
-  const longest = Math.max(1, ...moves.map((m) => Math.max(m.hours_before ?? 0, m.hours_after)))
+  const delta = (s: string) => moves.reduce((n, m) => n + (m.to_role === s ? m.people : 0) - (m.from_role === s ? m.people : 0), 0)
   const stage = (s: string) => t(`stage_${s}` as Key)
-
+  // two moves to one station clear the same queue, so each station that gets help is shown once
+  const helped = moves.filter((m, i) => moves.findIndex((x) => x.to_role === m.to_role) === i)
+  const longest = Math.max(0.1, ...helped.map((m) => Math.max(m.hours_before ?? 0, m.hours_after)))
   const later = steps.filter((s, i) => i > 0 && stations.some((r) => s.heads[r] !== steps[i - 1].heads[r]))
 
+  const bar = (label: string, hours: number | null, after: boolean) => (
+    <div className="grid grid-cols-[4rem_1fr_3rem] items-center gap-2">
+      <span className="text-faint">{label}</span>
+      <span className="h-1.5 overflow-hidden rounded-full bg-grid" aria-hidden="true">
+        <span
+          className={cx("block h-full rounded-full", after ? "bg-[var(--acc)]" : "bg-faint")}
+          style={{ width: `${((hours ?? 0) / longest) * 100}%` }}
+        />
+      </span>
+      <span className={cx("num text-right", after ? "font-medium text-ink" : "text-mute")}>{hours === null ? "–" : t("hours", { n: hours.toFixed(1) })}</span>
+    </div>
+  )
+
   return (
-    <div id="moves-diagram" className="mt-4 flex flex-col gap-4 border-t border-gray-200 pt-4 dark:border-gray-800">
-      <p className="text-[13px] font-medium">{t("moves_viz_title")}</p>
-      <ul className="grid grid-cols-3 gap-4 text-xs text-gray-500 dark:text-gray-400">
-        {stations.map((s) => (
-          <li key={s} className="flex flex-col gap-0.5">
-            <span>{stage(s)}</span>
-            <span className="num flex items-center gap-1.5 text-[13px] text-gray-900 dark:text-gray-50">
-              {num(heads[s] ?? 0)} <ArrowRight className="size-3 text-gray-400" aria-hidden="true" /> {num((heads[s] ?? 0) + delta(s))}
-              <span className="text-xs text-gray-500 dark:text-gray-400">{t("people", { n: "" }).trim()}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
+    <div id="moves-diagram" className="divide-y divide-line rounded-xl border border-line bg-raise px-3 text-xs">
       {until && missed_before > 0 && (
-        <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
-          <span className="text-gray-500 dark:text-gray-400">{t("missed_line", { at: hhmm(until) })}</span>
-          <span className="num flex items-center gap-1.5">
-            {num(missed_before)} <ArrowRight className="size-3 text-gray-400" aria-hidden="true" />
-            <span className="font-medium">{t("parcels_n", { n: num(missed_after) })}</span>
-          </span>
-        </p>
+        <div className="py-3">
+          <p className="text-mute">{t("missed_line", { at: hhmm(until) })}</p>
+          <p className="num mt-0.5 flex flex-wrap items-baseline gap-x-2">
+            <span className="text-base text-faint line-through decoration-1">{num(missed_before)}</span>
+            <span className="text-xl font-medium text-ink">{t("parcels_n", { n: num(missed_after) })}</span>
+            {missed_after < missed_before && (
+              <span className="ml-auto text-[13px] font-medium text-[var(--good)]">{t("missed_less", { n: num(missed_before - missed_after) })}</span>
+            )}
+          </p>
+        </div>
       )}
-      <ul className="flex flex-col gap-3">
-        {moves.map((m, i) => (
-          <li key={i} className="text-[13px]">
-            <p>
-              {t("move_line", { from: stage(m.from_role), to: stage(m.to_role), n: m.people })}
-              <span className="text-gray-500 dark:text-gray-400"> · {t("clear_queue", { stage: stage(m.to_role) })}</span>
-            </p>
-            <div className="mt-1.5 grid grid-cols-[4.5rem_1fr] items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-              <span>{t("before")}</span>
-              <span className="flex items-center gap-2">
-                <span className="h-0.5 rounded-full bg-gray-400 dark:bg-gray-500" style={{ width: `${((m.hours_before ?? 0) / longest) * 80}%` }} />
-                <span className="num whitespace-nowrap">{m.hours_before === null ? "–" : t("hours", { n: m.hours_before.toFixed(1) })}</span>
+      <ul className="grid grid-cols-3 gap-2 py-3">
+        {stations.map((s) => {
+          const d = delta(s)
+          return (
+            <li key={s} className="min-w-0">
+              <span className="block truncate text-mute">{stage(s)}</span>
+              <span className="num mt-0.5 flex items-center gap-1 text-[15px] text-ink">
+                {num(heads[s] ?? 0)}
+                {d !== 0 && (
+                  <>
+                    <ArrowRight className="size-3 text-faint" aria-hidden="true" />
+                    <span className={cx("font-medium", d > 0 && "text-[var(--acc-ink)]")}>{num((heads[s] ?? 0) + d)}</span>
+                  </>
+                )}
+                <span className="text-xs text-faint">{t("people", { n: "" }).trim()}</span>
               </span>
-              <span>{t("after")}</span>
-              <span className="flex items-center gap-2">
-                <span className="h-0.5 rounded-full bg-accent-500 dark:bg-accent-400" style={{ width: `${(m.hours_after / longest) * 80}%` }} />
-                <span className="num whitespace-nowrap font-medium text-gray-900 dark:text-gray-50">{t("hours", { n: m.hours_after.toFixed(1) })}</span>
-              </span>
-            </div>
-          </li>
-        ))}
+            </li>
+          )
+        })}
       </ul>
+      {helped.map((m) => (
+        <div key={m.to_role} className="flex flex-col gap-1.5 py-3">
+          <p className="text-mute">{t("clear_queue", { stage: stage(m.to_role) })}</p>
+          {bar(t("before"), m.hours_before, false)}
+          {bar(t("after"), m.hours_after, true)}
+        </div>
+      ))}
       {later.length > 0 && (
-        <div className="text-xs text-gray-500 dark:text-gray-400">
+        <div className="py-3 text-faint">
           <p>{t("later_title")}</p>
-          <ul className="mt-1.5 flex flex-col gap-1">
+          <ul className="mt-1.5 flex flex-col gap-1 text-mute">
             {later.map((s) => (
               <li key={s.at} className="num flex flex-wrap gap-x-3">
-                <span className="w-10 text-gray-900 dark:text-gray-50">{hhmm(s.at)}</span>
+                <span className="text-ink">{hhmm(s.at)}</span>
                 {stations.map((r) => (
                   <span key={r}>
                     {stage(r)} {num(s.heads[r])}

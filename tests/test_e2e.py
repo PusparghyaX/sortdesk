@@ -229,6 +229,24 @@ def test_the_desk_shows_the_shift_before_anyone_asks(page):
     expect(trips).not_to_contain_text("ประเมินจากอัตราคัด")
 
 
+def test_the_assistant_warns_first_and_offers_the_moves(page, outbox):
+    def one_truck_at_risk(route):
+        body = route.fetch().json()
+        trip = {**body["trips"][0], "hub_th": "ลำปาง", "promised": 900, "waiting_sort": 400}
+        body["board"]["outages"] = []
+        route.fulfill(json={**body, "trips": [trip], "queue_ahead": {str(trip["trip_id"]): 10_000_000}})
+
+    page.route("**/api/overview?*", one_truck_at_risk)
+    page.get_by_role("button", name="เดินหน้า 15 นาที").click()  # reads the overview again
+    alert = page.locator("#agent-alert")
+    expect(alert).to_contain_text("รถลำปาง", timeout=20_000)
+    expect(alert).to_contain_text("400 จาก 900")
+    alert.get_by_role("button", name="ควรย้ายใคร").click()
+    expect(page.locator("#ask-approval")).to_be_visible(timeout=20_000)
+    expect(alert).to_be_hidden()  # the conversation takes its place
+    assert outbox.queued() == 0
+
+
 def test_the_time_control_and_chart_zoom_change_what_is_shown(page):
     expect(page.locator("#trips")).to_be_visible(timeout=20_000)
     trigger = page.get_by_role("button", name="เลือกวันและเวลา")
@@ -273,6 +291,9 @@ def test_a_narrow_screen_does_not_scroll_sideways(browser, site):
     narrow = browser.new_page(viewport={"width": 390, "height": 800})
     narrow.goto(site)
     narrow.wait_for_load_state("networkidle")
+    # the sort line is a list there, not a drawing to scroll sideways
+    stages = narrow.get_by_role("list", name="สายคัดแยก")
+    expect(stages.get_by_role("listitem")).to_have_count(5, timeout=20_000)
     narrow.get_by_role("button", name="เปิดผู้ช่วย").click()  # the assistant is a sheet on narrow screens
     expect(narrow.get_by_role("dialog")).to_be_visible()
     ask(narrow)

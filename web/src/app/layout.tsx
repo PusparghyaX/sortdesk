@@ -13,8 +13,10 @@ import { layoutScript } from "@/lib/layout-script"
 const thai = Noto_Sans_Thai({ subsets: ["thai", "latin"], display: "swap", variable: "--font-thai" })
 
 export const metadata: Metadata = {
-  title: "sortdesk",
-  description: "Sort center shift desk",
+  // link previews need the picture's full address
+  metadataBase: new URL("https://sortdesk.onrender.com"),
+  title: "Sortdesk · ห้องคุมกะศูนย์คัดแยก",
+  description: "รู้ก่อนว่ารถคันไหนจะตกรอบ เพราะอะไร และควรย้ายใครไปช่วย",
   openGraph: {
     title: "sortdesk",
     description: "Know which truck will miss, why, and who to move.",

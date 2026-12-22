@@ -7,19 +7,23 @@
 // trucks at the inbound doors are the latest arrivals whose parcels are still waiting to be
 // unloaded, first in first out; an outbound door is red for a truck whose parcels won't be sorted
 // by its cut-off at the line's current pace, orange for a tight one and green for the rest, as in
-// the truck list. Belts, rollers and chutes are only the
-// drawing. As the card gets narrower the drawing drops detail (trucks, then the doors) and shrinks
-// its parts, rather than squeezing the text. Its height follows the window, so the desk fits one screen.
+// the truck list. Red is kept for the one stage that holds the line back (lib/pace.ts), a stopped
+// sorter and a truck that will miss; people missing elsewhere are only outlined. Belts, rollers and
+// chutes are only the drawing; the parcels on them move while the clock plays and the sorter runs.
+// As the card gets narrower the drawing drops detail (trucks, then the doors) and shrinks its parts,
+// rather than squeezing the text; on a phone the same figures are a list, so nothing scrolls sideways.
+// Its height follows the window, so the desk fits one screen.
 import { useEffect, useRef, useState } from "react"
 import type { Overview } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
-import { onTime, sortPace } from "@/lib/pace"
+import { useAsOf } from "@/lib/as-of"
+import { bottleneck, onTime, sortPace } from "@/lib/pace"
 import { cx } from "@/lib/utils"
 
 const H = "clamp(170px, calc(45dvh - 160px), 220px)" // on screen: shorter on a short window
 const VH = 204 // the drawing's own height
-const MIN_PX = 560 // narrower than this the drawing scrolls sideways inside its card
+const MIN_PX = 560 // narrower than this the figures are a list instead
 
 type Parts = { uw: number; L: number; sw: number; g: number; lw: number }
 type Tier = { outT: boolean; noDoors: boolean; m: Parts }
@@ -63,9 +67,9 @@ export function layout(W: number): { o: Tier; v: Parts } {
 
 const r = (n: number) => Math.round(n * 10) / 10
 
-function Person({ x, y, missing }: { x: number; y: number; missing?: boolean }) {
+function Person({ x, y, missing, red }: { x: number; y: number; missing?: boolean; red?: boolean }) {
   return (
-    <g className={missing ? "pd-miss" : "pd"} transform={`translate(${r(x)} ${r(y)})`}>
+    <g className={missing ? cx("pd-miss", red && "red") : "pd"} transform={`translate(${r(x)} ${r(y)})`}>
       <circle cx={0} cy={-3.6} r={2.7} />
       <path d="M-5 6.4 V4.6 A5 4.4 0 0 1 5 4.6 V6.4 Z" />
     </g>
@@ -73,25 +77,25 @@ function Person({ x, y, missing }: { x: number; y: number; missing?: boolean }) 
 }
 
 /** People in a grid: the first `have` drawn solid, the rest of the plan as dashed outlines. */
-function People({ x, y, have, plan, cols, gap = 17, cap = 16 }: { x: number; y: number; have: number; plan: number; cols: number; gap?: number; cap?: number }) {
+function People({ x, y, have, plan, cols, red, gap = 17, cap = 16 }: { x: number; y: number; have: number; plan: number; cols: number; red?: boolean; gap?: number; cap?: number }) {
   const n = Math.min(cap, Math.max(have, plan))
   return (
     <>
       {Array.from({ length: n }, (_, k) => (
-        <Person key={k} x={x + (k % cols) * gap} y={y + Math.floor(k / cols) * 17} missing={k >= have} />
+        <Person key={k} x={x + (k % cols) * gap} y={y + Math.floor(k / cols) * 17} missing={k >= have} red={red} />
       ))}
     </>
   )
 }
 
-function Truck({ x, cy, tone, flip }: { x: number; cy: number; tone?: "red" | "watch" | "good"; flip?: boolean }) {
+function Truck({ x, cy, flip }: { x: number; cy: number; flip?: boolean }) {
   // top-down, backed onto a door on its left: trailer at the door, cab beyond, wheels showing at the sides
   const tl = 26, th = 16, cw = 9, ch = 14
   const cx0 = x + tl + 2
   const wheels = [x + 3, x + 8, cx0 + 2.5]
   return (
     // flipped, it backs onto a door on its right instead: mirrored about x
-    <g className="truck" transform={flip ? `translate(${r(2 * x)} 0) scale(-1 1)` : undefined} style={{ fill: tone ? `var(--${tone === "watch" ? "acc" : tone})` : "var(--faint)", opacity: tone ? 0.8 : 0.55 }}>
+    <g className="truck" transform={flip ? `translate(${r(2 * x)} 0) scale(-1 1)` : undefined} style={{ fill: "var(--faint)", opacity: 0.55 }}>
       {wheels.map((wx, i) => {
         const h = i < 2 ? th : ch
         return <rect key={i} x={r(wx)} y={r(cy - h / 2 - 1.6)} width={4} height={r(h + 3.2)} rx={1} style={{ fill: "var(--ink)", opacity: 0.55 }} />
@@ -99,6 +103,18 @@ function Truck({ x, cy, tone, flip }: { x: number; cy: number; tone?: "red" | "w
       <rect x={x} y={cy - th / 2} width={tl} height={th} rx={2} />
       <rect x={cx0} y={cy - ch / 2} width={cw} height={ch} rx={3} />
       <rect x={r(cx0 + cw - 2.6)} y={cy - ch / 2 + 2.5} width={2} height={ch - 5} rx={1} style={{ fill: "var(--raise)", opacity: 0.9 }} />
+    </g>
+  )
+}
+
+/** The word "bottleneck" on the frame of the stage that holds the line back. */
+function StuckTag({ x, y, label }: { x: number; y: number; label: string }) {
+  // Thai vowels and tone marks above and below take no width
+  const w = label.replace(/[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/g, "").length * 6.6 + 16
+  return (
+    <g>
+      <rect className="stuck-tag" x={r(x - w / 2)} y={y - 9} width={r(w)} height={18} rx={9} />
+      <text className="stuck-word" x={x} y={y + 4} textAnchor="middle">{label}</text>
     </g>
   )
 }
@@ -112,6 +128,7 @@ const textWidth = (s: string) => s.length * 6.4
 
 export function FloorPlan({ data }: { data: Overview }) {
   const { t, lang } = useI18n()
+  const { playing } = useAsOf()
   const box = useRef<HTMLDivElement>(null)
   const [px, setPx] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -134,18 +151,18 @@ export function FloorPlan({ data }: { data: Overview }) {
     const s = staff(role)
     return s.plan ? `${s.have}/${s.plan}` : String(s.have)
   }
-  const short = (role: string) => staff(role).have < staff(role).plan
-  // the stuck stage has the most parcels per person; only that queue is drawn in red
-  const sorting = ["unload", "induct", "manual_sort"] as const
-  const perHead = (s: string) => (queues[s] ?? 0) / Math.max(1, heads[s] ?? 0)
-  const stuck = sorting.reduce((a, b) => (perHead(b) > perHead(a) ? b : a))
-  const isStuck = (s: string) => s === stuck && (queues[s] ?? 0) > 0
+  const stuck = bottleneck(data)
+  const isStuck = (s: string) => s === stuck
+  /** people missing where it matters: at the stage that holds the line back */
+  const shortHere = (role: string) => isStuck(role) && staff(role).have < staff(role).plan
   const longest = Math.max(1, queues.unload ?? 0, queues.induct ?? 0, queues.manual_sort ?? 0, toLoad)
   const bar = (q: number) => Math.min(1, q / longest)
 
   // the sorter's state from its outage log
   const stop = data.board.outages.at(-1)
   const sorterNow = stop?.ongoing ? (stop.state === "slow" ? "slow" : "down") : "run"
+
+  const moving = playing && sorterNow !== "down"
 
   // the next trucks by cut-off, for the outbound doors, coloured as the truck list colours them:
   // red when their parcels won't be sorted in time at the line's current pace
@@ -164,6 +181,14 @@ export function FloorPlan({ data }: { data: Overview }) {
     if (held >= (queues.unload ?? 0) || atDoor.length === 4) break
     atDoor.unshift(sec)
     held += n
+  }
+
+  if (px.w > 0 && px.w < MIN_PX) {
+    return (
+      <div ref={box}>
+        <FloorList data={data} stuck={stuck} sorterNow={sorterNow} staff={staff} bar={bar} />
+      </div>
+    )
   }
 
   const P: React.ReactNode[] = []
@@ -198,9 +223,11 @@ export function FloorPlan({ data }: { data: Overview }) {
     return (
       <g key={key}>
         <rect className="zf" x={x} y={26} width={w} height={170} rx={6} />
+        {red && <rect className="stuck" x={x} y={26} width={w} height={170} rx={6} />}
+        {red && <StuckTag x={r(x + w / 2)} y={26} label={t("bottleneck")} />}
         <text className="zn" x={x + 12} y={46}>{name}</text>
-        <text className={cx("zp", short(role) && "red")} x={r(x + w - 12)} y={46} textAnchor="end">{staffText(role)}</text>
-        <People x={x + (narrow ? 12 : 18)} y={72} {...staff(role)} cols={role === "load" && !narrow ? 5 : 4} gap={narrow ? 15 : 17} />
+        <text className={cx("zp", shortHere(role) && "red")} x={r(x + w - 12)} y={46} textAnchor="end">{staffText(role)}</text>
+        <People x={x + (narrow ? 12 : 18)} y={72} {...staff(role)} red={red} cols={role === "load" && !narrow ? 5 : 4} gap={narrow ? 15 : 17} />
         <text className="zq" x={x + 12} y={166}>{narrow ? t("plan_waiting_short") : qLabel}</text>
         <text className={cx("zq", red && "red")} x={r(x + w - 12)} y={166} textAnchor="end">
           {num(q)}
@@ -240,18 +267,30 @@ export function FloorPlan({ data }: { data: Overview }) {
   const inductPeople = Math.min(6, Math.max(induct.have, induct.plan))
   P.push(
     <g key="induct">
-      <text className="zn" x={ix + 4} y={42}>{t("stage_induct")}</text>
-      {missing > 0 && L >= 180 && (
-        <text className="note red" x={r(ix + L - 52)} y={42} textAnchor="end">{t("plan_short", { n: missing })}</text>
+      {isStuck("induct") && <rect className="stuck" x={ix - 4} y={26} width={r(L - 6)} height={170} rx={6} />}
+      {isStuck("induct") && <StuckTag x={r(ix + L / 2 - 7)} y={26} label={t("bottleneck")} />}
+      <text className="zn" x={ix + 4} y={46}>{t("stage_induct")}</text>
+      {missing > 0 && L >= 220 && (
+        <text className={cx("note", isStuck("induct") && "red")} x={r(ix + L - 48)} y={46} textAnchor="end">{t("plan_short", { n: missing })}</text>
       )}
-      <text className={cx("zp", short("induct") && "red")} x={r(ix + L - 16)} y={42} textAnchor="end">{staffText("induct")}</text>
+      <text className={cx("zp", shortHere("induct") && "red")} x={r(ix + L - 16)} y={46} textAnchor="end">{staffText("induct")}</text>
       <rect className="belt" x={ix} y={72} width={r(L + 34)} height={52} rx={4} />
       {Array.from({ length: Math.max(0, Math.floor((sx - 2 - (ix + 8)) / 10) + 1) }, (_, k) => (
         <line key={k} className="roll" x1={r(ix + 8 + k * 10)} y1={73} x2={r(ix + 8 + k * 10)} y2={123} />
       ))}
-      {parcels}
+      <clipPath id="plan-belt">
+        <rect x={ix} y={73} width={r(L + 34)} height={50} rx={4} />
+      </clipPath>
+      <g clipPath="url(#plan-belt)">
+        {/* a second copy one belt behind, so the loop has no gap */}
+        <g className={cx("belt-run", moving && "on")} style={{ "--run": `${L}px` } as React.CSSProperties}>
+          {parcels}
+          <g transform={`translate(${-L} 0)`}>{parcels}</g>
+          <g transform={`translate(${L} 0)`}>{parcels}</g>
+        </g>
+      </g>
       {Array.from({ length: inductPeople }, (_, k) => (
-        <Person key={k} x={ix + L * slots[k % 3]} y={k < 3 ? 58 : 138} missing={k >= induct.have} />
+        <Person key={k} x={ix + L * slots[k % 3]} y={k < 3 ? 58 : 138} missing={k >= induct.have} red={isStuck("induct")} />
       ))}
       <text className="zq" x={ix + 4} y={170}>{t("plan_waiting")}</text>
       <text className={cx("zq", isStuck("induct") && "red")} x={r(ix + L - 16)} y={170} textAnchor="end">
@@ -265,6 +304,7 @@ export function FloorPlan({ data }: { data: Overview }) {
   // the sorter loop, with its chutes along both sides
   const chutes = 9
   const step = (sw - 88) / (chutes - 1)
+  const ring = 2 * (sw - 104) + Math.PI * 104
   const stopped = stop ? minutesBetween(stop.start, stop.end) : 0
   const stopNote = !stop
     ? ""
@@ -276,6 +316,7 @@ export function FloorPlan({ data }: { data: Overview }) {
   P.push(
     <g key="sorter">
       <rect className={cx("loop", sorterNow !== "run" && "red")} x={sx} y={36} width={sw} height={104} rx={52} />
+      <rect className={cx("ride", moving && "on")} x={sx} y={36} width={sw} height={104} rx={52} pathLength={Math.round(ring / 34) * 34} />
       {Array.from({ length: chutes }, (_, k) => {
         const x = r(sx + 44 + k * step)
         return (
@@ -305,8 +346,8 @@ export function FloorPlan({ data }: { data: Overview }) {
     <g key="manual">
       <rect className="zf" x={sx} y={164} width={sw} height={32} rx={6} />
       <text className="zn" x={sx + 12} y={185}>{t("stage_manual_sort")}</text>
-      <text className={cx("zp", short("manual_sort") && "red")} x={r(sx + 56 + (lang === "en" ? 34 : 0))} y={185}>{staffText("manual_sort")}</text>
-      {lang === "th" && manualPeople * dotsGap <= room && <People x={r(dotsFrom)} y={180} {...manual} cols={manualPeople} gap={dotsGap} />}
+      <text className={cx("zp", shortHere("manual_sort") && "red")} x={r(sx + 56 + (lang === "en" ? 34 : 0))} y={185}>{staffText("manual_sort")}</text>
+      {lang === "th" && manualPeople * dotsGap <= room && <People x={r(dotsFrom)} y={180} {...manual} red={isStuck("manual_sort")} cols={manualPeople} gap={dotsGap} />}
       <text className={cx("zp", isStuck("manual_sort") && "red")} x={r(sx + sw - 12)} y={185} textAnchor="end">{waitText}</text>
     </g>,
   )
@@ -332,7 +373,7 @@ export function FloorPlan({ data }: { data: Overview }) {
               {hhmm(trip.cutoff)}
             </text>
           )}
-          {o.outT && trip && <Truck x={r(ox + 46)} cy={y + 17} tone={level(trip)} />}
+          {o.outT && trip && <Truck x={r(ox + 46)} cy={y + 17} />}
         </g>,
       )
     })
@@ -340,11 +381,10 @@ export function FloorPlan({ data }: { data: Overview }) {
   const right = o.noDoors ? lx + lw + 4 : ox + (o.outT ? 86 : 58)
 
   return (
-    <div ref={box} className="plan overflow-x-auto" style={{ height: H }}>
+    <div ref={box} className="plan max-sm:!h-auto" style={{ height: H }}>
       <svg
         viewBox={`${left} 0 ${r(right - left)} ${VH}`}
         preserveAspectRatio="xMidYMid meet"
-        style={{ minWidth: MIN_PX }}
         className="block h-full w-full"
         role="img"
         aria-label={t("plan_title")}
@@ -357,5 +397,62 @@ export function FloorPlan({ data }: { data: Overview }) {
         {P}
       </svg>
     </div>
+  )
+}
+
+/** The same figures as rows in the order parcels go through, for a phone. */
+function FloorList({
+  data,
+  stuck,
+  sorterNow,
+  staff,
+  bar,
+}: {
+  data: Overview
+  stuck: string | null
+  sorterNow: "run" | "slow" | "down"
+  staff: (role: string) => { have: number; plan: number }
+  bar: (q: number) => number
+}) {
+  const { t } = useI18n()
+  const { queues } = data.summary
+  const stop = data.board.outages.at(-1)
+  const stage = (role: "unload" | "induct" | "manual_sort" | "load", q: number) => {
+    const { have, plan } = staff(role)
+    const red = stuck === role
+    return (
+      <li key={role} className={cx("rounded-lg border px-3 py-2", red ? "border-[var(--red)] bg-[var(--band)]" : "border-line")}>
+        <div className="flex items-center gap-2 text-[13px]">
+          <span className="font-medium text-ink">{t(`stage_${role}`)}</span>
+          {red && <span className="rounded-full bg-[var(--red)] px-2 text-[11px] leading-[18px] text-[var(--raise)]">{t("bottleneck")}</span>}
+          <span className={cx("num ml-auto text-xs", red && have < plan ? "text-[var(--red)]" : "text-mute")}>{t("people", { n: plan ? `${have}/${plan}` : have })}</span>
+        </div>
+        <div className="mt-1.5 flex items-center gap-3">
+          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-grid" aria-hidden="true">
+            <span className={cx("block h-full rounded-full", red ? "bg-[var(--red)]" : "bg-faint")} style={{ width: `${bar(q) * 100}%` }} />
+          </span>
+          <span className={cx("num w-28 text-right text-xs", red ? "text-[var(--red)]" : "text-mute")}>
+            {t(role === "load" ? "plan_to_load" : "plan_waiting_short")} {num(q)}
+          </span>
+        </div>
+      </li>
+    )
+  }
+  return (
+    <ol className="flex flex-col gap-1.5" aria-label={t("plan_title")}>
+      {stage("unload", queues.unload ?? 0)}
+      {stage("induct", queues.induct ?? 0)}
+      <li className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-[13px]">
+        <span className="font-medium text-ink">{t("sorter")}</span>
+        {stop && !stop.ongoing && (
+          <span className="num text-xs text-mute">{t("sorter_was", { from: hhmm(stop.start), to: hhmm(stop.end) })}</span>
+        )}
+        <span className={cx("ml-auto text-xs", sorterNow === "run" ? "text-[var(--good)]" : "text-[var(--red)]")}>
+          {t(sorterNow === "run" ? "sorter_run" : sorterNow === "slow" ? "sorter_slow" : "sorter_down")}
+        </span>
+      </li>
+      {stage("manual_sort", queues.manual_sort ?? 0)}
+      {stage("load", data.board.to_load)}
+    </ol>
   )
 }
