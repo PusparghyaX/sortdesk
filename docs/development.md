@@ -11,8 +11,9 @@ What to build and why: SPEC.md. Tech choices: docs/adr/.
 - `make check`: web type check and lint, ruff, mypy, then the page build and pytest. Run it before every commit.
 - `tests/test_e2e.py` needs Chromium: it is in the dev image, and CI installs it. Locally it skips when the database is missing and when the 13 Dec evening shift already has a confirmed move.
 - `make demo-db`: copy the KPI data to the online demo's database, see docs/deploy.md
-- `make eval`: the job 1 questions against the real model. `evals/run.py --record` refreshes the replies CI replays.
+- `make eval`: the job 1 questions against the real model, on `make data-demo`. `evals/run.py --record` refreshes the replies CI replays.
 - `make eval-causes`: the causes the desk names against the simulator's answer key (28 days loaded, no model).
+- `make eval-risk`: the trucks the desk calls late against what happened (28 days loaded, no model, about a minute).
 - `make eval-planner`: the staffing plan played back through the simulator, next to the earlier rule and to no moves (several minutes, no database, no model).
 - One test: `docker compose run --rm dev pytest tests/test_app.py -q -k <name>`
 - Add a package: `docker compose run --rm --no-deps dev uv add <name>`, then `make build`
@@ -27,7 +28,7 @@ What to build and why: SPEC.md. Tech choices: docs/adr/.
 - Every agent tool takes an `as_of` time and reads nothing after it.
 - Data is simulated: say so wherever it is shown or sent.
 - User-facing text is Thai. Code, comments and commit messages are English.
-- Commit straight to main with short plain messages.
+- Work on a branch and open a pull request: a merge to main deploys the online demo.
 
 ## Gotchas
 
@@ -38,5 +39,5 @@ What to build and why: SPEC.md. Tech choices: docs/adr/.
 - `db/init/` runs on a new database volume and again on every data load, so keep it idempotent.
 - Docker publishes PostgreSQL on 5433, not 5432.
 - Tests marked `db` skip themselves when the database or `kpi` tables are missing, so a green run can leave them out. Look for skips.
-- Paused approvals are held in memory; restarting the app (or editing `app/`) forgets them.
+- Paused approvals are held in memory, the newest 300; restarting the app (or editing `app/`) forgets them.
 - Keep secrets in `.env` (git-ignored). Put every new setting in `.env.example` too.

@@ -4,7 +4,7 @@ DEMO_DAYS ?= 14
 
 WEB = docker compose run --rm web
 
-.PHONY: web web-check build db data data-small data-demo kpi app demo demo-db demo-indexes down lint test check eval eval-causes eval-planner
+.PHONY: web web-check build db data data-small data-demo kpi app demo demo-db demo-indexes down lint test check eval eval-causes eval-risk eval-planner
 
 build:         ## the image with all Python dependencies
 	docker compose build dev
@@ -59,11 +59,14 @@ test: web
 
 	$(RUN) pytest -q
 
-eval: db       ## the 30 questions against the real model (needs .env; uses quota)
+eval: db       ## the 34 questions against the real model (on make data-demo; needs .env, uses quota)
 	docker compose run --rm eval python evals/run.py
 
 eval-causes: db ## the causes the desk names against the answer key (all 28 days, no model)
 	docker compose run --rm eval python evals/causes.py
+
+eval-risk: db  ## the trucks the desk calls late against what happened (all 28 days, no model)
+	docker compose run --rm eval python evals/risk.py
 
 eval-planner:  ## the staffing plan against the old rule and no moves, in the simulator (minutes, no model)
 	$(RUN) python evals/planner.py

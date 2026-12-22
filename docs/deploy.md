@@ -20,14 +20,19 @@ read. The raw scans, the answer key (`truth`) and the dbt marts stay on your mac
 there is no `eval_ro` role online. The two roles get long random passwords instead of the
 local ones, keep their 5 s limit, and `agent_ro` stays read-only.
 
-Visitors share one Gemini key, so the demo sets three limits (in `render.yaml`):
+Visitors share one Gemini key, so the demo sets four limits (in `render.yaml`):
 
 - `SORTDESK_MODEL_ASKS_PER_HOUR=10`: questions one visitor (by IP) may send to the model in an hour
 - `SORTDESK_MODEL_ASKS_PER_DAY=300`: questions all visitors may send in a Bangkok day
+- `SORTDESK_REQUESTS_PER_MINUTE=240`: API requests one visitor may make in a minute; more get a 429
 - `SORTDESK_OUTBOX_KEEP_MINUTES=30`: a confirmed message, and the move in it, is removed after
   30 minutes, so one visitor's moves do not stay on the floor for the next
 
-Over a limit the question is still answered, from the fixed query, with a note that says
+A visitor is an IP address, read from the header `SORTDESK_CLIENT_IP_HEADER` names. The image sets
+`CF-Connecting-IP`, which Cloudflare writes in front of Render. The first entry of `X-Forwarded-For` would be
+whatever the visitor sent. If the header is missing, everyone counts as one visitor and the log says so.
+
+Over a model limit the question is still answered, from the fixed query, with a note that says
 why. The counts are kept in memory, so they start again when the service wakes; Gemini's
 own daily quota is the last limit, and the app already falls back when it runs out.
 Approved messages stay in the outbox table and are never sent, because anyone can press
