@@ -286,7 +286,7 @@ function TurnView({ turn }: { turn: Turn }) {
           <p className="whitespace-pre-line text-[13px] leading-5 text-ink">{m.text}</p>
           {m.moves.length > 0 && (
             <div className="rounded-xl border border-line bg-raise p-3 [&>#moves-diagram]:mt-0 [&>#moves-diagram]:border-0 [&>#moves-diagram]:pt-0">
-              <MovesDiagram moves={m.moves} heads={m.heads} />
+              <MovesDiagram answer={m} />
             </div>
           )}
           <Draft turn={turn} threadId={m.thread_id} draft={m.draft} />

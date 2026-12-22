@@ -21,7 +21,12 @@ grant select on all tables in schema kpi to agent_ro;
 
 grant usage on schema app to outbox_writer;
 grant select, insert, delete on app.outbox to outbox_writer;
+grant update (sent_at) on app.outbox to outbox_writer;
 
 alter role agent_ro set statement_timeout = '5s';
 alter role agent_ro set default_transaction_read_only = on;
+-- The app's queries are short: compiling them (jit) takes longer than running them. The disk is an SSD,
+-- so an index lookup costs about as much as a sequential read.
+alter role agent_ro set jit = off;
+alter role agent_ro set random_page_cost = 1.1;
 alter role outbox_writer set statement_timeout = '5s';

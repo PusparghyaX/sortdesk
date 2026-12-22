@@ -1,0 +1,188 @@
+{
+  "id": "sortdeskLineShft",
+  "meta": {
+    "sortdeskVersion": "0ed2aed0ab99"
+  },
+  "name": "sortdesk · LINE shift report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/5 * * * *"
+            }
+          ]
+        }
+      },
+      "id": "44824fba-a23f-58fe-8672-31344ceb52cf",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One report after each change of shift (07:00, 15:00, 23:00 Bangkok time). A tick every 5 minutes\n// instead of three fixed times, so a host that was asleep at the change still sends it.\nconst to = ($env.LINE_ALERT_TO || '').trim();\nif (!to || !$env.SORTDESK_URL || $env.LINE_SHIFT_REPORT === '0') return [];\nconst memory = $getWorkflowStaticData('global');\nconst local = new Date(Date.now() + 7 * 3600000);  // Bangkok, read with the UTC functions\nconst hour = local.getUTCHours();\nconst start = hour < 7 ? 'night' : hour < 15 ? 'day' : hour < 23 ? 'evening' : 'night';\nconst running = new Date(local.getTime() + (hour >= 23 ? 3600000 : 0)).toISOString().slice(0, 10) + ' ' + start;\nif (memory.checked === running) return [];\nreturn [{ json: { to, running } }];"
+      },
+      "id": "faecc055-c3cb-54a3-b2ea-6bf964661c20",
+      "name": "Report due?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SORTDESK_URL }}/api/line/summary",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SORTDESK_BOT_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "3acfc061-20de-5906-bbae-a6805f531667",
+      "name": "Report of the last shift",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// The demo's clock replays one evening, so the last shift that ended stays the same all day:\n// it is sent once a day.\nconst memory = $getWorkflowStaticData('global');\nconst { to, running } = $('Report due?').first().json;\nconst { shift_end, messages } = $input.first().json;\nconst key = running.slice(0, 10) + ' ' + shift_end;\nif (memory.sent === key) {\n  memory.checked = running;\n  return [];\n}\nreturn [{ json: { to, messages, key, running } }];"
+      },
+      "id": "724b0045-53b2-5c32-bda4-8b7b407347af",
+      "name": "New today?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LINE_API_URL || 'https://api.line.me') }}/v2/bot/message/push",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.LINE_CHANNEL_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $json.to, messages: $json.messages }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "448f5a01-3d55-576d-b06e-8e15bdfa8c67",
+      "name": "Push to LINE",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const memory = $getWorkflowStaticData('global');\nconst { key, running } = $('New today?').first().json;\nObject.assign(memory, { sent: key, checked: running });\nreturn [{ json: { sent: key } }];"
+      },
+      "id": "416b5e53-76b2-5da6-900d-0ebf65bd3190",
+      "name": "Remember it",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "Report due?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report due?": {
+      "main": [
+        [
+          {
+            "node": "Report of the last shift",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report of the last shift": {
+      "main": [
+        [
+          {
+            "node": "New today?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New today?": {
+      "main": [
+        [
+          {
+            "node": "Push to LINE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Push to LINE": {
+      "main": [
+        [
+          {
+            "node": "Remember it",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Bangkok",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "active": false
+}

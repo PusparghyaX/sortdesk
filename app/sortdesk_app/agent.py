@@ -34,18 +34,22 @@ from .assistant import (
     Number,
     calls,
     floor_result,
+    for_model,
     responses,
     trace,
     trucks_result,
 )
+from .causes import Cause, words
 from .outbox import Effect
-from .planner import Behind, Move, shift_end, still_behind, suggest_moves
+from .planner import NOTHING_COMING, Behind, Move, Outlook, Plan, Step, plan, shift_end, still_behind
 from .tools import RISK_ORDER, SOURCE, TripRisk
 
 BANGKOK = ZoneInfo("Asia/Bangkok")
 ANSWER_SECONDS = 30
 ROLE_TH = {"unload": "ขนลง", "induct": "ป้อนสายพาน", "manual_sort": "คัดมือ"}
-MOVES_SOURCE = "kpi.parcel_progress, kpi.staff_on_shift, kpi.confirmed_move"
+MOVES_SOURCE = (
+    "kpi.parcel_progress, kpi.truck, kpi.staff_on_shift, kpi.confirmed_move, kpi.volume_plan, kpi.sorter_outage"
+)
 
 
 class Answer(TypedDict):
@@ -57,6 +61,7 @@ class Answer(TypedDict):
     model: str | None
     kind: str  # "answer", "refuse" or "out_of_scope"
     numbers: list[Number]
+    causes: list[str]  # the causes the text gives, codes as in causes.py
 
 
 class MovesAnswer(TypedDict):
@@ -65,6 +70,10 @@ class MovesAnswer(TypedDict):
     moves: list[Move]
     queues: dict[str, int]
     heads: dict[str, int]
+    steps: list[Step]  # the plan: heads per hour to `until`, the first with `moves` made
+    missed_before: int  # parcels expected to miss their truck by then, if nobody moves and with the plan
+    missed_after: int
+    until: str | None
     source: str
     model: str | None
 
@@ -85,9 +94,11 @@ class State(TypedDict, total=False):
     evidence: Annotated[list[dict[str, Any]], operator.add]  # every result the model was given
     messages: Annotated[list[Message], operator.add]  # the conversation with the model
     retried: bool
+    rejected: Annotated[list[dict[str, str]], operator.add]  # replies not accepted and why, for the evals to show
     deadline: float  # time.monotonic() after which the model is given up on
     verdict: str  # of `check`: "done", "retry" or "fallback"
     floor: Floor
+    outlook: Outlook
     answer: Answer | MovesAnswer
     draft: str | None
     approved: bool
@@ -110,6 +121,7 @@ def by_risk(trips: list[TripRisk]) -> list[TripRisk]:
 
 THAI = re.compile(r"[\u0e00-\u0e7f]")
 TRIP_ID = re.compile(r"trip[ _-]?id", re.IGNORECASE)  # the field's name, however the model spells it
+FIELD_NAME = re.compile(r"[a-z]+(?:_[a-z]+)+")  # waiting_sort, short_staffed: how the data spells it, not people
 
 
 def lang_of(question: str) -> str:
@@ -117,6 +129,11 @@ def lang_of(question: str) -> str:
     if THAI.search(question):
         return "th"
     return "en" if re.search(r"[A-Za-z]", question) else "th"
+
+
+def _told(trip: TripRisk) -> list[Cause]:
+    """The causes a fixed answer gives: the two that hold up the most parcels."""
+    return trip.get("causes", [])[:2]
 
 
 def _risk_text(top: TripRisk, lang: str) -> str:
@@ -147,7 +164,8 @@ def _risk_text(top: TripRisk, lang: str) -> str:
             text += f", sorted by about {_hhmm(by)} at the current pace"
         if top["not_arrived"]:
             text += f", and {top['not_arrived']:,} have not reached the centre yet"
-        return text
+        why = " and ".join(words(c, lang) for c in _told(top))
+        return f"{text}. What holds them up: {why}" if why else text
     hub = top["hub_th"]
     if state is None:
         text = f"รถที่ยังมีของรอคัดมากที่สุดคือรถไป{hub} ตัดรอบ {cutoff} ยังรอคัด {waiting} จาก {promised} ชิ้น"
@@ -166,7 +184,8 @@ def _risk_text(top: TripRisk, lang: str) -> str:
         text += f" ถ้าคัดเร็วเท่าตอนนี้จะเสร็จราว {_hhmm(by)}"
     if top["not_arrived"]:
         text += f" และยังไม่ถึงศูนย์อีก {top['not_arrived']:,} ชิ้น"
-    return text
+    why = " และ".join(words(c, lang) for c in _told(top))
+    return f"{text} สาเหตุคือ{why}" if why else text
 
 
 def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3) -> Answer:
@@ -188,7 +207,7 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
             text = f"{when} รถทุกคันที่ตัดรอบภายใน {hours} ชั่วโมงข้างหน้าคัดของครบแล้ว"
         else:
             text = f"{when} {_risk_text(trips[0], lang)}"
-    evidence = [trucks_result(trips, hours)]
+    evidence = [trucks_result(trips, hours, lang)]
     return {
         "question": question,
         "as_of": as_of.astimezone(BANGKOK).isoformat(),
@@ -198,6 +217,7 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
         "model": None,
         "kind": "answer",
         "numbers": trace(text, evidence, as_of, trips[0]["trip_id"] if trips else None, lang)[0],
+        "causes": [c["code"] for c in _told(trips[0])] if trips else [],
     }
 
 
@@ -228,7 +248,9 @@ FIXED_REPLIES_EN = {
 }
 
 
-def _model_answer(state: State, kind: str, text: str, numbers: list[Number], model_name: str) -> Answer:
+def _model_answer(
+    state: State, kind: str, text: str, numbers: list[Number], model_name: str, causes: list[str]
+) -> Answer:
     trips = state.get("trips", [])
     tables = sorted({t for n in numbers for t in re.findall(r"kpi\.\w+", n["source"])})
     return {
@@ -240,6 +262,7 @@ def _model_answer(state: State, kind: str, text: str, numbers: list[Number], mod
         "model": model_name,
         "kind": kind,
         "numbers": numbers,
+        "causes": causes,
     }
 
 
@@ -247,11 +270,75 @@ def _wording(text: str, lang: str) -> str | None:
     """Why the reply's wording is not accepted, if it isn't: the question's language, no field names."""
     if TRIP_ID.search(text):
         return "not accepted. trip_id is internal: name the destination instead and do not write trip_id."
+    if field := FIELD_NAME.search(text):
+        return (
+            f"not accepted. {field.group()} is an internal name: say it in plain words, or copy the cause's in_words."
+        )
     if lang == "en" and THAI.search(text):
         return "not accepted. The question is in English: write the whole answer in English."
     if lang == "th" and not THAI.search(text):
         return "not accepted. The question is in Thai: write the answer in Thai."
     return None
+
+
+def _unshown(causes: list[str], text: str, trip_id: int | None, state: State) -> str | None:
+    """Why the reply's causes are not accepted, if they aren't: each must be in the truck's own data,
+    and the text must give one of the figures that show it."""
+    shown = {c["code"]: c for t in state.get("trips", []) if t["trip_id"] == trip_id for c in t.get("causes", [])}
+    wrong = [c for c in causes if c not in shown]
+    if not wrong:
+        plain = text.replace(",", "")
+        for cause in (shown[c] for c in causes):
+            figures = [v for k, v in cause["facts"].items() if k != "role" and v is not None] or [cause["parcels"]]
+            if not any(re.search(rf"(?<!\d){v}(?!\d)", plain) for v in figures):
+                said = words(cause, lang_of(state["question"]))
+                return f"not accepted. Give the figures of each cause you name. Write this in the text: {said}"
+        return None
+    return f"not accepted. The data does not show {wrong} for that truck; it shows {sorted(shown) or 'no cause'}."
+
+
+def _names(text: str, trip: TripRisk) -> bool:
+    """Whether the text names this truck's destination. Short Thai names (เลย, ตาก) are also everyday words,
+    so they only count after ไป."""
+    th = trip["hub_th"] if len(trip["hub_th"]) > 4 else f"ไป{trip['hub_th']}"
+    return th in text or trip["hub_en"].casefold() in text.casefold()
+
+
+def _misnamed(text: str, trip_id: int | None, numbers: list[Number], state: State) -> str | None:
+    """Why the reply is about the wrong truck or a misspelt one ("Udon Stani"), if it is. A truck named in the
+    question decides: the model can write the right name next to another truck's trip_id."""
+    trips = state.get("trips", [])
+    truck = next((t for t in trips if t["trip_id"] == trip_id), None)
+    if not any("รถไป" in n["source"] or "truck to" in n["source"] for n in numbers):
+        return None
+    english = lang_of(state["question"]) == "en"
+    asked = [t for t in trips if _names(state["question"], t)]
+    if asked:
+        if any(_names(text, t) for t in asked) and (truck is None or truck in asked):
+            return None
+        right = " or ".join(f"{t['hub_en'] if english else t['hub_th']} (trip_id {t['trip_id']})" for t in asked)
+        return f"not accepted. The question is about the truck to {right}: name it, and give its numbers and trip_id."
+    if truck is None or _names(text, truck):
+        return None
+    name = truck["hub_en"] if english else truck["hub_th"]
+    return (
+        f"not accepted. trip_id {trip_id} is the truck to {name}, which the text does not name. Spell it "
+        "exactly like this, or give the trip_id of the truck the text is about."
+    )
+
+
+def _borrowed(numbers: list[Number], trip_id: int | None, state: State) -> str | None:
+    """Why the counts are not the truck's own, if they aren't. The real model once told a truck's story with
+    the queues of the whole floor: every number was in the data, but not one of them was that truck's."""
+    truck = next((t for t in state.get("trips", []) if t["trip_id"] == trip_id), None)
+    about_truck = any("รถไป" in n["source"] or "truck to" in n["source"] for n in numbers)
+    floor = any("รอคิว" in n["source"] or "waiting at" in n["source"] for n in numbers)
+    if not truck or not about_truck or not floor or any("(waiting_sort)" in n["source"] for n in numbers):
+        return None
+    return (
+        "not accepted. The queue counts are for the whole center, not this truck. "
+        f"This truck has {truck['waiting_sort']} waiting to be sorted and {truck['not_arrived']} not arrived yet."
+    )
 
 
 def _check(state: State, model_name: str) -> State:
@@ -262,26 +349,33 @@ def _check(state: State, model_name: str) -> State:
     kind = args.get("kind")
     if kind in FIXED_REPLIES:
         fixed = FIXED_REPLIES_EN if lang_of(state["question"]) == "en" else FIXED_REPLIES
-        answer = _model_answer(state, kind, fixed[kind], [], model_name)
+        answer = _model_answer(state, kind, fixed[kind], [], model_name, [])
         return {"answer": answer, "draft": None, "verdict": "done"}
     text = str(args.get("text", ""))
     numbers, unknown = trace(text, state["evidence"], as_of, args.get("trip_id"), lang_of(state["question"]))
     # an answer has to rest on at least one number from a table
     cited = any("kpi." in n["source"] for n in numbers)
-    problem = _wording(text, lang_of(state["question"]))
+    causes = [str(c) for c in args.get("causes") or []]
+    problem = (
+        _wording(text, lang_of(state["question"]))
+        or _misnamed(text, args.get("trip_id"), numbers, state)
+        or _borrowed(numbers, args.get("trip_id"), state)
+        or _unshown(causes, text, args.get("trip_id"), state)
+    )
     if kind != "answer" or unknown or not cited or problem:
-        if state.get("retried"):
-            return {"verdict": "fallback"}
-        error = {
-            "error": problem
-            or f"not accepted. Numbers no tool gave for a truck you named: {unknown}. "
+        why = problem or (
+            f"not accepted. Numbers no tool gave for a truck you named: {unknown}. "
             "State at least one number from the data, copied exactly."
-        }
-        return {"messages": [responses([(call, error)])], "retried": True, "verdict": "retry"}
+        )
+        rejected = [{"text": text, "why": why}]
+        if state.get("retried"):
+            return {"verdict": "fallback", "rejected": rejected}
+        turn = responses([(call, {"error": why})])
+        return {"messages": [turn], "retried": True, "verdict": "retry", "rejected": rejected}
     # the named truck goes first, and only it can be the subject of a message; the rest stay most at risk first
     trips = sorted(by_risk(state.get("trips", [])), key=lambda t: t["trip_id"] != args.get("trip_id"))
     named = [t for t in trips[:1] if t["trip_id"] == args.get("trip_id")]
-    answer = _model_answer({**state, "trips": trips}, kind, text, numbers, model_name)
+    answer = _model_answer({**state, "trips": trips}, kind, text, numbers, model_name, causes)
     return {"answer": answer, "draft": draft_message(as_of, named), "verdict": "done"}
 
 
@@ -308,7 +402,9 @@ def _ask_model(state: State, model: Model, lookup: Lookup, staffing: Staffing) -
     as_of = datetime.fromisoformat(state["as_of"])
     trips = lookup(as_of, state["hours"], 60)  # every destination, so any truck can be asked about
     floor = staffing(as_of)
-    data = [trucks_result(trips, state["hours"]), floor_result(floor["queues"], floor["heads"])]
+    lang = lang_of(state["question"])
+    trucks, stages = trucks_result(trips, state["hours"], lang), floor_result(floor["queues"], floor["heads"])
+    data = [for_model(trucks), stages]
     when = as_of.astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M")
     text = (
         f"Time of the question: {when}. Data: {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}\n"
@@ -320,7 +416,7 @@ def _ask_model(state: State, model: Model, lookup: Lookup, staffing: Staffing) -
         "messages": [first, model([first])],
         "deadline": time.monotonic() + ANSWER_SECONDS,
         "trips": trips,
-        "evidence": data,
+        "evidence": [trucks, stages],
     }
 
 
@@ -338,8 +434,9 @@ def _run_tools(state: State, lookup: Lookup) -> State:
             hours = min(max(int(asked), 1), 12) if isinstance(asked, int | float) else state["hours"]
             trips = lookup(as_of, hours, 60)
             seen.update({t["trip_id"]: t for t in trips})
-            result = trucks_result(trips, hours)
+            result = trucks_result(trips, hours, lang_of(state["question"]))
             evidence.append(result)
+            result = for_model(result)
         results.append((call, result))
     return {"messages": [responses(results)], "trips": list(seen.values()), "evidence": evidence}
 
@@ -370,8 +467,9 @@ def _describe_moves(moves: list[Move]) -> str:
         into = [m for m in moves if m["to_role"] == target]
         givers = " และ ".join(f"{ROLE_TH[m['from_role']]} {m['people']} คน" for m in into)
         before = into[0]["hours_before"]
-        was = "ไม่มีคนทำ" if before is None else f"{before} ชม."
-        parts.append(f"ย้าย{givers}ไป{ROLE_TH[target]} (เวลาเคลียร์คิว {was} → {into[0]['hours_after']} ชม.)")
+        was, now = "ไม่มีคนทำ" if before is None else f"{before} ชม.", into[0]["hours_after"]
+        faster = f" (เวลาเคลียร์คิว {was} → {now} ชม.)" if before != now else ""
+        parts.append(f"ย้าย{givers}ไป{ROLE_TH[target]}{faster}")
     return " ".join(parts)
 
 
@@ -383,15 +481,27 @@ def _compose_trucks(state: State) -> State:
     }
 
 
-def _moves_text(when: str, moves: list[Move], behind: list[Behind]) -> str:
+def _moves_text(when: str, moves: list[Move], behind: list[Behind], best: Plan) -> str:
     if not moves and not behind:
-        return f"{when} ไม่ต้องย้ายคน ทุกจุดเคลียร์คิวได้ในหนึ่งชั่วโมง (ยังไม่นับของที่กำลังจะมาถึง)"
-    text = f"{when} แนะนำ: {_describe_moves(moves)}" if moves else f"{when} ไม่มีคำแนะนำย้ายคน"
+        return f"{when} ไม่ต้องย้ายคน ทุกจุดเคลียร์คิวได้ในหนึ่งชั่วโมง"
+    if moves:
+        text = f"{when} แนะนำ: {_describe_moves(moves)}"
+    elif best["missed_before"]:
+        text = f"{when} ไม่มีการย้ายคนที่ช่วยได้มากกว่านี้ คาดว่าของ {best['missed_before']:,} ชิ้นจะไม่ทันรถ"
+    else:
+        text = f"{when} ยังไม่ต้องย้ายคน คาดว่าของทันรถทุกคันถึง {_hhmm(best['until'])}"
+    if best["missed_before"] and moves:
+        text += (
+            f" · คาดว่าของที่ไม่ทันรถถึง {_hhmm(best['until'])} ลดจาก {best['missed_before']:,}"
+            f" เหลือ {best['missed_after']:,} ชิ้น"
+        )
+    elif moves:
+        text += f" · เผื่อพัสดุที่จะเข้าตามแผนถึง {_hhmm(best['until'])}"
     for stage in behind:
         need = "ไม่มีคนทำ" if stage["hours"] is None else f"ยังต้องใช้ {stage['hours']} ชม."
         full = " (สถานีเต็มแล้ว เพิ่มคนไม่ช่วย)" if stage["full"] else ""
         text += f" · {ROLE_TH[stage['role']]}{need}{full}"
-    return f"{text} (ยังไม่นับของที่กำลังจะมาถึง)"
+    return text
 
 
 def _compose_moves(state: State) -> State:
@@ -399,12 +509,13 @@ def _compose_moves(state: State) -> State:
     floor = state["floor"]
     queues, heads, confirmed = floor["queues"], floor["heads"], floor["confirmed"]
     when = f"ณ {_hhmm(as_of)}"
-    moves: list[Move] = []
+    best: Plan | None = None
     if not heads:
         text = f"{when} ไม่มีข้อมูลคนเข้างาน จึงแนะนำการย้ายคนไม่ได้"
     else:
-        moves = suggest_moves(queues, heads)
-        text = _moves_text(when, moves, still_behind(queues, heads, moves))
+        best = plan(queues, heads, as_of, state["outlook"])
+        text = _moves_text(when, best["moves"], still_behind(queues, heads, best["moves"]), best)
+    moves = best["moves"] if best else []
     if confirmed:
         text += f" · นับการย้ายที่ยืนยันแล้ว: {_list_moves(confirmed)}"
     draft = f"{when} ขอให้{_describe_moves(moves)}" if moves else None
@@ -414,6 +525,10 @@ def _compose_moves(state: State) -> State:
         "moves": moves,
         "queues": queues,
         "heads": heads,
+        "steps": best["steps"] if best else [],
+        "missed_before": best["missed_before"] if best else 0,
+        "missed_after": best["missed_after"] if best else 0,
+        "until": best["until"].astimezone(BANGKOK).isoformat() if best else None,
         "source": MOVES_SOURCE,
         "model": None,
     }
@@ -445,15 +560,18 @@ def build_graph(
     queue: Callable[[str, str, Effect | None], int],
     checkpointer: BaseCheckpointSaver[Any],
     model: tuple[str, Model] | None = None,
+    outlook: Callable[[datetime], Outlook] = lambda as_of: NOTHING_COMING,
 ) -> CompiledStateGraph[State, Any, State, State]:
     """`lookup(as_of, hours, limit)` and `staffing` read the floor; `queue(thread_id, message, effect)`
-    stores an approved message. `model` is (name, function), or None to answer from fixed queries."""
+    stores an approved message. `model` is (name, function), or None to answer from fixed queries.
+    `outlook(as_of)` is what the staffing plan looks ahead to."""
 
     def lookup_node(state: State) -> State:
         return {"trips": lookup(datetime.fromisoformat(state["as_of"]), state["hours"], 5)}
 
     def staffing_node(state: State) -> State:
-        return {"floor": staffing(datetime.fromisoformat(state["as_of"]))}
+        as_of = datetime.fromisoformat(state["as_of"])
+        return {"floor": staffing(as_of), "outlook": outlook(as_of)}
 
     def queue_node(state: State, config: RunnableConfig) -> State:
         message = state["draft"]

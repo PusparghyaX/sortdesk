@@ -8,5 +8,5 @@ this; every tool that sends or changes something goes behind one.
 Rejected: a hand-written tool loop. Shorter at first, but pause-and-resume is the part
 most likely to break, and it would have to be built from scratch.
 
-The graph in `app/sortdesk_app/agent.py` has no language model yet: it answers from one
-SQL query and drafts a message from a fixed sentence. The pause before queueing is real.
+The first version answered from one SQL query. The model was added behind the same graph later
+(ADR 4); messages are still fixed sentences, and the pause before queueing has not changed.

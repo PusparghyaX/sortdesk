@@ -1,0 +1,337 @@
+{
+  "id": "sortdeskLineSend",
+  "meta": {
+    "sortdeskVersion": "64796ceea173"
+  },
+  "name": "sortdesk · LINE confirmed messages",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "* * * * *"
+            }
+          ]
+        }
+      },
+      "id": "d02e7fe3-9c80-5cb6-8e84-ab91c5fb3192",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Off unless LINE_SEND_CONFIRMED is 1: on a public board any visitor can confirm a message, and\n// each one would reach the team's chat. At most LINE_CONFIRMED_MAX_PER_DAY pushes a day.\nconst to = ($env.LINE_ALERT_TO || '').trim();\nif (!to || !$env.SORTDESK_URL || $env.LINE_SEND_CONFIRMED !== '1') return [];\nconst memory = $getWorkflowStaticData('global');\nconst today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });\nif (memory.day !== today) Object.assign(memory, { day: today, pushes: 0 });\nif (memory.pushes >= Number($env.LINE_CONFIRMED_MAX_PER_DAY || 10)) return [];\nreturn [{ json: { to } }];"
+      },
+      "id": "4d2693b8-a290-5744-ae91-67c507a5b1be",
+      "name": "May send?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SORTDESK_URL }}/api/line/outbox",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SORTDESK_BOT_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "18d90df4-9e50-5201-8b2a-b2710a793420",
+      "name": "Confirmed, not sent yet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "00cb4d23-6484-5a06-b4ec-dcdbe9ece14c",
+              "leftValue": "={{ $json.outbox_id || 0 }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fac4e67d-9aa3-59a4-a4a3-e89b6a2a70e5",
+      "name": "Any message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LINE_API_URL || 'https://api.line.me') }}/v2/bot/message/push",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.LINE_CHANNEL_ACCESS_TOKEN }}"
+            },
+            {
+              "name": "X-Line-Retry-Key",
+              "value": "={{ $json.retry_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $('May send?').first().json.to, messages: $json.messages }) }}",
+        "options": {
+          "timeout": 15000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "f8061a50-7def-5302-aa5c-3809ffb9520e",
+      "name": "Push to LINE",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7fb952a8-b206-5771-8eec-8b14d44564e8",
+              "leftValue": "={{ $json.statusCode }}",
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              },
+              "rightValue": 200
+            },
+            {
+              "id": "06aaaea3-f6f7-53b9-b04a-326cf4298792",
+              "leftValue": "={{ $json.statusCode }}",
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              },
+              "rightValue": 409
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "17a395c0-ad4f-5ba7-a468-7a56294fdb71",
+      "name": "In the chat?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SORTDESK_URL }}/api/line/outbox/{{ $('Any message?').item.json.outbox_id }}/sent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SORTDESK_BOT_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "105162a8-2262-5bfd-8787-61b3eb8e55da",
+      "name": "Mark as sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const memory = $getWorkflowStaticData('global');\nmemory.pushes = (memory.pushes || 0) + $input.all().length;\nreturn [{ json: { day: memory.day, pushes: memory.pushes } }];"
+      },
+      "id": "58312246-da1a-5c02-a668-2278835f8c31",
+      "name": "Count the pushes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=LINE answered {{ $json.statusCode }}: {{ JSON.stringify($json.body) }}"
+      },
+      "id": "c7a79c21-1803-50ff-88e3-5bc6fed65473",
+      "name": "LINE refused it",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        340
+      ]
+    }
+  ],
+  "connections": {
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "May send?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "May send?": {
+      "main": [
+        [
+          {
+            "node": "Confirmed, not sent yet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmed, not sent yet": {
+      "main": [
+        [
+          {
+            "node": "Any message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any message?": {
+      "main": [
+        [
+          {
+            "node": "Push to LINE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Push to LINE": {
+      "main": [
+        [
+          {
+            "node": "In the chat?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "In the chat?": {
+      "main": [
+        [
+          {
+            "node": "Mark as sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "LINE refused it",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark as sent": {
+      "main": [
+        [
+          {
+            "node": "Count the pushes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Bangkok",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "active": false
+}

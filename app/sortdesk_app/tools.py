@@ -7,7 +7,8 @@ from typing import Any, NotRequired
 import psycopg
 from typing_extensions import TypedDict
 
-from .planner import Move, shift_end
+from .causes import Cause
+from .planner import MAX_STEPS, STEP_MIN, Move, Outlook, shift_end
 
 SOURCE = "kpi.parcel_progress, kpi.truck"
 
@@ -24,38 +25,39 @@ class TripRisk(TypedDict):
     # from trips_by_risk only: the desk's estimate, see on_time()
     on_time: NotRequired[str]
     sorted_by: NotRequired[datetime | None]
+    causes: NotRequired[list[Cause]]  # what holds its parcels up, for a truck that is not on time
 
 
 # TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
 TRIPS_AT_RISK_SQL = """
-select
-    t.trip_id,
-    t.hub_en,
-    t.hub_th,
-    t.cutoff,
-    count(pp.parcel_id)::int as promised,
-    count(pp.parcel_id) filter (where pp.arrived_at > %(as_of)s)::int as not_arrived,
-    count(pp.parcel_id) filter (
-        where pp.arrived_at <= %(as_of)s and (
-            -- a mis-sort known by now undoes the first sort until the parcel is sorted again
-            case when pp.exception_at <= %(as_of)s
+select t.trip_id, t.hub_en, t.hub_th, t.cutoff, n.promised, n.not_arrived, n.waiting_sort, n.sorted
+from kpi.truck t
+-- counted truck by truck, so only the parcels of these few trucks are read and not the whole table
+cross join lateral (
+    select
+        count(*)::int as promised,
+        count(*) filter (where pp.arrived_at > %(as_of)s)::int as not_arrived,
+        count(*) filter (
+            where pp.arrived_at <= %(as_of)s and (
+                -- a mis-sort known by now undoes the first sort until the parcel is sorted again
+                case when pp.exception_at <= %(as_of)s
+                    then pp.sorted_at > pp.exception_at and pp.sorted_at <= %(as_of)s
+                    else pp.first_sorted_at <= %(as_of)s
+                end
+            ) is not true
+        )::int as waiting_sort,
+        count(*) filter (
+            where case when pp.exception_at <= %(as_of)s
                 then pp.sorted_at > pp.exception_at and pp.sorted_at <= %(as_of)s
                 else pp.first_sorted_at <= %(as_of)s
             end
-        ) is not true
-    )::int as waiting_sort,
-    count(pp.parcel_id) filter (
-        where case when pp.exception_at <= %(as_of)s
-            then pp.sorted_at > pp.exception_at and pp.sorted_at <= %(as_of)s
-            else pp.first_sorted_at <= %(as_of)s
-        end
-    )::int as sorted
-from kpi.truck t
-left join kpi.parcel_progress pp on pp.promised_trip_id = t.trip_id
+        )::int as sorted
+    from kpi.parcel_progress pp
+    where pp.promised_trip_id = t.trip_id
+) n
 where t.cutoff > %(as_of)s
   and t.cutoff <= %(as_of)s + make_interval(hours => %(hours)s)
-group by t.trip_id, t.hub_en, t.hub_th, t.cutoff
-order by waiting_sort desc, t.cutoff
+order by n.waiting_sort desc, t.cutoff
 limit %(limit)s
 """
 
@@ -149,16 +151,23 @@ with b as (
                date_trunc('hour', %(as_of)s::timestamptz - interval '1 microsecond')
                    - make_interval(hours => %(hours)s - 1) as h0
     ) x
-), secs as (
-    -- seconds after h0; a departure after `as_of` has not happened yet
-    select extract(epoch from pp.arrived_at - (select h0 from b))::float8 as ea,
-           case when pp.departed_at <= %(as_of)s
-               then extract(epoch from pp.departed_at - (select h0 from b))::float8 end as ed
+), trucks as (
+    -- parcels arrive by the truckload and only the hour they left in matters (its end, or `as_of`), so
+    -- the rest works on a few hundred rows; a departure after `as_of` has not happened yet
+    select pp.arrived_at, count(*) as n,
+           case when pp.departed_at <= %(as_of)s then least(%(as_of)s, interval '1 hour' + date_bin(
+               '1 hour', pp.departed_at - interval '1 microsecond', (select h0 from b))) end as departed_at
     from kpi.parcel_progress pp
     where pp.arrived_at <= %(as_of)s and pp.arrived_at > (select h0 from b) - interval '48 hours'
+    group by pp.arrived_at, 3
+), secs as (
+    -- seconds after h0
+    select extract(epoch from arrived_at - (select h0 from b))::float8 as ea,
+           extract(epoch from departed_at - (select h0 from b))::float8 as ed, n
+    from trucks
     offset 0
 ), cells as (
-    select a.k as a, least(a.ex, d.k) as e, secs.ea > 0 as arrived_in_range,
+    select secs.n, a.k as a, least(a.ex, d.k) as e, secs.ea > 0 as arrived_in_range,
            case when secs.ed > 0 then d.k end as left_in
     from secs
     cross join b
@@ -169,7 +178,7 @@ with b as (
         select case when secs.ed is null then b.n else {_HOUR_OF.format(x="secs.ed")} end as k
     ) d
 ), counted as (
-    select a, e, arrived_in_range, left_in, count(*)::int as c from cells group by 1, 2, 3, 4
+    select a, e, arrived_in_range, left_in, sum(n)::int as c from cells group by 1, 2, 3, 4
 )
 select b.h0 + make_interval(hours => k) as hour,
     coalesce(sum(c) filter (where arrived_in_range and a = k), 0)::int as received,
@@ -223,25 +232,29 @@ def data_range(conn: psycopg.Connection[Any]) -> tuple[datetime, datetime]:
 # sort only once the mis-sort is known; on a 5-minute line the difference is a handful of parcels.)
 BOARD_STEP_MIN = 5
 
-BOARD_EVENTS_SQL = """
-with p as (
-    select arrived_at,
-        case when exception_at is null then first_sorted_at
-             when sorted_at > exception_at then sorted_at end as sorted_at
+# each event lands on the first step at or after it; anything up to the shift start is step 0
+_STEP = "case when {ts} <= %(start)s then 0 else ceil(extract(epoch from {ts} - %(start)s)::float8 / %(step)s)::int end"
+BOARD_EVENTS_SQL = f"""
+select 'arrive' as kind, {_STEP.format(ts="arrived_at")} as step, count(*)::int as n
+from kpi.parcel_progress
+where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
+group by 2
+union all
+select 'sort', {_STEP.format(ts="p.sorted_at")} as step, count(*)::int
+from (
+    -- a mis-sort found after as_of is not known yet, so the first sort still stands
+    select case when exception_at is null or exception_at > %(as_of)s then first_sorted_at
+                when sorted_at > exception_at then sorted_at end as sorted_at
     from kpi.parcel_progress
     where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
-), ev as (
-    select 'arrive' as kind, arrived_at as ts from p
-    union all
-    select 'sort', sorted_at from p where sorted_at <= %(as_of)s
-    union all
-    select 'depart', departed_at from kpi.parcel_progress
-    where departed_at > %(start)s and departed_at <= %(as_of)s
-)
--- each event lands on the first step at or after it; anything up to the shift start is step 0
-select kind, greatest(0, ceil(extract(epoch from ts - %(start)s) / %(step)s))::int as step, count(*)::int as n
-from ev
-group by 1, 2
+) p
+where p.sorted_at <= %(as_of)s
+group by 2
+union all
+select 'depart', {_STEP.format(ts="departed_at")} as step, count(*)::int
+from kpi.parcel_progress
+where departed_at > %(start)s and departed_at <= %(as_of)s
+group by 2
 """
 
 # every event of the shift to the second, for the chart's finest zoom: when each parcel came off a
@@ -257,7 +270,7 @@ with ev as (
     select 'induct', inducted_at from kpi.parcel_progress
     where inducted_at > %(start)s and inducted_at <= %(as_of)s
     union all
-    select 'sort', case when exception_at is null then first_sorted_at
+    select 'sort', case when exception_at is null or exception_at > %(as_of)s then first_sorted_at
                         when sorted_at > exception_at then sorted_at end
     from kpi.parcel_progress
     where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
@@ -265,7 +278,7 @@ with ev as (
     select 'depart', departed_at from kpi.parcel_progress
     where departed_at > %(start)s and departed_at <= %(as_of)s
 )
-select kind, ceil(extract(epoch from ts - %(start)s))::int as sec, count(*)::int as n
+select kind, ceil(extract(epoch from ts - %(start)s)::float8)::int as sec, count(*)::int as n
 from ev
 where ts > %(start)s and ts <= %(as_of)s
 group by 1, 2
@@ -275,7 +288,7 @@ order by 1, 2
 BOARD_WAITING_SQL = """
 with p as (
     select arrived_at, departed_at,
-        case when exception_at is null then first_sorted_at
+        case when exception_at is null or exception_at > %(at)s then first_sorted_at
              when sorted_at > exception_at then sorted_at end as sorted_at
     from kpi.parcel_progress
     where arrived_at <= %(at)s and arrived_at > %(at)s - interval '48 hours'
@@ -312,12 +325,11 @@ order by forecast_hour
 """
 
 BOARD_PLAN_TRUCKS_SQL = """
-select t.planned_departure, count(pp.parcel_id)::int as promised
+select t.planned_departure,
+    (select count(*) from kpi.parcel_progress pp where pp.promised_trip_id = t.trip_id)::int as promised
 from kpi.truck t
-left join kpi.parcel_progress pp on pp.promised_trip_id = t.trip_id
 where t.planned_departure > %(start)s and t.planned_departure <= %(end)s
-group by t.trip_id, t.planned_departure
-order by t.planned_departure
+order by t.planned_departure, t.trip_id
 """
 
 BOARD_OUTAGE_SQL = """
@@ -457,6 +469,8 @@ with t as (
     from kpi.parcel_progress
     where inbound_trip_id in (select trip_id from t where arrived_at is not null)
       and unloaded_at <= %(as_of)s
+      -- planned in the last 12 hours, so it came in the last day; without this the whole table is read
+      and arrived_at > %(as_of)s - interval '24 hours' and arrived_at <= %(as_of)s
     group by 1
 )
 select t.trip_id, t.origin_code, t.planned_arrival, t.arrived_at, t.dock, t.unload_start,
@@ -510,9 +524,15 @@ with w as (
     from w
     where promised_trip_id = any(%(trips)s)
     group by 1
+), line as (
+    -- one running total over the arrival times, instead of counting the line again for every truck
+    select arrived_at, sum(count(*)) over (order by arrived_at)::int as ahead
+    from w
+    group by 1
 )
-select l.trip_id, (select count(*) from w where w.arrived_at <= l.last_in)::int as ahead
-from last l
+select last.trip_id, line.ahead
+from last
+join line on line.arrived_at = last.last_in
 """
 
 
@@ -546,7 +566,7 @@ order by start_ts
 # parcels sorted for good (as the shift board counts them) inside the given stretches of time
 PACE_SORTED_SQL = """
 with p as (
-    select case when exception_at is null then first_sorted_at
+    select case when exception_at is null or exception_at > %(as_of)s then first_sorted_at
                 when sorted_at > exception_at then sorted_at end as sorted_at
     from kpi.parcel_progress
     where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
@@ -621,18 +641,62 @@ def shift_start(as_of: datetime) -> datetime:
     return shift_end(as_of - timedelta(microseconds=1)) - timedelta(hours=8)
 
 
+def trips_and_queue(
+    conn: psycopg.Connection[Any], as_of: datetime, hours: int = 3, limit: int = 5
+) -> tuple[list[TripRisk], dict[int, int]]:
+    """`trips_by_risk`, with the `queue_ahead` of those trucks that the ranking worked out on the way."""
+    trips = trips_at_risk(conn, as_of, hours=hours, limit=1000)
+    if not trips:
+        return [], {}
+    pace = sort_pace(conn, as_of, shift_start(as_of))
+    ahead = queue_ahead(conn, as_of, [t["trip_id"] for t in trips if t["waiting_sort"]])
+    for trip in trips:
+        trip["on_time"], trip["sorted_by"] = on_time(trip, pace, as_of, ahead.get(trip["trip_id"]))
+    trips.sort(key=lambda t: (RISK_ORDER[t["on_time"]], t["cutoff"], -t["waiting_sort"], t["trip_id"]))
+    trips = trips[:limit]
+    return trips, {t["trip_id"]: ahead[t["trip_id"]] for t in trips if t["trip_id"] in ahead}
+
+
 def trips_by_risk(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 3, limit: int = 5) -> list[TripRisk]:
     """Trucks whose cut-off is within `hours` of `as_of`, most at risk of missing it first.
 
     Every truck in the window is estimated, then they are ordered: late or stopped, tight, short,
     ok, done; within each the earliest cut-off first, then the most parcels waiting.
     """
-    trips = trips_at_risk(conn, as_of, hours=hours, limit=1000)
-    if not trips:
-        return []
+    return trips_and_queue(conn, as_of, hours, limit)[0]
+
+
+# parcels the forecast expects in each step after `as_of`, from the plan known before the shift
+ARRIVALS_SQL = """
+select round(v.parcels * %(step)s / 60.0)::int as parcels
+from generate_series(0, %(steps)s - 1) as k
+left join kpi.volume_plan v
+  on v.forecast_hour = date_trunc('hour', %(as_of)s::timestamptz + make_interval(mins => k * %(step)s))
+order by k
+"""
+
+SLOW_SQL = """
+select 1 from kpi.sorter_outage where state = 'slow' and start_ts <= %(as_of)s and end_ts > %(as_of)s
+"""
+
+
+def outlook(conn: psycopg.Connection[Any], as_of: datetime) -> Outlook:
+    """What the staffing plan looks ahead to: the trucks to make, the parcels expected and the sorter."""
+    trips = [t for t in trips_at_risk(conn, as_of, limit=1000) if t["waiting_sort"]]
+    ahead = queue_ahead(conn, as_of, [t["trip_id"] for t in trips])
     pace = sort_pace(conn, as_of, shift_start(as_of))
-    ahead = queue_ahead(conn, as_of, [t["trip_id"] for t in trips if t["waiting_sort"]])
-    for trip in trips:
-        trip["on_time"], trip["sorted_by"] = on_time(trip, pace, as_of, ahead.get(trip["trip_id"]))
-    trips.sort(key=lambda t: (RISK_ORDER[t["on_time"]], t["cutoff"], -t["waiting_sort"], t["trip_id"]))
-    return trips[:limit]
+    with conn.cursor() as cur:
+        cur.execute(ARRIVALS_SQL, {"as_of": as_of, "step": STEP_MIN, "steps": MAX_STEPS})
+        rows: list[Any] = cur.fetchall()
+        slow = cur.execute(SLOW_SQL, {"as_of": as_of}).fetchone() is not None
+    return {
+        "trucks": [
+            # a parcel older than the 48 h window is not in the line, so `ahead` can lack the truck
+            {"cutoff": t["cutoff"], "waiting": t["waiting_sort"], "ahead": max(ahead[t["trip_id"]], t["waiting_sort"])}
+            for t in trips
+            if t["trip_id"] in ahead
+        ],
+        "arrivals": [r["parcels"] or 0 for r in rows],
+        "sorter_down": pace["down"],
+        "sorter_rate": round(pace["per_min"] * 60) if slow else None,
+    }

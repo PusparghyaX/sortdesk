@@ -41,6 +41,10 @@ export type Moves = {
   moves: Move[];
   queues: Record<string, number>;
   heads: Record<string, number>;
+  steps: { at: string; heads: Record<string, number> }[]; // the plan: heads per hour, the first after the moves
+  missed_before: number; // parcels expected to miss their truck by `until`, if nobody moves
+  missed_after: number;
+  until: string | null;
   source: string;
   model: string | null;
   simulated: boolean;
@@ -75,7 +79,7 @@ export type Summary = {
 };
 
 export type Health = { first_cutoff: string; last_cutoff: string; simulated: boolean };
-export type OutboxRow = { message: string };
+export type OutboxRow = { message: string; sent_at: string | null };
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init);

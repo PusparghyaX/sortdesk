@@ -1,5 +1,6 @@
 """HTTP API and the one page that uses it. Run with `make app`."""
 
+import hmac
 import logging
 import math
 import os
@@ -12,7 +13,8 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_core.runnables import RunnableConfig
@@ -20,18 +22,25 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field, StrictBool
 
-from . import db, limits, outbox, summary, tools
+from . import causes, db, limits, line, outbox, summary, tools
 from .agent import BANGKOK, Floor, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
-from .planner import Move, after_moves
+from .planner import Move, Outlook, Step, after_moves
 
 app = FastAPI(title="sortdesk")
+# the overview is a few hundred KB of JSON; compressed it is a small part of that
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 log = logging.getLogger(__name__)
 
 
 def _lookup(as_of: datetime, hours: int, limit: int) -> list[tools.TripRisk]:
     with db.connect() as conn:
-        return tools.trips_by_risk(conn, as_of, hours=hours, limit=limit)
+        trips = tools.trips_by_risk(conn, as_of, hours=hours, limit=limit)
+        behind = [t for t in trips if t.get("on_time") in ("late", "stopped", "tight")]
+        found = causes.causes_for(conn, as_of, [t["trip_id"] for t in behind])
+    for trip in behind:
+        trip["causes"] = found[trip["trip_id"]]
+    return trips
 
 
 def _staffing(as_of: datetime) -> Floor:
@@ -40,6 +49,11 @@ def _staffing(as_of: datetime) -> Floor:
         counted = tools.confirmed_moves(conn, as_of)
     confirmed = [m for moves in counted for m in moves]
     return {"queues": queues, "heads": after_moves(heads, confirmed), "confirmed": confirmed, "seen": len(counted)}
+
+
+def _outlook(as_of: datetime) -> Outlook:
+    with db.connect() as conn:
+        return tools.outlook(conn, as_of)
 
 
 def _queue(thread_id: str, message: str, effect: outbox.Effect | None) -> int:
@@ -56,9 +70,9 @@ def configured_model() -> tuple[str, Model] | None:
 
 _checkpoints = InMemorySaver()
 model = configured_model()
-graph = build_graph(_lookup, _staffing, _queue, _checkpoints, model)
+graph = build_graph(_lookup, _staffing, _queue, _checkpoints, model, _outlook)
 # answers from fixed queries when the model cannot be reached, e.g. the free quota is used up
-plain_graph = build_graph(_lookup, _staffing, _queue, _checkpoints)
+plain_graph = build_graph(_lookup, _staffing, _queue, _checkpoints, outlook=_outlook)
 NO_MODEL_NOTE = {
     "th": "(โมเดลตอบไม่ได้ตอนนี้ จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)",
     "en": "(The model can't answer right now, so this answer comes from a fixed query.)",
@@ -94,6 +108,7 @@ class AskResponse(BaseModel):
     model: str | None
     kind: str
     numbers: list[Number]
+    causes: list[str]
     simulated: bool
     thread_id: str
     draft: str | None  # waiting for approval when not null
@@ -109,6 +124,10 @@ class MovesResponse(BaseModel):
     moves: list[Move]
     queues: dict[str, int]
     heads: dict[str, int]
+    steps: list[Step]
+    missed_before: int
+    missed_after: int
+    until: str | None
     source: str
     model: str | None
     simulated: bool
@@ -166,12 +185,12 @@ def _limit_note(visitor: str, lang: str) -> str | None:
     return LIMIT_NOTES[lang][hit].format(n=model_limits.per_hour, m=model_limits.wait_minutes(visitor))
 
 
-@app.post("/api/ask")
-def ask(req: AskRequest, request: Request) -> AskResponse:
+def _run_ask(question_text: str, as_of: datetime, hours: int, visitor: str) -> tuple[dict[str, Any], str]:
+    """Answer one question, from the model when the limits allow, else from the fixed query."""
     thread_id = uuid.uuid4().hex
-    question: State = {"question": req.question, "as_of": _local(req.as_of).isoformat(), "hours": req.hours}
-    lang = lang_of(req.question)
-    note = _limit_note(request.client.host if request.client else "unknown", lang)
+    question: State = {"question": question_text, "as_of": _local(as_of).isoformat(), "hours": hours}
+    lang = lang_of(question_text)
+    note = _limit_note(visitor, lang)
     try:
         if note:
             state = plain_graph.invoke(question, _config(thread_id))
@@ -186,6 +205,13 @@ def ask(req: AskRequest, request: Request) -> AskResponse:
                 state["answer"]["text"] = f"{state['answer']['text']}\n{NO_MODEL_NOTE[lang]}"
     except psycopg.Error as exc:  # e.g. data is being reloaded, or the 5 s limit
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    return state, thread_id
+
+
+@app.post("/api/ask")
+def ask(req: AskRequest, request: Request) -> AskResponse:
+    visitor = request.client.host if request.client else "unknown"
+    state, thread_id = _run_ask(req.question, req.as_of, req.hours, visitor)
     return AskResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
 
 
@@ -267,7 +293,7 @@ def overview(as_of: datetime) -> Overview:
     # each query reads the parcel table on its own; separate connections let them run side by side
     jobs = {
         "summary": (summary.end_of_shift, at),
-        "trips": (tools.trips_by_risk, at, 3, 8),
+        "trips": (tools.trips_and_queue, at, 3, 8),
         "inbound": (tools.inbound_trucks, at),
         "hourly": (tools.hourly_flow, at, shift_hours),
         "first": (tools.first_planned_departure, start),
@@ -280,14 +306,11 @@ def overview(as_of: datetime) -> Overview:
             got = {name: future.result() for name, future in done.items()}
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
-    try:
-        ahead = _in_own_connection(tools.queue_ahead, at, [t["trip_id"] for t in got["trips"]])
-    except psycopg.Error as exc:
-        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    trips, ahead = got["trips"]
     return Overview(
         as_of=at.isoformat(),
         summary=dict(got["summary"]),
-        trips=got["trips"],
+        trips=trips,
         inbound=got["inbound"],
         queue_ahead=ahead,
         hourly=got["hourly"],
@@ -296,6 +319,145 @@ def overview(as_of: datetime) -> Overview:
         board=got["board"],
         simulated=True,
     )
+
+
+# LINE. n8n checks LINE's signature and does all the sending (see integrations/n8n);
+# these endpoints only answer n8n, which sends the shared SORTDESK_BOT_TOKEN. Unset, they
+# do not exist.
+BOT_TOKEN = os.environ.get("SORTDESK_BOT_TOKEN", "").strip()
+# the page the cards' button opens
+BOARD_URL = os.environ.get("SORTDESK_PUBLIC_URL", "").strip() or None
+
+
+def now() -> datetime:
+    """The moment a LINE question is about.
+
+    The demo's data is a few simulated days, so SORTDESK_DEMO_LOOP names a stretch of one of
+    them, "start/end", and the clock plays that stretch over and over through the real day.
+    Unset, it is the real time.
+    """
+    real = datetime.now(BANGKOK).replace(second=0, microsecond=0)
+    loop = os.environ.get("SORTDESK_DEMO_LOOP", "").strip()
+    if not loop:
+        return real
+    start, end = (_local(datetime.fromisoformat(part)) for part in loop.split("/"))
+    length = max(1, int((end - start).total_seconds() // 60))
+    minute = real.hour * 60 + real.minute
+    return start + timedelta(minutes=minute % length)
+
+
+def _bot(authorization: str | None) -> None:
+    if not BOT_TOKEN:
+        raise HTTPException(status_code=404)
+    sent = (authorization or "").removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(sent.encode(), BOT_TOKEN.encode()):
+        raise HTTPException(status_code=401, detail="wrong bot token")
+
+
+class LineEvent(BaseModel):
+    event: dict[str, Any]
+
+
+class LineReply(BaseModel):
+    messages: list[dict[str, Any]]
+
+
+class LineAlerts(BaseModel):
+    as_of: str
+    trip_ids: list[int]
+    messages: list[dict[str, Any]]
+
+
+def _alerts(as_of: datetime, skip: set[int], lang: str) -> tuple[list[tools.TripRisk], line.Message | None]:
+    try:
+        trips = [t for t in line.at_risk(_lookup(as_of, hours=3, limit=20)) if t["trip_id"] not in skip]
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    return trips, (line.alert_message(trips, as_of, BOARD_URL, lang) if trips else None)
+
+
+@app.post("/api/line/event")
+def line_event(req: LineEvent, authorization: str | None = Header(default=None)) -> LineReply:
+    """The reply to one LINE webhook event. Each LINE user has the same model limits as a visitor."""
+    _bot(authorization)
+    at = now()
+
+    def ask_one(question: str, who: str) -> dict[str, Any]:
+        state, _ = _run_ask(question, at, 3, who)
+        return dict(state["answer"])
+
+    return LineReply(
+        messages=line.messages_for(req.event, ask_one, lambda lang: _alerts(at, set(), lang)[1], BOARD_URL)
+    )
+
+
+@app.get("/api/line/alerts")
+def line_alerts(
+    skip: str = Query("", description="trip ids already sent, comma separated"),
+    lang: str = Query("th", pattern="^(th|en)$"),
+    authorization: str | None = Header(default=None),
+) -> LineAlerts:
+    """The push message for trucks that newly look late, or no message when there are none."""
+    _bot(authorization)
+    try:
+        skipped = {int(x) for x in skip.split(",") if x.strip()}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="skip takes trip ids, e.g. 12,40") from exc
+    at = now()
+    trips, card = _alerts(at, skipped, lang)
+    return LineAlerts(as_of=at.isoformat(), trip_ids=[t["trip_id"] for t in trips], messages=[card] if card else [])
+
+
+class LineConfirmed(BaseModel):
+    outbox_id: int
+    retry_key: str  # sent to LINE as X-Line-Retry-Key
+    messages: list[dict[str, Any]]
+
+
+@app.get("/api/line/outbox")
+def line_outbox(authorization: str | None = Header(default=None)) -> list[LineConfirmed]:
+    """The messages a lead has confirmed on the board and LINE has not had yet."""
+    _bot(authorization)
+    try:
+        rows = outbox.unsent()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    return [
+        LineConfirmed(
+            outbox_id=r["outbox_id"],
+            retry_key=r["retry_key"],
+            messages=[line.confirmed_message(r["message"], r["approved_at"])],
+        )
+        for r in rows
+    ]
+
+
+@app.post("/api/line/outbox/{outbox_id}/sent")
+def line_outbox_sent(outbox_id: int, authorization: str | None = Header(default=None)) -> dict[str, bool]:
+    """n8n reports that LINE accepted the message."""
+    _bot(authorization)
+    try:
+        return {"marked": outbox.mark_sent(outbox_id)}
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"บันทึกไม่สำเร็จ: {type(exc).__name__}") from exc
+
+
+class LineReport(BaseModel):
+    shift_end: str
+    messages: list[dict[str, Any]]
+
+
+@app.get("/api/line/summary")
+def line_summary(authorization: str | None = Header(default=None)) -> LineReport:
+    """The report of the last shift that has ended, as one card."""
+    _bot(authorization)
+    ended, _ = summary.shift_period(now() + timedelta(microseconds=1))  # at 23:00 sharp the evening has ended
+    try:
+        with db.connect() as conn:
+            report = summary.end_of_shift(conn, ended)
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    return LineReport(shift_end=ended.isoformat(), messages=[line.report_message(report, BOARD_URL)])
 
 
 @app.get("/api/outbox")

@@ -1,10 +1,12 @@
 """Approved outgoing messages. Uses its own role: the agent's role cannot write.
 
-Nothing is delivered to LINE yet. TODO: a sender (n8n -> LINE) that picks up rows
-with `sent_at is null`. It must only ever send what is in this table.
+n8n delivers them (integrations/n8n, "sortdesk · LINE confirmed messages"): it asks for unsent(),
+pushes each to LINE and reports back with mark_sent(). It can only send what is in this table.
 """
 
 import os
+import uuid
+from datetime import datetime
 from typing import Any
 
 import psycopg
@@ -82,6 +84,47 @@ def add(thread_id: str, message: str, effect: Effect | None = None, channel: str
         ).fetchone()
         assert row is not None
         return int(row["outbox_id"])
+
+
+# LINE drops a push whose X-Line-Retry-Key it accepted in the last 24 hours. Offering a message for
+# less than that means it reaches the chat once, even when n8n stops between sending and mark_sent().
+SEND_WITHIN_HOURS = 12
+
+
+class Unsent(TypedDict):
+    outbox_id: int
+    message: str
+    approved_at: datetime
+    retry_key: str  # the same for this message every time
+
+
+def unsent(limit: int = 5) -> list[Unsent]:
+    """Confirmed messages LINE has not had yet, oldest first. Older than SEND_WITHIN_HOURS is too late to send."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "select outbox_id, thread_id, message, approved_at from app.outbox "
+            "where channel = 'line' and sent_at is null and approved_at > now() - make_interval(hours => %s) "
+            "order by outbox_id limit %s",
+            (SEND_WITHIN_HOURS, limit),
+        ).fetchall()
+    return [
+        {
+            "outbox_id": r["outbox_id"],
+            "message": r["message"],
+            "approved_at": r["approved_at"],
+            "retry_key": str(uuid.uuid5(uuid.NAMESPACE_URL, f"sortdesk:{r['thread_id']}")),
+        }
+        for r in rows
+    ]
+
+
+def mark_sent(outbox_id: int) -> bool:
+    """Record that LINE has the message. False when it was recorded before or is not there."""
+    with _connect() as conn:
+        cur = conn.execute(
+            "update app.outbox set sent_at = now() where outbox_id = %s and sent_at is null", (outbox_id,)
+        )
+        return cur.rowcount == 1
 
 
 def recent(limit: int = 10) -> list[dict[str, Any]]:
