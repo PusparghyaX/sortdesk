@@ -1,4 +1,3 @@
--- TODO(Narinthon): PLACEHOLDER KPI SQL, just enough for the move suggestions to run.
 -- One row per person per shift they turned up for, with when they were there.
 with turned_up as (
     select

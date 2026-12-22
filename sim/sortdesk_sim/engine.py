@@ -8,9 +8,11 @@ capacity that changes minute by minute with staffing and sorter state:
 
 The model is a deterministic function of the scenario and its seed.
 
-TODO(Narinthon): PLACEHOLDER. This is a stand-in so the rest of the project has
-data to work with. I want to write the simulator logic myself; rewrite it here and
-keep tests/test_sim.py passing.
+What it leaves out: walking and conveyor time between stages (a fixed 20 s before
+induct), who is trained for which job, people getting slower through a shift, and parcels
+overtaking each other in a queue. Rates and where they come from: docs/assumptions.md.
+tests/test_sim.py checks that parcels in equal parcels out plus parcels in the hub at
+every minute, that each parcel's scans are in order, and that no truck is overloaded.
 """
 
 from __future__ import annotations

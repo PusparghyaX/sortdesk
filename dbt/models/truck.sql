@@ -1,4 +1,3 @@
--- TODO(Narinthon): PLACEHOLDER KPI SQL, just enough for the whole path to run.
 -- One row per outbound truck, with only what is known before it leaves. The final
 -- status and load stay out, so an "as of" question cannot see the future.
 -- departed_at is the first depart scan of the truck; null means no scan yet.

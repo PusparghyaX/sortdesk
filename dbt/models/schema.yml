@@ -2,7 +2,7 @@ version: 2
 
 models:
   - name: parcel_progress
-    description: Placeholder. One row per parcel with its promised truck, last sort time and the truck it left on.
+    description: One row per parcel with its promised truck, last sort time and the truck it left on.
     columns:
       - name: parcel_id
         data_tests: [not_null, unique]
@@ -11,38 +11,38 @@ models:
       - name: arrived_at
         data_tests: [not_null]
   - name: staff_on_shift
-    description: Placeholder. One row per person per shift they turned up for.
+    description: One row per person per shift they turned up for.
     columns:
       - name: role
         data_tests: [not_null]
       - name: from_ts
         data_tests: [not_null]
   - name: truck
-    description: Placeholder. One row per outbound truck with its destination and cut-off time.
+    description: One row per outbound truck with its destination and cut-off time.
     columns:
       - name: trip_id
         data_tests: [not_null, unique]
       - name: cutoff
         data_tests: [not_null]
   - name: inbound_truck
-    description: Placeholder. One row per inbound truck with its origin, planned and actual arrival, dock and parcel count.
+    description: One row per inbound truck with its origin, planned and actual arrival, dock and parcel count.
     columns:
       - name: trip_id
         data_tests: [not_null, unique]
       - name: planned_arrival
         data_tests: [not_null]
   - name: sorter_outage
-    description: Placeholder. Each time the sorter was down or slow.
+    description: Each time the sorter was down or slow.
     columns:
       - name: start_ts
         data_tests: [not_null]
   - name: planned_staff
-    description: Placeholder. People the labor plan wanted per role and shift, keyed by the shift end.
+    description: People the labor plan wanted per role and shift, keyed by the shift end.
     columns:
       - name: until_ts
         data_tests: [not_null]
   - name: volume_plan
-    description: Placeholder. Parcels the plan expects to arrive in each hour.
+    description: Parcels the plan expects to arrive in each hour.
     columns:
       - name: forecast_hour
         data_tests: [not_null, unique]

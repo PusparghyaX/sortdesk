@@ -29,7 +29,8 @@ class TripRisk(TypedDict):
     causes: NotRequired[list[Cause]]  # what holds its parcels up, for a truck that is not on time
 
 
-# TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
+# Per truck: parcels promised, not arrived, waiting to be sorted and sorted, as known at `as_of`. A parcel that
+# missed an earlier truck is not counted in this one's load (dbt/models/parcel_progress.sql).
 TRIPS_AT_RISK_SQL = """
 select t.trip_id, t.hub_en, t.hub_th, t.cutoff, n.promised, n.not_arrived, n.waiting_sort, n.sorted
 from kpi.truck t
@@ -77,8 +78,7 @@ def trips_at_risk(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 3
         return list(cur.fetchall())  # type: ignore[arg-type]
 
 
-# TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
-# Only parcels from the last 48 hours: anything older has left or is a data gap.
+# Parcels waiting at each stage. Only parcels from the last 48 hours: anything older has left or is a data gap.
 QUEUES_SQL = """
 select
     count(*) filter (where unloaded_at is null or unloaded_at > %(as_of)s)::int as unload,
@@ -138,7 +138,7 @@ def confirmed_moves(conn: psycopg.Connection[Any], as_of: datetime) -> list[list
     return [r["moves"] for r in rows]
 
 
-# TODO(Narinthon): PLACEHOLDER KPI SQL. One point per hour ending at `as_of`; the last point is the
+# One point per hour ending at `as_of`; the last point is the
 # part hour up to as_of. Backlog uses the same 48 h window as the stage queues.
 # Every parcel is read once. Instead of testing it against each hour, it gets the number of the hour it
 # arrived in (a), the hour it leaves the 48 h window (ex) and the hour it departed in (dd); it is in the
@@ -207,7 +207,7 @@ def hourly_flow(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 12)
         return list(cur.fetchall())  # type: ignore[arg-type]
 
 
-# TODO(Narinthon): PLACEHOLDER KPI SQL. The plan only (planned_departure), never what happened after `as_of`.
+# The plan only (planned_departure), never what happened after `as_of`.
 FIRST_DEPARTURE_SQL = "select min(planned_departure) as first from kpi.truck where planned_departure > %(start)s"
 
 
@@ -227,7 +227,6 @@ def data_range(conn: psycopg.Connection[Any]) -> tuple[datetime, datetime]:
         return row["first"], row["last"]
 
 
-# TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
 # The desk's shift board. A parcel counts as sorted once it is sorted for good: its first sort,
 # or after a mis-sort or no-read, the sort that followed. (trips_at_risk also undoes a first
 # sort only once the mis-sort is known; on a 5-minute line the difference is a handful of parcels.)
@@ -426,7 +425,6 @@ def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime,
     }
 
 
-# TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
 # Inbound trucks the desk cares about at `as_of`: those at a dock with parcels still on board, and
 # those due in the next two hours or overdue. A time after `as_of` is never shown: a truck that has
 # not arrived by then has no arrival time, and one not yet unloading has no unload start.
@@ -480,7 +478,6 @@ def inbound_trucks(
         return list(cur.fetchall())  # type: ignore[arg-type]
 
 
-# TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
 # Where each truck's last waiting parcel stands in the line to be sorted. Parcels go through
 # roughly in the order they reached the centre, so it is the number of parcels waiting that
 # arrived no later than that one (itself included). Ties: a whole inbound truck arrives at once.
