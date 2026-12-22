@@ -318,8 +318,9 @@ def _misnamed(text: str, trip_id: int | None, numbers: list[Number], state: Stat
         return f"not accepted. The question is about the truck to {right}: name it, and give its numbers and trip_id."
     if truck is None or _names(text, truck):
         return None
+    name = truck["hub_en"] if english else truck["hub_th"]
     return (
-        f"not accepted. trip_id {trip_id} is the truck to {truck['hub_en'] if english else truck['hub_th']}, which the text does not name. Spell it "
+        f"not accepted. trip_id {trip_id} is the truck to {name}, which the text does not name. Spell it "
         "exactly like this, or give the trip_id of the truck the text is about."
     )
 
