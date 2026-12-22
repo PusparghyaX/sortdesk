@@ -331,3 +331,14 @@ def test_a_misspelt_destination_is_sent_back_with_the_right_name():
 def test_a_floor_answer_does_not_have_to_name_a_truck():
     state, sent, _ = ask(reply("คิวขนลง 31,365 ชิ้น", trip_id=1))
     assert len(sent) == 1 and state["answer"]["text"] == "คิวขนลง 31,365 ชิ้น"
+
+
+def test_the_whole_floors_queue_is_not_given_as_one_trucks():
+    """The real model answered "what is left for the Chon Buri truck" with the queues of the whole center."""
+    wrong = "รถไปนครราชสีมา ตัดรอบ 21:25 มีพัสดุรอขนลง 31,365 ชิ้น"
+    right = "รถไปนครราชสีมา ตัดรอบ 21:25 รอคัด 367 ชิ้น"
+    state, sent, _ = ask(reply(wrong, trip_id=1), reply(right, trip_id=1))
+    assert "367" in json.dumps(sent[1][-1]) and state["answer"]["text"] == right
+    both = right + " ส่วนทั้งศูนย์รอขนลง 31,365 ชิ้น"
+    state, sent, _ = ask(reply(both, trip_id=1))
+    assert len(sent) == 1 and state["answer"]["text"] == both

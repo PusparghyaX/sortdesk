@@ -305,6 +305,20 @@ def _unnamed(text: str, trip_id: int | None, numbers: list[Number], state: State
     return f"not accepted. Name the truck's destination, spelled exactly like this: {name}"
 
 
+def _borrowed(numbers: list[Number], trip_id: int | None, state: State) -> str | None:
+    """Why the counts are not the truck's own, if they aren't. The real model once told a truck's story with
+    the queues of the whole floor: every number was in the data, but not one of them was that truck's."""
+    truck = next((t for t in state.get("trips", []) if t["trip_id"] == trip_id), None)
+    about_truck = any("รถไป" in n["source"] or "truck to" in n["source"] for n in numbers)
+    floor = any("รอคิว" in n["source"] or "waiting at" in n["source"] for n in numbers)
+    if not truck or not about_truck or not floor or any("(waiting_sort)" in n["source"] for n in numbers):
+        return None
+    return (
+        "not accepted. The queue counts are for the whole center, not this truck. "
+        f"This truck has {truck['waiting_sort']} waiting to be sorted and {truck['not_arrived']} not arrived yet."
+    )
+
+
 def _check(state: State, model_name: str) -> State:
     """Accept the model's reply, send it back once, or give up on it."""
     as_of = datetime.fromisoformat(state["as_of"])
@@ -323,6 +337,7 @@ def _check(state: State, model_name: str) -> State:
     problem = (
         _wording(text, lang_of(state["question"]))
         or _unnamed(text, args.get("trip_id"), numbers, state)
+        or _borrowed(numbers, args.get("trip_id"), state)
         or _unshown(causes, text, args.get("trip_id"), state)
     )
     if kind != "answer" or unknown or not cited or problem:
