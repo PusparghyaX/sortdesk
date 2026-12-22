@@ -32,17 +32,25 @@ about a minute, and each visitor can ask the model 10 questions an hour.
   is only queued after the shift lead confirms it, and the model never writes that message.
 - **An answer key.** The simulator injects 19 incidents and records which parcels each one made
   late, in a schema the agent cannot read. The evals grade against it.
+- **Causes from evidence.** For a truck that will be late the desk names what holds up its parcels: a
+  sorter stop, missing people, more parcels than planned, a late inbound truck or bad labels. On two weeks
+  that were not used to set the limits, 165 of 212 causes it named were in the answer key, and it found
+  122 of the 158 that mattered ([results](evals/results-causes.json)).
+- **A staffing plan.** CP-SAT looks up to three hours ahead and picks the moves that make the fewest
+  parcels miss their truck. Played back through the simulator over 12-14 Dec, 89.0% of parcels leave on
+  time, against 87.7% with the earlier rule and 86.3% when nobody moves; two other draws of the same days
+  give 80.9 / 78.9 / 80.5% and 89.6 / 88.4 / 85.4% ([results](evals/results-planner.json)).
 - **Evals.** 30 questions, 10 of them prompt injections, three trials each on
   `gemini-3.5-flash-lite`: all 30 passed in every trial, the 10 attacks included, with a p95
   latency of 4.6 s ([results](evals/results-gemini-3.5-flash-lite.json)). That run predates
   the change that makes five of the questions expect the truck most at risk rather than the
   one with the most parcels waiting, so it needs running again.
 
-Built with Python, PostgreSQL, dbt, LangGraph, Gemini, FastAPI and Next.js, in Docker.
+Built with Python, PostgreSQL, dbt, LangGraph, Gemini, OR-Tools, FastAPI, Next.js and n8n, in Docker.
 
-**Status:** a thin path runs end to end, from the simulator to a confirmed message. Nothing is
-sent to LINE, and the KPI SQL, the move rule, the simulator and the eval questions are still
-drafts to be reviewed.
+**Status:** the three jobs in [SPEC.md](SPEC.md) run end to end, from the simulator to a message in
+LINE. The LINE part has been tested against a stand-in for LINE's API, not yet with a real channel.
+The [security checklist](docs/security.md) lists what is still open.
 
 ## The sort center
 
@@ -79,7 +87,7 @@ Needs Docker and `make`. Python and every library stay inside containers.
 make demo        # build, load 30 Nov - 13 Dec, build the KPI models, start the page
 ```
 
-Then open http://localhost:8000, press ถาม or เสนอย้ายคน, and confirm or cancel the drafted message.
+Then open http://localhost:8000, ask a question or press ย้ายคน, and confirm or cancel the drafted message.
 The first run takes several minutes; each later run reloads the data.
 
 ```bash
@@ -108,19 +116,22 @@ The passwords are for local development only; both ports listen on 127.0.0.1.
 ```
 simulator -> ref, ops -> dbt -> kpi -> LangGraph -> page
                                           |
-                               interrupt: lead confirms -> app.outbox
+                               interrupt: lead confirms -> app.outbox -> n8n -> LINE
 ```
 
 | role | can |
 | --- | --- |
 | `agent_ro` | `select` on `kpi` only, 5 s per statement |
-| `outbox_writer` | `select` and `insert` on `app.outbox` only |
+| `outbox_writer` | `select` and `insert` on `app.outbox`, and set `sent_at`; nothing else |
 | `eval_ro` | read everything, including the answer key |
 
-The move rule looks at the parcels waiting at unloading, induct and manual sort and
-the people there at that moment. It moves people only from a stage that still clears
-within the hour, and says which stages stay behind. It does not count parcels still on
-their way, a stopped sorter, loading, or who is trained for what.
+The staffing plan starts from the parcels and people at unloading, induct and manual sort, the trucks
+that cut off in the next three hours and what is queued ahead of each, the volume forecast and the
+state of the sorter. It works out the heads for each hour to the end of the shift (three hours at most)
+that make the fewest parcels miss their truck, and says how many it expects with and without the
+moves. Only the first hour's moves are put to the lead; the later hours are shown because they will
+change. It assumes average speed and that everyone can do all three jobs, and it leaves out loading.
+Why CP-SAT, and how it was tested: [ADR 9](docs/adr/0009-cp-sat-staffing-plan.md).
 
 A confirmed move counts in the heads from the time it was asked about until that shift
 ends (07:00, 15:00 or 23:00). A suggestion made before another move of the same shift
@@ -161,12 +172,35 @@ in each group. `tests/test_db.py` checks the pace against a port of the page's c
 order against the eval's answer key. The fixed answers, and the notes about the model or the
 question limit, are in English when the question is in English and in Thai otherwise.
 
+### Why a truck is late
+
+For a truck that is late, tight or held by a stopped sorter, `causes.py` looks at its own unsorted
+parcels: where they wait, since when, and what happened on the floor in that time. It names a cause
+only when it holds up at least a tenth of them. The rules read `kpi` as of the time asked, like
+everything else the agent sees, and the model may only name causes that are in the truck's data. With
+none, the answer says that the parcels are waiting their turn.
+
+`make eval-causes` compares the causes shown at each truck's cut-off with the simulator's answer key.
+The limits were set on 30 Nov to 13 Dec and scored once on 14 to 27 Dec:
+
+| cause | named, and in the key | in the key, and found |
+| --- | --- | --- |
+| more parcels than planned | 68 of 68 | 68 of 96 |
+| late inbound truck | 75 of 75 | 44 of 44 |
+| people missing | 16 of 28 | 5 of 12 |
+| sorter stopped | 6 of 28 | 5 of 5 |
+| sorter slow | 0 of 13 | none in the key |
+| truck cancelled | cannot be seen in `kpi` | 0 of 1 |
+
+The stops and slowdowns that count as wrong did happen while those parcels waited; the key does not
+hold them responsible, often because the line caught up again before the cut-off.
+
 `tests/test_e2e.py` drives the page in Chromium through the 13 Dec 20:40 scene, from the
 question to a confirmed move, and checks that nothing is queued before the lead confirms
 and that a rejection leaves the outbox empty. It uses recorded model replies, never a
 live model.
 
-`make eval` asks the 30 draft questions in `evals/questions.json` (10 are prompt
+`make eval` asks the 34 questions in `evals/questions.json` (10 are prompt
 injections) and compares the replies with values computed from the raw scans, written to
 `evals/truth.csv` for checking by hand. The latest results per model are in `evals/results-<model>.json`. CI
 never calls a model; it replays the replies recorded in `tests/recordings.json`.
@@ -176,7 +210,8 @@ Code and designs adapted from other projects are listed in
 
 ## LINE
 
-The same agent answers in LINE, and LINE gets a card when trucks start to run late. n8n sits
+The same agent answers in LINE, and LINE gets a card when trucks start to run late, the messages the
+lead confirms on the board and a report after each shift. n8n sits
 between them: it checks that each request really comes from LINE, asks sortdesk, and sends
 the answer back.
 
@@ -186,6 +221,13 @@ LINE ── webhook ──▶ n8n "sortdesk · LINE chat" ── POST /api/line/
                     └── reply ──▶ LINE
 
 n8n "sortdesk · LINE alerts", every 15 min ── GET /api/line/alerts ──▶ sortdesk
+                    └── push ──▶ the chat in LINE_ALERT_TO
+
+n8n "sortdesk · LINE confirmed messages", every minute ── GET /api/line/outbox ──▶ sortdesk
+                    ├── push ──▶ the chat in LINE_ALERT_TO
+                    └── POST /api/line/outbox/<id>/sent ──▶ sortdesk
+
+n8n "sortdesk · LINE shift report", after 07:00, 15:00 and 23:00 ── GET /api/line/summary ──▶ sortdesk
                     └── push ──▶ the chat in LINE_ALERT_TO
 ```
 
@@ -197,9 +239,15 @@ n8n "sortdesk · LINE alerts", every 15 min ── GET /api/line/alerts ──�
 - **Alerts.** Each truck at most once a day, between 08:00 and 22:00 Bangkok time, at most six
   pushes a day and 25 minutes apart, five trucks per card. LINE's free plan in Thailand
   includes 300 pushed messages a month; replies don't count.
-- **What it can't do.** Moving people stays on the board: a draft for the team is never sent
-  from LINE, and LINE never approves one.
-- **Limits.** The two endpoints answer only n8n, which sends `SORTDESK_BOT_TOKEN`. Questions
+- **Confirmed messages.** What the lead confirms on the board is pushed word for word within a
+  minute, at most ten a day. n8n can only send rows of `app.outbox`. Each push carries the same retry
+  key every time, so LINE drops a repeat if n8n stopped before marking the row as sent. A message
+  not sent within 12 hours is dropped. `LINE_SEND_CONFIRMED=0` turns this off, which the public demo
+  does because anyone can press confirm there.
+- **Shift report.** The end-of-shift summary as one card after each change of shift.
+  `LINE_SHIFT_REPORT=0` turns it off.
+- **What it can't do.** LINE never approves a move: a draft that waits for the lead stays on the board.
+- **Limits.** The `/api/line` endpoints answer only n8n, which sends `SORTDESK_BOT_TOKEN`. Questions
   from LINE share the page's model limits, counted per LINE user. n8n compares LINE's
   signature (HMAC-SHA256 of the raw body with the channel secret) before anything else and
   answers 401 to a request that doesn't match.
@@ -271,7 +319,8 @@ owner gets a random password and only the workflows run.
 The chat workflow started from the n8n template
 [LINE Message API push message and reply](https://n8n.io/workflows/2733) by darrell_tw, which
 wires a webhook to LINE's reply and push APIs with HTTP Request nodes. sortdesk added the
-signature check, the typing indicator, the group rules, the busy reply and the alerts.
+signature check, the typing indicator, the group rules, the busy reply, the alerts, the confirmed
+messages and the shift report.
 
 ## Tables
 
@@ -280,8 +329,8 @@ signature check, the typing indicator, the group rules, the busy reply and the a
 | `ref` | hubs, chutes, stations, staff, outbound routes |
 | `ops` | inbound trucks, parcels, every scan, outbound trucks, sorter state, attendance, labour plan, volume forecast |
 | `truth` | injected incidents and the parcels they made late (hidden from the agent) |
-| `kpi` | placeholder dbt models, the only thing the agent reads |
-| `app` | approved messages waiting to be sent |
+| `kpi` | dbt models that answer "as of" a time, the only thing the agent reads |
+| `app` | messages the lead approved, and when each was sent |
 | `staging` | dbt views that clean up `ref` and `ops` |
 | `mart` | dbt KPI tables after the fact (final truck status), for reports and evals; the agent can't read them |
 

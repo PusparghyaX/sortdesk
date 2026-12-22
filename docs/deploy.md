@@ -30,8 +30,9 @@ Visitors share one Gemini key, so the demo sets three limits (in `render.yaml`):
 Over a limit the question is still answered, from the fixed query, with a note that says
 why. The counts are kept in memory, so they start again when the service wakes; Gemini's
 own daily quota is the last limit, and the app already falls back when it runs out.
-The outbox is a table: approved messages are not sent anywhere. The LINE bot is a separate
-service, `sortdesk-line`; its setup is in the README's LINE section.
+Approved messages stay in the outbox table: anyone can press confirm on the demo, so
+`LINE_SEND_CONFIRMED` is 0 in `render.yaml`. The LINE bot is a separate service,
+`sortdesk-line`; its setup is in the README's LINE section.
 
 ## Setting it up
 

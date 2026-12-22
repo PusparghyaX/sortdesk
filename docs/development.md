@@ -12,6 +12,8 @@ What to build and why: SPEC.md. Tech choices: docs/adr/.
 - `tests/test_e2e.py` needs Chromium: it is in the dev image, and CI installs it. Locally it skips when the database is missing and when the 13 Dec evening shift already has a confirmed move.
 - `make demo-db`: copy the KPI data to the online demo's database, see docs/deploy.md
 - `make eval`: the job 1 questions against the real model. `evals/run.py --record` refreshes the replies CI replays.
+- `make eval-causes`: the causes the desk names against the simulator's answer key (28 days loaded, no model).
+- `make eval-planner`: the staffing plan played back through the simulator, next to the earlier rule and to no moves (several minutes, no database, no model).
 - One test: `docker compose run --rm dev pytest tests/test_app.py -q -k <name>`
 - Add a package: `docker compose run --rm --no-deps dev uv add <name>`, then `make build`
 
