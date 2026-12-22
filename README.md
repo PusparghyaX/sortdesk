@@ -15,7 +15,11 @@ public.
 
 [![ci](https://github.com/fournarin/sortdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/fournarin/sortdesk/actions/workflows/ci.yml)
 
-![The desk at 21:00 on 13 Dec, half an hour after the sorter came back from a stop: KPIs against plan, the sort line with people at each stage, parcels per minute, the trucks due next, and the agent's answer on the right.](docs/images/desk.jpg)
+[![A 43-second demo with English captions. At 20:40 on 13 Dec the desk warns that the 21:00 truck to Uttaradit will likely miss its cut-off. The assistant says why: the sorter stopped for 35 minutes and 4 of 6 people are feeding the belt. The planner suggests moving two people, and the message is queued only after the shift lead presses confirm.](docs/images/demo.webp)](docs/images/demo.mp4)
+
+Click it for the [full-size video](docs/images/demo.mp4) (43 seconds, no sound). The page is in Thai there and
+has an English switch. It was recorded from this repo on the same simulated evening as the live demo; the
+assistant's answer is the one `gemini-3.1-flash-lite` gave to that question in the evals.
 
 The demo opens on 13 Dec, the evening the 12.12 sale reaches the hub, and plays the shift a minute at a
 time. It runs on free plans that sleep when nobody is using them, so the first load can take
