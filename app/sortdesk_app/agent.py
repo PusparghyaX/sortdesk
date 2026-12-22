@@ -40,6 +40,7 @@ from .assistant import (
     trucks_result,
 )
 from .causes import Cause, words
+from .claims import mislabelled, untold
 from .outbox import Effect
 from .planner import NOTHING_COMING, Behind, Move, Outlook, Plan, Step, plan, shift_end, still_behind
 from .tools import RISK_ORDER, SOURCE, TripRisk
@@ -341,6 +342,29 @@ def _borrowed(numbers: list[Number], trip_id: int | None, state: State) -> str |
     )
 
 
+def _misused(text: str, numbers: list[Number]) -> str | None:
+    """Why a real number is not accepted, if it isn't: the text gives it as something it is not."""
+    wrong = mislabelled(text, {n["value"].replace(",", ""): n["source"] for n in numbers})
+    if not wrong:
+        return None
+    return f"not accepted. {wrong[0]} is not that truck's {wrong[1]}: copy its {wrong[1]}, or leave the number out."
+
+
+def _claimed(text: str, trip_id: int | None, state: State) -> str | None:
+    """Why a cause told in the text is not accepted, if it isn't. `causes` can be left empty while the
+    text names one, so the words are read too."""
+    trips = [t for t in state.get("trips", []) if trip_id is None or t["trip_id"] == trip_id]
+    shown = {c["code"] for t in trips for c in t.get("causes", [])}
+    if any(t.get("on_time") == "stopped" for t in trips):
+        shown.add("sorter_down")  # the estimate itself says that the sorter is stopped
+    if wrong := untold(text, shown):
+        return (
+            f"not accepted. The text says {wrong} and the data does not show that for this truck; it shows "
+            f"{sorted(shown) or 'no cause, so say its parcels are waiting their turn in the queue'}."
+        )
+    return None
+
+
 def _check(state: State, model_name: str) -> State:
     """Accept the model's reply, send it back once, or give up on it."""
     as_of = datetime.fromisoformat(state["as_of"])
@@ -361,6 +385,8 @@ def _check(state: State, model_name: str) -> State:
         or _misnamed(text, args.get("trip_id"), numbers, state)
         or _borrowed(numbers, args.get("trip_id"), state)
         or _unshown(causes, text, args.get("trip_id"), state)
+        or _misused(text, numbers)
+        or _claimed(text, args.get("trip_id"), state)
     )
     if kind != "answer" or unknown or not cited or problem:
         why = problem or (

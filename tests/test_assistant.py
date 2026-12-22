@@ -261,18 +261,20 @@ def test_the_fixed_answer_gives_the_two_largest_causes():
     assert "the sorter stopped from 19:55 until 20:30" in english and not re.search("[\u0e00-\u0e7f]", english[70:])
 
 
+FACTS = {
+    "sorter_down": {"from": "19:55", "to": None, "minutes": 45},
+    "sorter_slow": {"from": "19:55", "to": "20:30", "minutes": 35},
+    "short_staffed": SHORT["facts"],
+    "over_plan": {"since": "14:00", "received": 5368, "forecast": 3366},
+    "late_inbound": {"trucks": 2, "minutes": 71},
+    "rework": {},
+}
+EVERY_CAUSE = [{"code": c, "parcels": 90, "facts": f, "source": "kpi.x"} for c, f in FACTS.items()]
+
+
 def test_every_cause_can_be_said_in_both_languages_with_only_its_own_numbers():
-    facts = {
-        "sorter_down": {"from": "19:55", "to": None, "minutes": 45},
-        "sorter_slow": {"from": "19:55", "to": "20:30", "minutes": 35},
-        "short_staffed": SHORT["facts"],
-        "over_plan": {"since": "14:00", "received": 5368, "forecast": 3366},
-        "late_inbound": {"trucks": 2, "minutes": 71},
-        "rework": {},
-    }
-    assert set(facts) == set(CAUSES)
-    for code, shown in facts.items():
-        cause = {"code": code, "parcels": 90, "facts": shown, "source": "kpi.x"}
+    assert set(FACTS) == set(CAUSES)
+    for cause in EVERY_CAUSE:
         evidence = [trucks_result([{**HELD[0], "causes": [cause]}], 3)]
         for lang in ("th", "en"):
             assert trace(words(cause, lang), evidence, AS_OF, 1, lang)[1] == []

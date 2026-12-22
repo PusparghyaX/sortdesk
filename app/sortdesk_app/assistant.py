@@ -280,17 +280,12 @@ def _facts(
         if source not in found.setdefault(str(value), []):
             found[str(value)].append(source)
 
-    local = as_of.astimezone(BANGKOK)
-    for value in (_hhmm(as_of), local.day, local.year, local.year + 543):
-        add(value, label["asked"])
+    add(_hhmm(as_of), label["asked"])
     for result in evidence:
-        if "hours" in result:
-            add(result["hours"], label["hours"])
         for truck in result.get("trucks", []):
             if not _about(truck, text, trip_id):
                 continue
             row = label["truck"].format(truck["destination_en" if lang == "en" else "destination"])
-            add(truck["trip_id"], f"kpi.truck.trip_id · {row}")
             add(truck["cutoff"], f"kpi.truck.cutoff · {row}")
             for column in ("promised", "waiting_sort", "not_arrived", "sorted"):
                 add(truck[column], f"kpi.parcel_progress ({column}) · {row}")
@@ -307,6 +302,38 @@ def _facts(
     return found
 
 
+_MONTH = (
+    r"(?:ม\.?ค|ก\.?พ|มี\.?ค|เม\.?ย|พ\.?ค|มิ\.?ย|ก\.?ค|ส\.?ค|ก\.?ย|ต\.?ค|พ\.?ย|ธ\.?ค|มกราคม|กุมภาพันธ์|มีนาคม|เมษายน"
+    r"|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม"
+    r"|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)\.?"
+)
+# A date, a number of hours ahead and a trip number are not counts, so each only passes next to the words that
+# say what it is. Without this, "13 parcels waiting" on 13 December is backed by the date. Each pattern reads
+# the text with the number itself cut out and replaced by "@".
+_DAY = re.compile(rf"(?:วันที่|{_MONTH})\s*@|@(?:st|nd|rd|th)?(?: of)?\s*{_MONTH}")
+_YEAR = re.compile(rf"(?:พ\.?ศ\.?|ค\.?ศ\.?|ปี|{_MONTH}(?:\s*\d{{1,2}},?)?)\s*@")
+_AHEAD = re.compile(r"@[\s-]*(?:ชั่วโมง|ชม|hours?\b)")
+_TRIP = re.compile(r"(?:เที่ยว(?:ที่)?|[Tt]rip|[Tt]ruck|#)\s*@")
+
+
+def _labels(
+    evidence: list[dict[str, Any]], as_of: datetime, text: str, trip_id: int | None, lang: str
+) -> list[tuple[str, str, re.Pattern[str]]]:
+    """(value, source, the words it has to stand next to) for every number that is not a count."""
+    label = LABELS["en" if lang == "en" else "th"]
+    local = as_of.astimezone(BANGKOK)
+    found = [(str(local.day), label["asked"], _DAY)]
+    found += [(str(year), label["asked"], _YEAR) for year in (local.year, local.year + 543)]
+    for result in evidence:
+        if "hours" in result:
+            found.append((str(result["hours"]), label["hours"], _AHEAD))
+        for truck in result.get("trucks", []):
+            if _about(truck, text, trip_id):
+                row = label["truck"].format(truck["destination_en" if lang == "en" else "destination"])
+                found.append((str(truck["trip_id"]), f"kpi.truck.trip_id · {row}", _TRIP))
+    return found
+
+
 # a clock time, or a number with optional thousands separators and decimals
 _NUMBER = re.compile(r"\d{1,2}:\d{2}|\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
 
@@ -319,14 +346,18 @@ def trace(
     The sources are labelled in `lang`, the question's language.
     """
     facts = _facts(evidence, as_of, text, trip_id, lang)
-    traced: list[Number] = []
-    unknown = []
-    for token in dict.fromkeys(_NUMBER.findall(text)):
+    labels = _labels(evidence, as_of, text, trip_id, lang)
+    traced: dict[str, list[str]] = {}
+    unknown: list[str] = []
+    for match in _NUMBER.finditer(text):
+        token = match.group()
         plain = token.replace(",", "")
+        around = f"{text[max(0, match.start() - 25) : match.start()]}@{text[match.end() : match.end() + 15]}"
+        sources = [source for value, source, words_near in labels if value == token and words_near.search(around)]
         # Thai text also writes a time as 20.40
-        sources = facts.get(plain) or facts.get(plain.replace(".", ":"))
+        sources = sources or facts.get(plain) or facts.get(plain.replace(".", ":")) or []
         if sources:
-            traced.append({"value": token, "source": "; ".join(sources)})
-        else:
+            traced.setdefault(token, sources)
+        elif token not in unknown:
             unknown.append(token)
-    return traced, unknown
+    return [{"value": v, "source": "; ".join(s)} for v, s in traced.items() if v not in unknown], unknown
