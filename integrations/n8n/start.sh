@@ -14,7 +14,7 @@ work="$(mktemp -d)"
 if [ -n "$PORT" ] && [ -z "$N8N_PORT" ]; then export N8N_PORT="$PORT"; fi
 if [ -n "$RENDER_EXTERNAL_URL" ] && [ -z "$WEBHOOK_URL" ]; then export WEBHOOK_URL="$RENDER_EXTERNAL_URL/"; fi
 
-# n8n's own data goes to Postgres when SORTDESK_N8N_DATABASE_URL is set (make line-db),
+# n8n's own data goes to Postgres when SORTDESK_N8N_DATABASE_URL is set,
 # otherwise to SQLite in /home/node/.n8n. One connection string is easier to paste than six.
 if [ -n "${SORTDESK_N8N_DATABASE_URL:-}" ]; then
   # without the same key on every start, n8n can't read what it stored there before

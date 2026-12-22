@@ -1,6 +1,7 @@
 """HTTP API and the one page that uses it. Run with `make app`."""
 
 import hmac
+import json
 import logging
 import math
 import os
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -22,7 +23,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field, StrictBool
 
-from . import causes, db, limits, line, outbox, summary, tools
+from . import causes, db, limits, line, line_webhook, outbox, summary, tools
 from .agent import BANGKOK, Floor, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
 from .planner import Move, Outlook, Step, after_moves
@@ -321,12 +322,18 @@ def overview(as_of: datetime) -> Overview:
     )
 
 
-# LINE. n8n checks LINE's signature and does all the sending (see integrations/n8n);
-# these endpoints only answer n8n, which sends the shared SORTDESK_BOT_TOKEN. Unset, they
-# do not exist.
+# LINE. Two ways in. With n8n (integrations/n8n), n8n checks LINE's signature and does all the
+# sending, and the endpoints below only answer n8n, which sends the shared SORTDESK_BOT_TOKEN.
+# Without it, LINE calls /api/line/webhook directly. Each exists only when its keys are set.
 BOT_TOKEN = os.environ.get("SORTDESK_BOT_TOKEN", "").strip()
 # the page the cards' button opens
 BOARD_URL = os.environ.get("SORTDESK_PUBLIC_URL", "").strip() or None
+
+
+LINE_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "").strip()
+LINE_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
+WEBHOOK_MAX_BYTES = 1_000_000
+line_events = line_webhook.Seen()
 
 
 def now() -> datetime:
@@ -376,19 +383,41 @@ def _alerts(as_of: datetime, skip: set[int], lang: str) -> tuple[list[tools.Trip
     return trips, (line.alert_message(trips, as_of, BOARD_URL, lang) if trips else None)
 
 
-@app.post("/api/line/event")
-def line_event(req: LineEvent, authorization: str | None = Header(default=None)) -> LineReply:
-    """The reply to one LINE webhook event. Each LINE user has the same model limits as a visitor."""
-    _bot(authorization)
+def _line_reply(event: dict[str, Any]) -> list[line.Message]:
+    """The reply to one LINE event. Each LINE user has the same model limits as a visitor."""
     at = now()
 
     def ask_one(question: str, who: str) -> dict[str, Any]:
         state, _ = _run_ask(question, at, 3, who)
         return dict(state["answer"])
 
-    return LineReply(
-        messages=line.messages_for(req.event, ask_one, lambda lang: _alerts(at, set(), lang)[1], BOARD_URL)
-    )
+    return line.messages_for(event, ask_one, lambda lang: _alerts(at, set(), lang)[1], BOARD_URL)
+
+
+@app.post("/api/line/event")
+def line_event(req: LineEvent, authorization: str | None = Header(default=None)) -> LineReply:
+    """For n8n: the reply to one LINE webhook event."""
+    _bot(authorization)
+    return LineReply(messages=_line_reply(req.event))
+
+
+@app.post("/api/line/webhook")
+async def line_webhook_call(
+    request: Request, tasks: BackgroundTasks, x_line_signature: str | None = Header(default=None)
+) -> dict[str, bool]:
+    """LINE calls this. It answers at once, as LINE asks, and replies in the chat afterwards."""
+    if not (LINE_SECRET and LINE_TOKEN):
+        raise HTTPException(status_code=404)
+    if int(request.headers.get("content-length") or 0) > WEBHOOK_MAX_BYTES:
+        raise HTTPException(status_code=413)
+    body = await request.body()
+    if not line_webhook.signed_by_line(LINE_SECRET, body, x_line_signature):
+        raise HTTPException(status_code=401, detail="not signed by LINE")
+    # the console's Verify button sends no events
+    for event in json.loads(body).get("events", []):
+        if line_events.first_time(event.get("webhookEventId")):
+            tasks.add_task(line_webhook.reply_to, event, LINE_TOKEN, _line_reply, line_events)
+    return {"ok": True}
 
 
 @app.get("/api/line/alerts")

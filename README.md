@@ -211,11 +211,14 @@ Code and designs adapted from other projects are listed in
 ## LINE
 
 The same agent answers in LINE, and LINE gets a card when trucks start to run late, the messages the
-lead confirms on the board and a report after each shift. n8n sits
+lead confirms on the board and a report after each shift. On your machine n8n sits
 between them: it checks that each request really comes from LINE, asks sortdesk, and sends
-the answer back.
+the answer back. The online demo has the chat only, and sortdesk answers LINE itself.
 
 ```
+online:  LINE ── POST /api/line/webhook ──▶ sortdesk ──▶ agent
+                    checks x-line-signature, then replies through LINE's API
+
 LINE ── webhook ──▶ n8n "sortdesk · LINE chat" ── POST /api/line/event ──▶ sortdesk ──▶ agent
                     checks x-line-signature                ◀── LINE messages
                     └── reply ──▶ LINE
@@ -247,10 +250,10 @@ n8n "sortdesk · LINE shift report", after 07:00, 15:00 and 23:00 ── GET /ap
 - **Shift report.** The end-of-shift summary as one card after each change of shift.
   `LINE_SHIFT_REPORT=0` turns it off.
 - **What it can't do.** LINE never approves a move: a draft that waits for the lead stays on the board.
-- **Limits.** The `/api/line` endpoints answer only n8n, which sends `SORTDESK_BOT_TOKEN`. Questions
-  from LINE share the page's model limits, counted per LINE user. n8n compares LINE's
-  signature (HMAC-SHA256 of the raw body with the channel secret) before anything else and
-  answers 401 to a request that doesn't match.
+- **Limits.** `/api/line/webhook` answers only LINE: it compares LINE's signature (HMAC-SHA256 of
+  the raw body with the channel secret) before anything else and answers 401 to a request that
+  doesn't match, as n8n does. The other `/api/line` endpoints answer only n8n, which sends
+  `SORTDESK_BOT_TOKEN`. Questions from LINE share the page's model limits, counted per LINE user.
 - **Clock.** The data is a few simulated days, so LINE replays the evening of 13 Dec from 19:50
   to 22:30 over and over through the real day (`SORTDESK_DEMO_LOOP`).
 
@@ -269,7 +272,8 @@ changes; change the file instead.
    copy the **Channel secret** (Basic settings) and issue a **Channel
    access token (long-lived)** (Messaging API). They go in `.env` locally, or in the
    service's Environment on Render, never in the repository.
-3. On the Messaging API tab, set the **Webhook URL** to `https://<n8n address>/webhook/line`
+3. On the Messaging API tab, set the **Webhook URL** to `https://<n8n address>/webhook/line`, or
+   online to `https://<sortdesk address>/api/line/webhook`,
    and press **Verify**. Turn on **Use webhook** and **Webhook redelivery** (a message that
    arrives while the free service is waking is then sent again).
 4. In the LINE Official Account Manager, under response settings, turn off the auto-reply
@@ -293,24 +297,16 @@ again after a restart.
 
 ### Online
 
-The `sortdesk-line` service in `render.yaml` runs the same n8n image on Render's free plan.
+In the `sortdesk` service on Render, add `LINE_CHANNEL_SECRET` and `LINE_CHANNEL_ACCESS_TOKEN`
+to its Environment. The webhook is then at `/api/line/webhook`; without the two keys it answers 404.
+LINE's Verify button gives up after a few seconds, so open the demo first if it is asleep. The first
+question after a quiet spell also waits about a minute for the service to wake.
 
-1. `make line-db` makes a schema for n8n in the demo's Neon database (the app's roles can't
-   read it) and writes its connection string to `deploy/line.env`. A free Render service
-   loses its disk whenever it sleeps, so n8n keeps its data there.
-2. On Render, the Blueprint adds `sortdesk-line` when this file changes on `main` (or
-   Blueprints > sortdesk > Manual sync). In its Environment, add `LINE_CHANNEL_SECRET`,
-   `LINE_CHANNEL_ACCESS_TOKEN` and the line from `deploy/line.env`, and later
-   `LINE_ALERT_TO`. Render makes `SORTDESK_BOT_TOKEN` and `N8N_ENCRYPTION_KEY` itself.
-3. The webhook URL is the service's address with `/webhook/line`.
-4. A sleeping service runs no schedule. Set the repository variable `LINE_N8N_URL` to the
-   service's address (Settings > Secrets and variables > Actions > Variables) and
-   [`line-wake.yml`](.github/workflows/line-wake.yml) opens it once an hour from 08:07 to
-   21:07, which is enough for a 15-minute tick. That keeps each service up about four hours
-   a day, well inside Render's 750 free hours a month.
+There are no pushes online: no alerts, confirmed messages or shift reports. They need n8n, and
+n8n needs more than the 512 MB of a free service. In a test container of that size it ran out of
+memory about a minute after it started.
 
-The first question after a quiet spell waits for both services to wake, about a minute each.
-If sortdesk doesn't answer in time, the bot says so and asks to try again.
+### The n8n editor
 
 Nobody can take over the n8n editor by opening it first: the image sets the owner itself.
 To sign in, set `SORTDESK_N8N_OWNER_EMAIL` and `SORTDESK_N8N_OWNER_PASSWORD`; without them the

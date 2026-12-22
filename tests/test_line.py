@@ -1,13 +1,18 @@
 """The LINE chat: which events get a reply, what the cards hold, and who may call the endpoints."""
 
+import base64
+import hashlib
+import hmac
+import json
 import os
 import uuid
 from datetime import datetime
 
+import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from sortdesk_app import api, line, outbox, tools
+from sortdesk_app import api, line, line_webhook, outbox, tools
 from sortdesk_app.agent import BANGKOK
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -251,6 +256,95 @@ def test_an_alert_gives_the_first_cause_the_data_shows():
     absent = {**stop, "code": "short_staffed", "facts": {"role": "induct", "present": 4, "planned": 6}}
     card = str(line.alert_message([{**LATE, "causes": [stop, absent]}], AS_OF, BOARD))
     assert "สาเหตุ: ซอร์เตอร์หยุดตั้งแต่ 19:55" in card and "4 จาก 6" not in card
+
+
+@pytest.fixture
+def webhook(client, monkeypatch):
+    """Calls the webhook the way LINE does; `sent` records what goes back to LINE."""
+    sent = []
+
+    def post(url, json, headers, timeout):
+        sent.append((url, json, headers["Authorization"]))
+        return httpx.Response(200, json={})
+
+    def call(*events, secret="channel-secret", signature=None):
+        body = json.dumps({"destination": "U0", "events": list(events)}, ensure_ascii=False).encode()
+        signed = base64.b64encode(hmac.new(secret.encode(), body, hashlib.sha256).digest()).decode()
+        headers = {"x-line-signature": signed if signature is None else signature}
+        return client.post("/api/line/webhook", content=body, headers=headers)
+
+    monkeypatch.setattr(api, "LINE_SECRET", "channel-secret")
+    monkeypatch.setattr(api, "LINE_TOKEN", "channel-token")
+    monkeypatch.setattr(api, "line_events", line_webhook.Seen())
+    monkeypatch.setattr(api, "_run_ask", lambda q, as_of, hours, who: ({"answer": Recorder().ask(q, who)}, "t"))
+    monkeypatch.setattr(line_webhook.httpx, "post", post)
+    call.sent = sent
+    return call
+
+
+def test_the_webhook_replies_to_a_question(webhook):
+    assert webhook(text_event("รถคันไหนเสี่ยง")).status_code == 200
+    [typing, reply] = webhook.sent
+    assert typing[0] == "https://api.line.me/v2/bot/chat/loading/start" and typing[1]["chatId"] == "U1"
+    url, body, auth = reply
+    assert (url, auth) == ("https://api.line.me/v2/bot/message/reply", "Bearer channel-token")
+    assert body["replyToken"] == "r"
+    assert body["messages"][0]["altText"] == "รถไปเชียงใหม่เสี่ยงที่สุด ตัดรอบ 21:05"
+
+
+def test_the_console_verify_call_has_no_events_and_gets_200(webhook):
+    assert webhook().status_code == 200 and webhook.sent == []
+
+
+def test_the_webhook_refuses_a_call_line_did_not_sign(webhook):
+    assert webhook(text_event("ช่วย"), secret="someone else").status_code == 401
+    assert webhook(text_event("ช่วย"), signature="").status_code == 401
+    assert webhook(text_event("ช่วย"), signature="ไม่ใช่".encode()).status_code == 401
+    assert webhook.sent == []
+
+
+def test_the_webhook_does_not_exist_without_both_keys(webhook, monkeypatch):
+    monkeypatch.setattr(api, "LINE_TOKEN", "")
+    assert webhook(text_event("ช่วย")).status_code == 404
+
+
+def test_an_event_line_delivers_twice_gets_one_reply(webhook):
+    event = {**text_event("ช่วย"), "webhookEventId": "e1"}
+    webhook(event)
+    webhook({**event, "deliveryContext": {"isRedelivery": True}})
+    assert [url.rsplit("/", 1)[1] for url, *_ in webhook.sent] == ["start", "reply"]
+
+
+def test_an_event_whose_reply_failed_is_answered_when_line_delivers_it_again(webhook, monkeypatch):
+    event = {**text_event("ช่วย"), "webhookEventId": "e1"}
+    working = line_webhook.httpx.post
+    monkeypatch.setattr(line_webhook.httpx, "post", lambda *_, **__: httpx.Response(400, text="Invalid reply token"))
+    webhook(event)
+    monkeypatch.setattr(line_webhook.httpx, "post", working)
+    webhook(event)
+    assert webhook.sent[-1][0].endswith("/message/reply")
+
+
+def test_a_group_message_that_is_not_for_the_bot_sends_nothing(webhook):
+    webhook(text_event("กินข้าวยัง", GROUP))
+    assert webhook.sent == []
+
+
+def test_a_question_that_fails_gets_a_try_again(webhook, monkeypatch):
+    def down(*_):
+        raise api.HTTPException(status_code=503)
+
+    monkeypatch.setattr(api, "_run_ask", down)
+    webhook(text_event("which truck is late?"))
+    assert webhook.sent[-1][1]["messages"] == [{"type": "text", "text": line_webhook.BUSY["en"]}]
+
+
+def test_line_being_unreachable_does_not_break_the_webhook(webhook, monkeypatch):
+    def unreachable(*_, **__):
+        raise httpx.ConnectError("no route")
+
+    monkeypatch.setattr(line_webhook.httpx, "post", unreachable)
+    assert webhook(text_event("ช่วย")).status_code == 200
 
 
 REPORT = {

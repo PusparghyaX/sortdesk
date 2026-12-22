@@ -11,3 +11,8 @@ comes after jobs 1 to 3 pass.
 Added later in Dec 2026: n8n now pushes the rows of `app.outbox` to LINE and marks them sent. Each
 push carries the same LINE retry key every time, so a crash between the two steps does not send a
 message twice.
+
+Changed 22 Dec 2026: the online demo answers LINE itself (`/api/line/webhook`) instead of through
+n8n. On Render's free plan (512 MB, a tenth of a CPU) n8n 2.50 took about eight minutes to start and
+then ran out of memory about a minute later, so LINE's calls failed. n8n still does the pushes and the
+schedules in `make line`, where it has the memory it needs.

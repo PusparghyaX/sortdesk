@@ -1,5 +1,5 @@
-# n8n with the sortdesk LINE workflows. Used by docker-compose.yml (profile line) and by the
-# sortdesk-line service in render.yaml. See the LINE section of the README.
+# n8n with the sortdesk LINE workflows. Used by docker-compose.yml (profile line). See the
+# LINE section of the README.
 FROM n8nio/n8n:2.50.14
 
 COPY --chown=node:node integrations/n8n/workflows /opt/sortdesk/workflows
