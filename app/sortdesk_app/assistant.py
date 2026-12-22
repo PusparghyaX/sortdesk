@@ -20,7 +20,7 @@ from google import genai
 from google.genai import errors, types
 from typing_extensions import TypedDict
 
-from .causes import Cause
+from .causes import Cause, words
 from .tools import TripRisk
 
 Message = dict[str, Any]  # a Gemini `Content` as JSON
@@ -54,8 +54,9 @@ Rules
 - For "why", a truck that is not on time has causes, the one that holds up the most of its parcels first:
   sorter_down (the sorter stopped), sorter_slow, short_staffed (fewer people came than planned at that role),
   over_plan (more parcels came in than the forecast), late_inbound (inbound trucks came late) and rework
-  (labels that could not be read, or parcels sorted to the wrong chute). Explain with the first cause and its
-  numbers, and the second if there is one, and list their codes in reply causes. If causes is empty or
+  (labels that could not be read, or parcels sorted to the wrong chute). Explain with the first cause, and
+  the second if there is one: copy its in_words with every number in it, and list its code in reply causes.
+  Codes are internal: never write one in the text. If causes is empty or
   missing, say its parcels are waiting their turn in the queue, and name no other cause.
 - If you state any truck's numbers, name its destination; give trip_id of the truck the answer is about.
 - Copy numbers exactly as given. Never add, subtract, average, round or turn them into percentages,
@@ -162,11 +163,12 @@ def _hhmm(ts: datetime) -> str:
     return ts.astimezone(BANGKOK).strftime("%H:%M")
 
 
-def _cause(cause: Cause) -> dict[str, Any]:
-    return {"code": cause["code"], "parcels": cause["parcels"], **cause["facts"], "source": cause["source"]}
+def _cause(cause: Cause, lang: str) -> dict[str, Any]:
+    said = {"in_words": words(cause, lang)}  # ready to copy, so the figures come along with the cause
+    return {"code": cause["code"], **said, "parcels": cause["parcels"], **cause["facts"], "source": cause["source"]}
 
 
-def trucks_result(trips: list[TripRisk], hours: int) -> dict[str, Any]:
+def trucks_result(trips: list[TripRisk], hours: int, lang: str = "th") -> dict[str, Any]:
     most = max(trips, key=lambda t: t["waiting_sort"], default=None)
     return {
         "hours": hours,
@@ -183,19 +185,19 @@ def trucks_result(trips: list[TripRisk], hours: int) -> dict[str, Any]:
                 "waiting_sort": t["waiting_sort"],
                 "not_arrived": t["not_arrived"],
                 "sorted": t["sorted"],
-                **_estimate(t),
+                **_estimate(t, lang),
             }
             for t in trips
         ],
     }
 
 
-def _estimate(trip: TripRisk) -> dict[str, Any]:
+def _estimate(trip: TripRisk, lang: str) -> dict[str, Any]:
     """The desk's on-time estimate, for trucks listed by trips_by_risk."""
     if "on_time" not in trip:
         return {}
     by = trip.get("sorted_by")
-    causes = {"causes": [_cause(c) for c in trip["causes"]]} if trip.get("causes") else {}
+    causes = {"causes": [_cause(c, lang) for c in trip["causes"]]} if trip.get("causes") else {}
     return {"on_time": trip["on_time"], "sorted_by": _hhmm(by) if by else None, **causes}
 
 
@@ -265,7 +267,7 @@ def _facts(
                 add(truck["sorted_by"], f"{label['pace']} · {row}")
             for cause in truck.get("causes", []):
                 for name, value in cause.items():
-                    if name not in ("code", "source", "role") and value is not None:
+                    if name not in ("code", "in_words", "source", "role") and value is not None:
                         add(value, f"{cause['source']} ({label['cause'].format(cause['code'])}) · {row}")
         for role, value in result.get("waiting_parcels", {}).items():
             add(value, f"kpi.parcel_progress ({label['queue'].format(role)})")

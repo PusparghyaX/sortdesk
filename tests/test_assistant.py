@@ -280,3 +280,36 @@ def test_the_truck_with_the_most_waiting_is_worked_out_for_the_model():
     found = trucks_result([TRUCKS[1], TRUCKS[0]], 3)["most_waiting"]
     assert found == {"destination": "นครราชสีมา", "destination_en": "นครราชสีมา", "waiting_sort": 367}
     assert trucks_result([], 3)["most_waiting"] is None
+
+
+def test_a_cause_without_its_figures_is_sent_back_with_the_words_to_use():
+    bare = "รถไปนครราชสีมารอคัด 367 ชิ้น เพราะซอร์เตอร์หยุด"
+    full = bare + "ตั้งแต่ 19:55 ถึง 20:30"
+    state, sent, _ = ask(
+        reply(bare, trip_id=1, causes=["sorter_down"]), reply(full, trip_id=1, causes=["sorter_down"]), trucks=HELD
+    )
+    assert words(STOP, "th") in json.dumps(sent[1][-1], ensure_ascii=False)
+    assert state["answer"]["text"] == full
+
+
+def test_a_cause_code_in_the_text_is_sent_back():
+    leaked = reply("รถไปนครราชสีมารอคัด 367 ชิ้น เพราะ short_staffed", trip_id=1, causes=["short_staffed"])
+    state, sent, _ = ask(leaked, leaked, trucks=HELD)
+    assert "internal" in json.dumps(sent[1][-1]) and "short_staffed" not in state["answer"]["text"]
+
+
+def test_the_eval_finds_a_figure_under_an_english_or_a_thai_source(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "evals"))
+    import run
+
+    hub = {**TRUCKS[0], "hub_en": "Nakhon Ratchasima"}
+    for question, text in (
+        ("Which?", "Nakhon Ratchasima has 367 waiting, 10 people"),
+        ("คันไหน", "นครราชสีมา 367 คน 10"),
+    ):
+        state, _, _ = ask(reply(text, trip_id=1), question=question, trucks=[hub])
+        names = ["นครราชสีมา", "Nakhon Ratchasima"]
+        assert run.states(state["answer"], "waiting_sort", 367, names)
+        assert run.states(state["answer"], "heads.unload", 10, [])
+        assert not run.states(state["answer"], "waiting_sort", 300, names)
+        assert not run.states(state["answer"], "sorted", 367, names)

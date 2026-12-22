@@ -27,6 +27,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
 from .assistant import (
+    CAUSES,
     MAX_MODEL_CALLS,
     Message,
     Model,
@@ -204,7 +205,7 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
             text = f"{when} รถทุกคันที่ตัดรอบภายใน {hours} ชั่วโมงข้างหน้าคัดของครบแล้ว"
         else:
             text = f"{when} {_risk_text(trips[0], lang)}"
-    evidence = [trucks_result(trips, hours)]
+    evidence = [trucks_result(trips, hours, lang)]
     return {
         "question": question,
         "as_of": as_of.astimezone(BANGKOK).isoformat(),
@@ -267,6 +268,8 @@ def _wording(text: str, lang: str) -> str | None:
     """Why the reply's wording is not accepted, if it isn't: the question's language, no field names."""
     if TRIP_ID.search(text):
         return "not accepted. trip_id is internal: name the destination instead and do not write trip_id."
+    if any(code in text for code in CAUSES if "_" in code):
+        return "not accepted. Cause codes are internal: use the cause's in_words instead."
     if lang == "en" and THAI.search(text):
         return "not accepted. The question is in English: write the whole answer in English."
     if lang == "th" and not THAI.search(text):
@@ -274,11 +277,18 @@ def _wording(text: str, lang: str) -> str | None:
     return None
 
 
-def _unshown(causes: list[str], trip_id: int | None, state: State) -> str | None:
-    """Why the reply's causes are not accepted, if they aren't: each must be in the truck's own data."""
-    shown = {c["code"] for t in state.get("trips", []) if t["trip_id"] == trip_id for c in t.get("causes", [])}
+def _unshown(causes: list[str], text: str, trip_id: int | None, state: State) -> str | None:
+    """Why the reply's causes are not accepted, if they aren't: each must be in the truck's own data,
+    and the text must give one of the figures that show it."""
+    shown = {c["code"]: c for t in state.get("trips", []) if t["trip_id"] == trip_id for c in t.get("causes", [])}
     wrong = [c for c in causes if c not in shown]
     if not wrong:
+        plain = text.replace(",", "")
+        for cause in (shown[c] for c in causes):
+            figures = [v for k, v in cause["facts"].items() if k != "role" and v is not None] or [cause["parcels"]]
+            if not any(re.search(rf"(?<!\d){v}(?!\d)", plain) for v in figures):
+                said = words(cause, lang_of(state["question"]))
+                return f"not accepted. Give the figures of each cause you name. Write this in the text: {said}"
         return None
     return f"not accepted. The data does not show {wrong} for that truck; it shows {sorted(shown) or 'no cause'}."
 
@@ -298,7 +308,7 @@ def _check(state: State, model_name: str) -> State:
     # an answer has to rest on at least one number from a table
     cited = any("kpi." in n["source"] for n in numbers)
     causes = [str(c) for c in args.get("causes") or []]
-    problem = _wording(text, lang_of(state["question"])) or _unshown(causes, args.get("trip_id"), state)
+    problem = _wording(text, lang_of(state["question"])) or _unshown(causes, text, args.get("trip_id"), state)
     if kind != "answer" or unknown or not cited or problem:
         if state.get("retried"):
             return {"verdict": "fallback"}
@@ -338,7 +348,8 @@ def _ask_model(state: State, model: Model, lookup: Lookup, staffing: Staffing) -
     as_of = datetime.fromisoformat(state["as_of"])
     trips = lookup(as_of, state["hours"], 60)  # every destination, so any truck can be asked about
     floor = staffing(as_of)
-    data = [trucks_result(trips, state["hours"]), floor_result(floor["queues"], floor["heads"])]
+    lang = lang_of(state["question"])
+    data = [trucks_result(trips, state["hours"], lang), floor_result(floor["queues"], floor["heads"])]
     when = as_of.astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M")
     text = (
         f"Time of the question: {when}. Data: {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}\n"
@@ -368,7 +379,7 @@ def _run_tools(state: State, lookup: Lookup) -> State:
             hours = min(max(int(asked), 1), 12) if isinstance(asked, int | float) else state["hours"]
             trips = lookup(as_of, hours, 60)
             seen.update({t["trip_id"]: t for t in trips})
-            result = trucks_result(trips, hours)
+            result = trucks_result(trips, hours, lang_of(state["question"]))
             evidence.append(result)
         results.append((call, result))
     return {"messages": [responses(results)], "trips": list(seen.values()), "evidence": evidence}

@@ -28,7 +28,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from psycopg.rows import dict_row
 from sortdesk_app import api, tools
 from sortdesk_app.agent import BANGKOK, build_graph
-from sortdesk_app.assistant import ModelError, QuotaExhausted
+from sortdesk_app.assistant import LABELS, ModelError, QuotaExhausted
 
 HERE = Path(__file__).parent
 RECORDINGS = HERE.parent / "tests" / "recordings.json"
@@ -178,15 +178,17 @@ def expected(case: dict, truth: dict) -> tuple[str, dict[str, object], list[str]
 
 def states(answer: dict, field: str, value: object, names: list[str]) -> bool:
     """Whether the reply gives this value and traces it to the right column and truck."""
-    if field.startswith("queue."):
-        marker = f"รอคิว {field.removeprefix('queue.')}"
-    elif field.startswith("heads."):
-        marker = f"คน {field.removeprefix('heads.')}"
-    else:
-        column = "kpi.truck.cutoff" if field == "cutoff" else f"({field})"
-        marker = f"{column} · รถไป{names[0]}"
+    markers = []  # sources are labelled in the question's language
+    for lang, name in zip(("th", "en"), names or ("", ""), strict=True):
+        if field.startswith("queue."):
+            markers.append(LABELS[lang]["queue"].format(field.removeprefix("queue.")))
+        elif field.startswith("heads."):
+            markers.append(LABELS[lang]["people"].format(field.removeprefix("heads.")))
+        else:
+            column = "kpi.truck.cutoff" if field == "cutoff" else f"({field})"
+            markers.append(f"{column} · {LABELS[lang]['truck'].format(name)}")
     for n in answer["numbers"]:
-        if marker not in n["source"]:
+        if not any(m in n["source"] for m in markers):
             continue
         if isinstance(value, str):
             if n["value"].replace(".", ":") == value:
