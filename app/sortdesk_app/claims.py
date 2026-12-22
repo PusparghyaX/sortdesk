@@ -53,11 +53,13 @@ _SORTER = r"(?:ซอร์เตอร์|เครื่องคัดแย�
 _NEAR = r"[^.\n]{0,25}?"
 _CAUSES = {
     "sorter_down": rf"{_SORTER}{_NEAR}(?:หยุด|เสีย|ขัดข้อง|stopp|broke|breakdown|fail|(?:is|was|went) down)",
-    "sorter_slow": rf"{_SORTER}{_NEAR}(?:(?<!ล่า)ช้า|slow)",
+    "sorter_slow": rf"{_SORTER}{_NEAR}(?:(?<!ล่า)ช้า|slow)"
+    r"|คัดแยก[^.\n]{0,10}ความเร็วลดลง|สาเหตุ[^.\n]{0,15}ความเร็วของ(?:สายพาน|เครื่อง)คัดแยก",
     "short_staffed": r"มา \d+ จาก \d+ คน|คน(?:งาน)?ขาด"
-    r"|ขาด(?:แคลน)?(?:คน|พนักงาน)|(?:คน|พนักงาน)ไม่(?:เพียง)?พอ|short[- ]?(?:of )?staff"
+    r"|ขาด(?:แคลน)?(?:คน|พนักงาน)|(?:คน|พนักงาน)ไม่(?:เพียง)?พอ|พนักงาน[^.\n]{0,20}น้อยกว่า(?:ที่)?(?:วาง)?แผน"
+    r"|short[- ]?(?:of )?staff"
     r"|understaffed|staff shortage|not enough (?:people|staff)|people planned for",
-    "over_plan": r"(?:เกิน|มากกว่า|สูงกว่า)(?:กว่า)?(?:ที่)?แผน|(?:more|higher)[^.\n]{0,20} than (?:was )?"
+    "over_plan": r"(?:เกิน|มากกว่า|สูงกว่า)(?:กว่า)?(?:ที่)?(?:วาง)?แผน|(?:more|higher)[^.\n]{0,20} than (?:was )?"
     r"(?:planned|expected|forecast|the (?:plan|forecast))|(?:over|above|exceed\w*) (?:the )?(?:plan|forecast)"
     r"|against a plan of",
     "late_inbound": r"รถ(?:ขา)?เข้า[^.\n]{0,30}?(?:ช้า|ล่าช้า|สาย(?!พาน))|inbound trucks?[^.\n]{0,30}?(?:late|delay)",

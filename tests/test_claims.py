@@ -56,6 +56,10 @@ def test_a_real_number_under_the_wrong_name_is_found(text, wrong):
     [
         # what gemini-3.1-flash-lite answered in the eval, with `causes` empty and no cause in the data
         ("เนื่องจากปัญหาเครื่องคัดแยกทำงานช้าและมีปริมาณสินค้าเกินแผนที่คาดการณ์ไว้", ["sorter_slow", "over_plan"]),
+        # first tries of the same model on the same question, a run later
+        ("สาเหตุที่ล่าช้าคือความเร็วของสายพานคัดแยกครับ", ["sorter_slow"]),
+        ("สายพานคัดแยกทำงานช้าลง และมีพนักงานในส่วนงานน้อยกว่าที่วางแผนไว้ครับ", ["sorter_slow", "short_staffed"]),
+        ("สาเหตุความล่าช้าคือการคัดแยกมีความเร็วลดลงครับ", ["sorter_slow"]),
         ("The sorter stopped and too few came: a staff shortage", ["sorter_down", "short_staffed"]),
         ("รถขาเข้ามาล่าช้า", ["late_inbound"]),
         ("ไม่มีเครื่องเสีย ซอร์เตอร์ไม่ได้หยุด ของรอตามคิว", []),
