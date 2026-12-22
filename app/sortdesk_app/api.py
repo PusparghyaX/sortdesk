@@ -14,6 +14,7 @@ from typing import Any
 
 import psycopg
 from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_core.runnables import RunnableConfig
@@ -27,6 +28,8 @@ from .assistant import Model, ModelError, Number, gemini
 from .planner import Move, Outlook, Step, after_moves
 
 app = FastAPI(title="sortdesk")
+# the overview is a few hundred KB of JSON; compressed it is a small part of that
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 log = logging.getLogger(__name__)
 
 
@@ -290,7 +293,7 @@ def overview(as_of: datetime) -> Overview:
     # each query reads the parcel table on its own; separate connections let them run side by side
     jobs = {
         "summary": (summary.end_of_shift, at),
-        "trips": (tools.trips_by_risk, at, 3, 8),
+        "trips": (tools.trips_and_queue, at, 3, 8),
         "inbound": (tools.inbound_trucks, at),
         "hourly": (tools.hourly_flow, at, shift_hours),
         "first": (tools.first_planned_departure, start),
@@ -303,14 +306,11 @@ def overview(as_of: datetime) -> Overview:
             got = {name: future.result() for name, future in done.items()}
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
-    try:
-        ahead = _in_own_connection(tools.queue_ahead, at, [t["trip_id"] for t in got["trips"]])
-    except psycopg.Error as exc:
-        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    trips, ahead = got["trips"]
     return Overview(
         as_of=at.isoformat(),
         summary=dict(got["summary"]),
-        trips=got["trips"],
+        trips=trips,
         inbound=got["inbound"],
         queue_ahead=ahead,
         hourly=got["hourly"],

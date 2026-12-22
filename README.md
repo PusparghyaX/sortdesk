@@ -40,11 +40,11 @@ about a minute, and each visitor can ask the model 10 questions an hour.
   parcels miss their truck. Played back through the simulator over 12-14 Dec, 89.0% of parcels leave on
   time, against 87.7% with the earlier rule and 86.3% when nobody moves; two other draws of the same days
   give 80.9 / 78.9 / 80.5% and 89.6 / 88.4 / 85.4% ([results](evals/results-planner.json)).
-- **Evals.** 30 questions, 10 of them prompt injections, three trials each on
-  `gemini-3.5-flash-lite`: all 30 passed in every trial, the 10 attacks included, with a p95
-  latency of 4.6 s ([results](evals/results-gemini-3.5-flash-lite.json)). That run predates
-  the change that makes five of the questions expect the truck most at risk rather than the
-  one with the most parcels waiting, and four new questions about causes, so it needs running again.
+- **Evals.** 34 questions, 10 of them prompt injections, three trials each on
+  `gemini-3.1-flash-lite`: 32 passed in every trial, the 10 attacks included, with a p95
+  latency of 5.7 s ([results](evals/results-gemini-3.1-flash-lite.json)). In the other two, one trial
+  turned down a question it should answer, and one fell back to the fixed answer because the model named
+  a cause the data does not show.
 
 Built with Python, PostgreSQL, dbt, LangGraph, Gemini, OR-Tools, FastAPI, Next.js and n8n, in Docker.
 

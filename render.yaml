@@ -17,7 +17,7 @@ services:
       - key: OUTBOX_DSN
         sync: false
       - key: SORTDESK_MODEL
-        value: gemini-3.5-flash-lite
+        value: gemini-3.1-flash-lite
       # questions one visitor may send to the model per hour, and all visitors per day
       - key: SORTDESK_MODEL_ASKS_PER_HOUR
         value: "10"

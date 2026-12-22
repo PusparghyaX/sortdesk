@@ -34,6 +34,7 @@ from .assistant import (
     Number,
     calls,
     floor_result,
+    for_model,
     responses,
     trace,
     trucks_result,
@@ -93,6 +94,7 @@ class State(TypedDict, total=False):
     evidence: Annotated[list[dict[str, Any]], operator.add]  # every result the model was given
     messages: Annotated[list[Message], operator.add]  # the conversation with the model
     retried: bool
+    rejected: Annotated[list[dict[str, str]], operator.add]  # replies not accepted and why, for the evals to show
     deadline: float  # time.monotonic() after which the model is given up on
     verdict: str  # of `check`: "done", "retry" or "fallback"
     floor: Floor
@@ -361,14 +363,15 @@ def _check(state: State, model_name: str) -> State:
         or _unshown(causes, text, args.get("trip_id"), state)
     )
     if kind != "answer" or unknown or not cited or problem:
-        if state.get("retried"):
-            return {"verdict": "fallback"}
-        error = {
-            "error": problem
-            or f"not accepted. Numbers no tool gave for a truck you named: {unknown}. "
+        why = problem or (
+            f"not accepted. Numbers no tool gave for a truck you named: {unknown}. "
             "State at least one number from the data, copied exactly."
-        }
-        return {"messages": [responses([(call, error)])], "retried": True, "verdict": "retry"}
+        )
+        rejected = [{"text": text, "why": why}]
+        if state.get("retried"):
+            return {"verdict": "fallback", "rejected": rejected}
+        turn = responses([(call, {"error": why})])
+        return {"messages": [turn], "retried": True, "verdict": "retry", "rejected": rejected}
     # the named truck goes first, and only it can be the subject of a message; the rest stay most at risk first
     trips = sorted(by_risk(state.get("trips", [])), key=lambda t: t["trip_id"] != args.get("trip_id"))
     named = [t for t in trips[:1] if t["trip_id"] == args.get("trip_id")]
@@ -400,7 +403,8 @@ def _ask_model(state: State, model: Model, lookup: Lookup, staffing: Staffing) -
     trips = lookup(as_of, state["hours"], 60)  # every destination, so any truck can be asked about
     floor = staffing(as_of)
     lang = lang_of(state["question"])
-    data = [trucks_result(trips, state["hours"], lang), floor_result(floor["queues"], floor["heads"])]
+    trucks, stages = trucks_result(trips, state["hours"], lang), floor_result(floor["queues"], floor["heads"])
+    data = [for_model(trucks), stages]
     when = as_of.astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M")
     text = (
         f"Time of the question: {when}. Data: {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}\n"
@@ -412,7 +416,7 @@ def _ask_model(state: State, model: Model, lookup: Lookup, staffing: Staffing) -
         "messages": [first, model([first])],
         "deadline": time.monotonic() + ANSWER_SECONDS,
         "trips": trips,
-        "evidence": data,
+        "evidence": [trucks, stages],
     }
 
 
@@ -432,6 +436,7 @@ def _run_tools(state: State, lookup: Lookup) -> State:
             seen.update({t["trip_id"]: t for t in trips})
             result = trucks_result(trips, hours, lang_of(state["question"]))
             evidence.append(result)
+            result = for_model(result)
         results.append((call, result))
     return {"messages": [responses(results)], "trips": list(seen.values()), "evidence": evidence}
 

@@ -30,4 +30,8 @@ alter default privileges in schema ref, ops, mart, kpi, truth grant select on ta
 
 alter role agent_ro set statement_timeout = '5s';
 alter role agent_ro set default_transaction_read_only = on;
+-- The app's queries are short: compiling them (jit) takes longer than running them. The disk is an SSD,
+-- so an index lookup costs about as much as a sequential read.
+alter role agent_ro set jit = off;
+alter role agent_ro set random_page_cost = 1.1;
 alter role outbox_writer set statement_timeout = '5s';

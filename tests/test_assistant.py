@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from sortdesk_app.agent import BANGKOK, FIXED_REPLIES, answer, build_graph
-from sortdesk_app.assistant import CAUSES, MAX_MODEL_CALLS, trace, trucks_result
+from sortdesk_app.assistant import CAUSES, MAX_MODEL_CALLS, ModelError, gemini, trace, trucks_result
 from sortdesk_app.causes import words
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -379,3 +379,30 @@ def test_a_field_name_in_the_text_is_sent_back():
     fixed = text.replace("in waiting_sort", "waiting to be sorted")
     state, sent, _ = ask(reply(text, trip_id=1), reply(fixed, trip_id=1), question="Which?", trucks=[hub])
     assert "waiting_sort is an internal name" in json.dumps(sent[1][-1]) and state["answer"]["text"] == fixed
+
+
+@pytest.mark.parametrize("library", ["httpx", "httpx2"])
+def test_a_timeout_is_a_model_error_whichever_http_library_the_sdk_uses(monkeypatch, library):
+    """The page then answers from the fixed query; a timeout that is not caught here is an error page."""
+    timeout = pytest.importorskip(library).ReadTimeout("the model took too long")
+
+    def slow(*args, **kwargs):
+        raise timeout
+
+    monkeypatch.setattr("google.genai.models.Models.generate_content", slow)
+    with pytest.raises(ModelError, match="ReadTimeout"):
+        gemini("key", "model")([{"role": "user", "parts": [{"text": "hi"}]}])
+
+
+def test_the_model_reads_a_cause_in_words_and_its_figures_still_trace():
+    text = "รถไปนครราชสีมารอคัด 367 ชิ้น เพราะซอร์เตอร์หยุดตั้งแต่ 19:55 ถึง 20:30"
+    state, sent, _ = ask(reply(text, trip_id=1, causes=["sorter_down"]), trucks=HELD)
+    told = sent[0][0]["parts"][0]["text"]
+    assert words(STOP, "th") in told and STOP["source"] not in told
+    assert any("sorter_outage" in n["source"] for n in state["answer"]["numbers"])
+
+
+def test_a_reply_that_is_not_accepted_is_kept_with_the_reason():
+    state, _, _ = ask(reply("รอคัด 400 ชิ้น"), reply("รอคัด 401 ชิ้น"))
+    assert [r["text"] for r in state["rejected"]] == ["รอคัด 400 ชิ้น", "รอคัด 401 ชิ้น"]
+    assert "400" in state["rejected"][0]["why"]
