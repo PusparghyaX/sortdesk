@@ -5,7 +5,7 @@
 @layer base {
   /*
    * One set of surfaces for the whole frame: the side panels sit a step darker than the page, cards a
-   * step lighter. Orange is the one accent; blue and grey only tell the chart's lines apart; red only
+   * step lighter. Orange is the one accent; red only
    * means "behind". Light mode has its own steps rather than flipped dark ones.
    */
   :root {
@@ -16,7 +16,7 @@
     --line: rgba(23, 23, 23, 0.08);
     --ink: #171717;
     --mute: #525252;
-    --faint: #737373;
+    --faint: #6b6b70;
     --acc: #e8620f;
     --acc-strong: #b4500c;
     --acc-light: #ff9a52;
@@ -24,15 +24,12 @@
     --acc-ink: #b4500c;
     --acc-bg: rgba(232, 98, 15, 0.09);
     --on-acc: #ffffff;
-    --s-in: #8a8a90;
-    --s-ld: #3a6db5;
     --red: #dc2626;
     --good: #15803d;
     --band: rgba(220, 38, 38, 0.06);
-    --tip-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
-    --area: 0.1;
-    --area-main: 0.2;
-    --glow: 0.22;
+    --tip-shadow: 0 8px 28px rgba(0, 0, 0, 0.09);
+    --past: #c9c9ce;
+    --area: 0.16;
   }
   .dark {
     --side: #0f0f10;
@@ -50,15 +47,12 @@
     --acc-ink: #f2701e;
     --acc-bg: rgba(242, 112, 30, 0.12);
     --on-acc: #1b1206;
-    --s-in: #85858b;
-    --s-ld: #6e9bd6;
     --red: #e5484d;
     --good: #4cc38a;
     --band: rgba(229, 72, 77, 0.07);
     --tip-shadow: none;
-    --area: 0.16;
-    --area-main: 0.3;
-    --glow: 0.6;
+    --past: #55555b;
+    --area: 0.26;
   }
 
   /* The chat panel's width lives on <html> so a saved layout is right on the first paint, before React runs. */
@@ -89,22 +83,6 @@
   }
 
   /* --- the desk --- */
-
-  /* a narrow KPI card drops its words before its figures */
-  .kpi {
-    container-type: inline-size;
-  }
-  @container (max-width: 210px) {
-    .kpi .kpi-word {
-      display: none;
-    }
-  }
-  /* with the chat open on a desktop the cards are narrower, so the target gives way */
-  @media (min-width: 1024px) {
-    html[data-chat="open"] .kpi-target {
-      display: none;
-    }
-  }
 
   /* floor plan, drawn in SVG; every colour comes from the tokens above */
   .plan text {
@@ -140,9 +118,51 @@
   }
   .plan .pd-miss {
     fill: none;
-    stroke: var(--red);
+    stroke: var(--faint);
     stroke-width: 1.2;
     stroke-dasharray: 2 1.6;
+  }
+  .plan .pd-miss.red {
+    fill: none;
+    stroke: var(--red);
+  }
+  .plan .stuck {
+    fill: var(--band);
+    stroke: var(--red);
+    stroke-width: 1;
+  }
+  .plan .stuck-tag {
+    fill: var(--red);
+  }
+  .plan .stuck-word {
+    font-size: 11px;
+    font-weight: 500;
+    fill: var(--raise);
+  }
+  /* parcels riding the sorter, as on the logo's belt */
+  .plan .ride {
+    fill: none;
+    stroke: var(--raise);
+    stroke-width: 5;
+    stroke-dasharray: 7 27;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .plan .belt-run.on {
+      animation: belt-run 14s linear infinite;
+    }
+    .plan .ride.on {
+      animation: ride 1.6s linear infinite;
+    }
+  }
+  @keyframes belt-run {
+    to {
+      transform: translateX(var(--run));
+    }
+  }
+  @keyframes ride {
+    to {
+      stroke-dashoffset: -34;
+    }
   }
   .plan .qb {
     fill: var(--grid);
@@ -197,45 +217,37 @@
     fill: none;
   }
 
-  /* the trucks list folds its columns as its card gets narrower (the card, not the window) */
+  /* the trucks list drops its bar, which repeats the figures, as its card gets narrower (the card, not the window) */
   .trucks {
     container-type: inline-size;
   }
   .truck-row {
     display: grid;
-    grid-template-columns: 92px minmax(0, 1fr) minmax(48px, 1fr) 40px minmax(72px, auto);
-    column-gap: 10px;
-    row-gap: 4px;
+    grid-template-columns: 76px minmax(0, 1.2fr) minmax(48px, 1fr) 38px minmax(96px, auto);
+    column-gap: 12px;
     align-items: center;
   }
   @container (max-width: 420px) {
     .truck-row {
-      grid-template-columns: 92px minmax(0, 1fr) 40px auto;
+      grid-template-columns: 76px minmax(0, 1fr) auto;
     }
-    .truck-row .truck-bar {
-      grid-column: 1 / -1;
-      grid-row: 2;
-    }
+    .truck-row .truck-bar,
     .truck-row .truck-pct {
-      grid-row: 1;
-      grid-column: 3;
-    }
-    .truck-row .truck-state {
-      grid-row: 1;
-      grid-column: 4;
-    }
-    .truck-row .truck-more {
       display: none;
     }
   }
 
-  /* the chart's header loses its subtitle before its buttons */
-  .flow {
-    container-type: inline-size;
+  /* a list that scrolls fades out at its end instead of cutting a row in half */
+  .fade-end {
+    padding-bottom: 12px;
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
   }
-  @container (max-width: 560px) {
-    .flow .flow-sub {
-      display: none;
-    }
+
+  /* the figure at the end of the line stays readable where the line passes behind it */
+  .flow-now {
+    paint-order: stroke;
+    stroke: var(--raise);
+    stroke-width: 5px;
+    stroke-linejoin: round;
   }
 }

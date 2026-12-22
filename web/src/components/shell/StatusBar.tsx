@@ -15,7 +15,7 @@ export function StatusBar() {
   const { data } = useOverview()
   const s = data?.summary
   return (
-    <footer className="flex h-9 min-w-0 items-center gap-3 border-t border-line bg-side px-2 text-xs text-faint sm:h-8 sm:px-3">
+    <footer className="flex h-10 min-w-0 items-center gap-3 border-t border-line bg-side px-2 text-xs text-faint sm:h-8 sm:px-3">
       {s && (
         <span id="shift" className="num hidden shrink-0 md:inline">
           {t("shift", { from: hhmm(s.shift_start), to: hhmm(s.shift_end) })}

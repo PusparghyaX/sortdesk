@@ -2,7 +2,7 @@
 
 // The desk: the shift on one screen. Four figures against their targets, the sort line from above,
 // the shift minute by minute, and the next trucks. On a wide screen it fills the window without
-// scrolling; on a phone the parts stack.
+// scrolling; on a phone the parts stack, the trucks first.
 import { DeskKpis } from "@/components/desk/DeskKpis"
 import { FloorPlan } from "@/components/desk/FloorPlan"
 import { FlowChart } from "@/components/desk/FlowChart"
@@ -32,7 +32,7 @@ export default function Desk() {
 
       {data ? (
         <>
-          <section aria-labelledby="plan-title" className="shrink-0 rounded-xl border border-line bg-raise px-4 py-3">
+          <section aria-labelledby="plan-title" className="shrink-0 rounded-xl border border-line bg-raise px-4 py-3 max-lg:order-2">
             <header className="mb-2 flex flex-wrap items-baseline gap-x-2">
               <h2 id="plan-title" className="text-sm font-medium text-ink">
                 {t("plan_title")}
@@ -41,16 +41,23 @@ export default function Desk() {
             <FloorPlan data={data} />
           </section>
 
-          <div className="grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-            <FlowChart board={data.board} className="h-[320px] lg:h-auto lg:min-h-0" />
-            <TruckList trips={data.trips} inbound={data.inbound ?? []} ahead={data.queue_ahead ?? {}} late={data.summary.late_trucks ?? []} board={data.board} asOf={data.as_of} />
+          <div className="contents lg:grid lg:gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <FlowChart board={data.board} shiftEnd={data.summary.shift_end} className="h-[340px] max-lg:order-3 lg:h-auto lg:min-h-0" />
+            <TruckList trips={data.trips} inbound={data.inbound ?? []} ahead={data.queue_ahead ?? {}} late={data.summary.late_trucks ?? []} board={data.board} asOf={data.as_of} className="max-lg:order-1" />
           </div>
         </>
       ) : (
         !error && (
-          <div className="rounded-xl border border-line bg-raise p-6">
-            <Loading label={t("loading")} />
-          </div>
+          // the same boxes as the desk, so nothing jumps when the figures arrive
+          <>
+            <div className="grid h-60 shrink-0 place-items-center rounded-xl border border-line bg-raise">
+              <Loading label={t("loading")} />
+            </div>
+            <div className="grid flex-1 gap-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" aria-hidden="true">
+              <div className="min-h-52 rounded-xl border border-line bg-raise" />
+              <div className="min-h-52 rounded-xl border border-line bg-raise" />
+            </div>
+          </>
         )
       )}
     </div>

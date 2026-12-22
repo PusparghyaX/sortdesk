@@ -18,6 +18,8 @@ type Ctx = {
   sheet: Sheet
   setSheet: (s: Sheet) => void
   toggleChat: () => void
+  /** brings the assistant up wherever it lives: the side panel on a wide screen, the sheet below that */
+  showChat: () => void
   chatWidth: number
   setChatWidth: (px: number, save: boolean) => void
 }
@@ -41,6 +43,10 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(KEYS.chat, next)
     setChatState(next)
   }, [])
+  const showChat = useCallback(() => {
+    if (!window.matchMedia(WIDE).matches) setSheet("chat")
+    else if (root().dataset.chat !== "open") toggleChat()
+  }, [toggleChat])
   const setChatWidth = useCallback((px: number, save: boolean) => {
     const w = Math.round(Math.min(CHAT_MAX, Math.max(CHAT_MIN, px, 0)))
     root().style.setProperty("--chat-size", `${w}px`)
@@ -60,8 +66,8 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
   }, [toggleChat])
 
   const value = useMemo(
-    () => ({ chat, sheet, setSheet, toggleChat, chatWidth, setChatWidth }),
-    [chat, sheet, toggleChat, chatWidth, setChatWidth],
+    () => ({ chat, sheet, setSheet, toggleChat, showChat, chatWidth, setChatWidth }),
+    [chat, sheet, toggleChat, showChat, chatWidth, setChatWidth],
   )
   return <Layout.Provider value={value}>{children}</Layout.Provider>
 }

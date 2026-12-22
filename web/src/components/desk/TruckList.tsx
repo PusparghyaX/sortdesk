@@ -2,8 +2,8 @@
 
 // The trucks, one line each, in two lists the header switches between.
 // Leaving: the next trucks by cut-off time. When it cuts off and how long is left, where it goes,
-// how much of what it carries is sorted, and whether the rest will be sorted in time if the line
-// keeps its current pace and parcels go through in the order they arrived (lib/pace.ts). The header says whether any truck left late.
+// how many of its parcels still wait to be sorted, and whether they will be sorted in time, and by how
+// much not, if the line keeps its current pace and parcels go through in the order they arrived (lib/pace.ts). The header says whether any truck left late.
 // Arriving: trucks at a dock with parcels still on board, then those due in the next two hours.
 // When it arrived or is due, where from and which door, how much is off it, and its state: being
 // unloaded, waiting for a door crew, due, or overdue.
@@ -12,7 +12,7 @@ import type { Board, InboundTruck, LateTruck, Trip } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
 import { onTime, sortPace, type OnTime } from "@/lib/pace"
-import { cx } from "@/lib/utils"
+import { cx, focusRing } from "@/lib/utils"
 
 type Tone = "red" | "amber" | "plain" | "faint"
 const DOT: Record<Tone, string> = { red: "var(--red)", amber: "var(--acc)", plain: "var(--mute)", faint: "var(--faint)" }
@@ -106,7 +106,7 @@ function Row(p: {
 }) {
   const pct = Math.round(p.share * 100)
   return (
-    <li className="truck-row border-t border-line py-2 text-[13px] first:border-t-0" title={p.title}>
+    <li className="truck-row max-h-14 flex-1 border-t border-line py-[3px] text-[13px] first:border-t-0 max-lg:py-1.5" title={p.title}>
       <span className="flex flex-col leading-tight">
         <span className={cx("num font-medium", ink(p.timeTone))}>{p.time}</span>
         <span className={cx("num text-[11px]", ink(p.noteTone))}>{p.note}</span>
@@ -116,14 +116,16 @@ function Row(p: {
         <span className="truck-more num truncate text-[11px] text-faint">{p.more}</span>
       </span>
       <span
-        className="truck-bar block h-1.5 overflow-hidden rounded-full bg-grid"
+        className="truck-bar block h-1.5 overflow-hidden rounded-full"
+        // the part still missing carries the state's colour, so a nearly full bar doesn't read as all red
+        style={{ background: p.tone === "red" || p.tone === "amber" ? DOT[p.tone] : "var(--grid)" }}
         role="meter"
         aria-label={p.barLabel}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={pct}
       >
-        <span className="block h-full rounded-full" style={{ width: `${Math.min(100, pct)}%`, background: p.tone === "red" ? "var(--red)" : "var(--acc)" }} />
+        <span className="block h-full rounded-full" style={{ width: `${Math.min(100, pct)}%`, background: "var(--faint)" }} />
       </span>
       <span className="truck-pct num text-right text-mute">{pct}%</span>
       <span className="truck-state inline-flex items-center justify-end gap-1.5 text-xs">
@@ -136,6 +138,10 @@ function Row(p: {
     </li>
   )
 }
+
+/** A length of time in words: minutes up to an hour, then hours and minutes. */
+export const duration = (t: ReturnType<typeof useI18n>["t"], n: number) =>
+  n < 60 ? t("dur_m", { m: n }) : t("dur_h", { h: Math.floor(n / 60), m: n % 60 })
 
 const left = (t: ReturnType<typeof useI18n>["t"], n: number) =>
   n < 60 ? t("truck_left", { n }) : t("truck_left_h", { h: Math.floor(n / 60), m: n % 60 })
@@ -179,7 +185,7 @@ function Leaving({
         <p className="py-6 text-[13px] text-mute">{t("no_truck")}</p>
       ) : (
         <>
-          <ul className="mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <ul tabIndex={0} aria-label={t("trucks_next")} className={cx("fade-end mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded", focusRing)}>
             {rows.map((x) => {
               const est = onTime(x, pace, asOf, ahead[x.trip_id])
               const tone = TONE[est.state]
@@ -189,13 +195,13 @@ function Leaving({
                 <Row
                   key={x.trip_id}
                   time={hhmm(x.cutoff)}
-                  timeTone={tone === "red" ? "red" : "plain"}
+                  timeTone="plain"
                   note={mins < 0 ? t("truck_past", { n: -mins }) : left(t, mins)}
-                  noteTone={mins <= 30 ? "amber" : "faint"}
+                  noteTone={mins <= 15 && tone !== "faint" ? "amber" : "faint"}
                   name={hub}
                   more={
                     <>
-                      {t("truck_waiting", { n: num(x.waiting_sort) })}
+                      {t("truck_waiting", { n: num(x.waiting_sort), all: num(x.promised) })}
                       {x.not_arrived > 0 && <> · {t("truck_not_arrived", { n: num(x.not_arrived) })}</>}
                     </>
                   }
@@ -204,6 +210,7 @@ function Leaving({
                   tone={tone}
                   state={label[est.state]}
                   sub={est.finish != null ? t("ot_finish", { at: at(est.finish) }) : undefined}
+                  title={est.finish != null && tone === "red" ? t("ot_behind", { d: duration(t, minutesBetween(x.cutoff, new Date(est.finish).toISOString())) }) : undefined}
                 />
               )
             })}
@@ -223,7 +230,7 @@ function Arriving({ trucks, asOf }: { trucks: InboundTruck[]; asOf: string }) {
   const door = (d: string | null) => (d ? t("in_door", { n: Number(d.replace(/\D/g, "")) || d }) : "")
 
   return (
-    <ul className="mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <ul tabIndex={0} aria-label={t("trucks_in")} className={cx("fade-end mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded", focusRing)}>
       {trucks.map((x) => {
         let tone: Tone
         let state: string

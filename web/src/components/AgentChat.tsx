@@ -2,19 +2,25 @@
 
 // The assistant, in sessions the way Claude keeps them: each session is one conversation, picked from
 // the panel's title (past sessions, a new one), kept in this browser so a reload does not lose it.
-// The chat starts empty. A question about moving people gets the staffing plan with its confirm
+// Before anyone asks, it says which truck will likely miss its cut-off and what slows the line, and
+// offers to work out who to move; with nothing at risk it only says so. A question about moving people gets the staffing plan with its confirm
 // button, and one asking for a summary gets the end-of-shift summary; anything else is a free question.
 import { ArrowUp, ChevronDown, Plus, X } from "lucide-react"
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
 import { Approval } from "@/components/Approval"
+import { Button } from "@/components/Button"
+import { Loading } from "@/components/Illustrations"
 import { Mascot } from "@/components/Mascot"
 import { MovesDiagram } from "@/components/MovesDiagram"
 import { OUTBOX_CHANGED } from "@/components/Outbox"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/Popover"
 import { api, type Answer, type Moves, type Summary } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
-import { hhmm, num } from "@/lib/format"
+import { duration } from "@/components/desk/TruckList"
+import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
+import { atRisk, bottleneck } from "@/lib/pace"
+import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
 type Kind = "ask" | "moves" | "summary"
@@ -108,7 +114,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       setSessions((all) => all.filter((s) => s.id !== id))
       if (id === activeId) setActiveId(null)
     },
-    // the chat has no buttons for the two actions: asking in words is enough
+    // the composer has no buttons for the two actions: asking in words is enough
     ask: (text) => start(intent(text), text, text.length > 24 ? `${text.slice(0, 23)}…` : text),
     act: (kind) =>
       start(
@@ -163,7 +169,7 @@ function Composer({ draft, setDraft }: { draft: string; setDraft: (v: string) =>
             }
           }}
           maxLength={500}
-          rows={3}
+          rows={2}
           className="w-full resize-none rounded-xl border border-line bg-raise py-2.5 pl-3 pr-11 text-[13px] leading-5 text-ink outline-none placeholder:text-faint focus:border-faint"
         />
         <button
@@ -232,7 +238,15 @@ function SummaryReport({ s }: { s: Summary }) {
       <div className="grid grid-cols-2 gap-3 border-t border-line pt-2 text-[13px]">
         <div className="min-w-0">
           <h4 className="text-xs font-medium text-ink">{t("sum_gaps")}</h4>
-          <p className="mt-1 text-mute">{s.staffing_gaps.length ? s.staffing_gaps.join(" · ") : "—"}</p>
+          {s.staffing_gaps.length ? (
+            <ul className="num mt-1 text-mute">
+              {s.staffing_gaps.map((g) => (
+                <li key={g}>{g}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1 text-mute">—</p>
+          )}
         </div>
         <div className="min-w-0">
           <h4 className="text-xs font-medium text-ink">{t("sum_moves")}</h4>
@@ -270,9 +284,7 @@ function TurnView({ turn }: { turn: Turn }) {
         {turn.q}
       </p>
       {turn.status === "loading" ? (
-        <p role="status" className="text-[13px] text-mute">
-          {t("loading")}
-        </p>
+        <Loading label={t("loading")} />
       ) : turn.status === "error" ? (
         <p role="alert" className="text-[13px] text-[var(--red)]">
           {t("failed", { why: turn.error ?? "" })}
@@ -284,17 +296,67 @@ function TurnView({ turn }: { turn: Turn }) {
       ) : m ? (
         <>
           <p className="whitespace-pre-line text-[13px] leading-5 text-ink">{m.text}</p>
-          {m.moves.length > 0 && (
-            <div className="rounded-xl border border-line bg-raise p-3 [&>#moves-diagram]:mt-0 [&>#moves-diagram]:border-0 [&>#moves-diagram]:pt-0">
-              <MovesDiagram answer={m} />
-            </div>
-          )}
+          <MovesDiagram answer={m} />
           <Draft turn={turn} threadId={m.thread_id} draft={m.draft} />
         </>
       ) : turn.summary ? (
         <SummaryReport s={turn.summary} />
       ) : null}
     </div>
+  )
+}
+
+/** What the assistant has seen by itself, shown until the conversation starts. */
+function Opening() {
+  const { t, lang } = useI18n()
+  const { data, loading } = useOverview()
+  const { playing } = useAsOf()
+  const { ask, act } = useAgent()
+  if (!data) return null
+  const risky = atRisk(data)
+  if (!risky.length) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-[13px] text-mute">
+        <Mascot className="size-10" />
+        {t("al_calm")}
+      </div>
+    )
+  }
+  const { trip, finish } = risky[0]
+  const slow = bottleneck(data)
+  const have = slow ? (data.heads[slow] ?? 0) : 0
+  const need = slow ? (data.board.planned_heads[slow] ?? 0) : 0
+  const done = finish === null ? null : new Date(finish).toISOString()
+  const n = num(trip.waiting_sort)
+  const all = num(trip.promised)
+  return (
+    <section id="agent-alert" aria-labelledby="agent-alert-title" className={cx("flex gap-2", loading && !playing && "opacity-60")}>
+      <Mascot className="size-7" />
+      <div className="min-w-0 flex-1 rounded-xl border border-line bg-raise p-3">
+        <p className="flex items-center gap-1.5 text-xs text-[var(--red)]">
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--red)]" />
+          {t("al_tag")}
+        </p>
+        <h3 id="agent-alert-title" className="num mt-1 text-[15px] font-medium leading-6 text-ink">
+          {t("al_title", { hub: lang === "th" ? trip.hub_th : trip.hub_en, at: hhmm(trip.cutoff) })}
+        </h3>
+        <p className="num mt-1 text-[13px] leading-5 text-mute">
+          {done ? t("al_body", { n, all, finish: hhmm(done), late: duration(t, Math.max(1, minutesBetween(trip.cutoff, done))) }) : t("al_body_down", { n, all })}
+        </p>
+        <ul className="num mt-2 flex list-disc flex-col gap-0.5 pl-4 text-[13px] text-mute marker:text-faint">
+          {risky.length > 1 && <li>{t("al_others", { n: risky.length - 1, parcels: num(risky.slice(1).reduce((sum, x) => sum + x.trip.waiting_sort, 0)) })}</li>}
+          {slow && <li>{t(have < need ? "al_stage" : "al_stage_full", { stage: t(`stage_${slow}`), have, need })}</li>}
+        </ul>
+        <div className="mt-3 flex gap-2">
+          <Button className="flex-1" onClick={() => act("moves")}>
+            {t("al_move")}
+          </Button>
+          <Button className="flex-1" variant="secondary" onClick={() => ask(t("question_default"))}>
+            {t("al_why")}
+          </Button>
+        </div>
+      </div>
+    </section>
   )
 }
 
@@ -315,9 +377,7 @@ export function AgentChat() {
         {active && active.turns.length ? (
           active.turns.map((x) => <TurnView key={x.id} turn={x} />)
         ) : (
-          <div className="grid h-full place-items-center">
-            <Mascot className="size-10 opacity-40" />
-          </div>
+          <Opening />
         )}
         <div ref={end} />
       </div>

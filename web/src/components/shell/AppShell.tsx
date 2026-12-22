@@ -112,7 +112,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <LayoutProvider>
       <AgentProvider>
         <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto]">
-          <TitleBar />
+          <div>
+            <TitleBar />
+            {/* no room beside the logo on a phone, so the line gets a row of its own */}
+            <Ticker className="h-11 rounded-none border-x-0 border-t-0 sm:hidden" />
+          </div>
           <div className="flex min-h-0 min-w-0">
             <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
             <AgentPanel />

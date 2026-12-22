@@ -2,6 +2,7 @@
 
 import math
 from datetime import datetime, timedelta
+from itertools import accumulate
 from typing import Any, NotRequired
 
 import psycopg
@@ -257,7 +258,7 @@ where departed_at > %(start)s and departed_at <= %(as_of)s
 group by 2
 """
 
-# every event of the shift to the second, for the chart's finest zoom: when each parcel came off a
+# every event of the shift to the second, for the pace of each stage: when each parcel came off a
 # truck, was unloaded, went onto the belt, was sorted and left on a truck
 BOARD_TICKS_SQL = """
 with ev as (
@@ -314,24 +315,6 @@ select
 
 BOARD_STAFF_SQL = "select role, planned_heads from kpi.planned_staff where until_ts = %(end)s"
 
-# the chart's targets, from plans known before the shift: the hourly forecast of parcels coming in,
-# which every stage has to keep up with, and the parcels promised to each truck planned to leave
-# during the shift, which is what should have gone out by each departure
-BOARD_PLAN_HOURS_SQL = """
-select forecast_hour as hour, parcels
-from kpi.volume_plan
-where forecast_hour + interval '1 hour' > %(start)s and forecast_hour < %(end)s
-order by forecast_hour
-"""
-
-BOARD_PLAN_TRUCKS_SQL = """
-select t.planned_departure,
-    (select count(*) from kpi.parcel_progress pp where pp.promised_trip_id = t.trip_id)::int as promised
-from kpi.truck t
-where t.planned_departure > %(start)s and t.planned_departure <= %(end)s
-order by t.planned_departure, t.trip_id
-"""
-
 BOARD_OUTAGE_SQL = """
 select greatest(start_ts, %(start)s) as start, least(end_ts, %(as_of)s) as "end",
        end_ts > %(as_of)s as ongoing, state
@@ -356,21 +339,6 @@ class Outage(TypedDict):
     state: str
 
 
-class PlanHour(TypedDict):
-    hour: datetime
-    parcels: int
-
-
-class PlanTruck(TypedDict):
-    planned_departure: datetime
-    promised: int
-
-
-class Plan(TypedDict):
-    hours: list[PlanHour]
-    trucks: list[PlanTruck]
-
-
 class Board(TypedDict):
     flow: list[FlowPoint]
     forecast: int
@@ -380,7 +348,7 @@ class Board(TypedDict):
     planned_heads: dict[str, int]
     outages: list[Outage]
     ticks: dict[str, list[tuple[int, int]]]
-    plan: Plan
+    yesterday: list[int]
 
 
 def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime, end: datetime) -> Board:
@@ -390,8 +358,8 @@ def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime,
     received, sorted and dispatched since `start`, and parcels waiting to be sorted. `forecast` is
     what the plan expected to arrive by `as_of`; `due_out` the parcels promised to trucks planned to
     leave by then; `waiting_yesterday` the parcels waiting to be sorted 24 hours before `as_of`.
-    `plan` holds what the chart's targets are drawn from: the hourly forecast and each truck's
-    planned departure with the parcels promised to it.
+    `yesterday` is the parcels waiting to be sorted every 5 minutes through the whole of the same
+    shift the day before, which is over by `as_of`; empty when the data does not go back that far.
     """
     if as_of.tzinfo is None:
         raise ValueError("as_of needs a time zone")
@@ -415,10 +383,16 @@ def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime,
         staff = {r["role"]: r["planned_heads"] for r in cur.fetchall()}
         cur.execute(BOARD_OUTAGE_SQL, args)
         outages: list[Any] = cur.fetchall()
-        cur.execute(BOARD_PLAN_HOURS_SQL, args)
-        plan_hours: list[Any] = cur.fetchall()
-        cur.execute(BOARD_PLAN_TRUCKS_SQL, args)
-        plan_trucks: list[Any] = cur.fetchall()
+        day = timedelta(days=1)
+        change = [0] * (math.ceil((end - start) / step) + 1)
+        came = 0
+        cur.execute(BOARD_EVENTS_SQL, {**args, "as_of": end - day, "start": start - day})
+        for row in cur.fetchall():
+            if row["kind"] == "arrive":
+                change[row["step"]] += row["n"]
+                came += row["n"]
+            elif row["kind"] == "sort":
+                change[row["step"]] -= row["n"]
         cur.execute(BOARD_TICKS_SQL, args)
         ticks: dict[str, list[tuple[int, int]]] = {k: [] for k in ("arrive", "unload", "induct", "sort", "depart")}
         for row in cur.fetchall():
@@ -448,7 +422,7 @@ def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime,
         "planned_heads": staff,
         "outages": outages,
         "ticks": ticks,
-        "plan": {"hours": plan_hours, "trucks": plan_trucks},
+        "yesterday": list(accumulate(change)) if came else [],
     }
 
 

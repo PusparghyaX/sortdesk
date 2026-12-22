@@ -230,7 +230,25 @@ def test_the_desk_shows_the_shift_before_anyone_asks(page):
     expect(trips).not_to_contain_text("ประเมินจากอัตราคัด")
 
 
-def test_the_time_control_and_chart_zoom_change_what_is_shown(page):
+def test_the_assistant_warns_first_and_offers_the_moves(page, outbox):
+    def one_truck_at_risk(route):
+        body = route.fetch().json()
+        trip = {**body["trips"][0], "hub_th": "ลำปาง", "promised": 900, "waiting_sort": 400}
+        body["board"]["outages"] = []
+        route.fulfill(json={**body, "trips": [trip], "queue_ahead": {str(trip["trip_id"]): 10_000_000}})
+
+    page.route("**/api/overview?*", one_truck_at_risk)
+    page.get_by_role("button", name="เดินหน้า 15 นาที").click()  # reads the overview again
+    alert = page.locator("#agent-alert")
+    expect(alert).to_contain_text("รถลำปาง", timeout=20_000)
+    expect(alert).to_contain_text("400 จาก 900")
+    alert.get_by_role("button", name="ควรย้ายใคร").click()
+    expect(page.locator("#ask-approval")).to_be_visible(timeout=20_000)
+    expect(alert).to_be_hidden()  # the conversation takes its place
+    assert outbox.queued() == 0
+
+
+def test_the_time_control_changes_what_is_shown(page):
     expect(page.locator("#trips")).to_be_visible(timeout=20_000)
     trigger = page.get_by_role("button", name="เลือกวันและเวลา")
     page.get_by_role("button", name="ย้อนกลับ 15 นาที").click()
@@ -241,14 +259,9 @@ def test_the_time_control_and_chart_zoom_change_what_is_shown(page):
         page.get_by_role("button", name="เดินหน้า 15 นาที").click()
     expect(trigger).to_contain_text("16:00")
 
-    # the chart opens on the last hour, per minute
-    plot = page.locator("#flow-chart").get_by_role("img", name=re.compile("^พัสดุต่อนาที"))
-    expect(plot).to_have_attribute("aria-label", "พัสดุต่อนาที 15:00 ถึง 16:00", timeout=20_000)
-    plot.focus()
-    page.keyboard.press("+")
-    expect(plot).not_to_have_attribute("aria-label", "พัสดุต่อนาที 15:00 ถึง 16:00")
-    plot.dblclick()
-    expect(plot).to_have_attribute("aria-label", "พัสดุต่อนาที 15:00 ถึง 16:00")
+    # the chart runs from the start of the shift to the chosen time
+    plot = page.locator("#flow-chart").get_by_role("img")
+    expect(plot).to_have_attribute("aria-label", "พัสดุรอคัด 15:00 ถึง 16:00", timeout=20_000)
 
 
 def test_the_summary_is_asked_for_in_words_and_sends_nothing(page, outbox):
@@ -274,6 +287,9 @@ def test_a_narrow_screen_does_not_scroll_sideways(browser, site):
     narrow = browser.new_page(viewport={"width": 390, "height": 800})
     narrow.goto(site)
     narrow.wait_for_load_state("networkidle")
+    # the sort line is a list there, not a drawing to scroll sideways
+    stages = narrow.get_by_role("list", name="สายคัดแยก")
+    expect(stages.get_by_role("listitem")).to_have_count(5, timeout=20_000)
     narrow.get_by_role("button", name="เปิดผู้ช่วย").click()  # the assistant is a sheet on narrow screens
     expect(narrow.get_by_role("dialog")).to_be_visible()
     ask(narrow)
@@ -332,28 +348,23 @@ def test_a_conversation_survives_folding_the_agent_panel(page, outbox):
     expect(chat(page)).to_contain_text(ANSWERED["hub_th"])
 
 
-def test_the_shift_chart_reads_every_line_and_shows_one_against_its_target(page):
+def test_the_chart_compares_the_queue_with_yesterday(page):
     chart = page.locator("#flow-chart")
-    lines = chart.locator("path[data-series]")
-    expect(lines).to_have_count(3, timeout=20_000)  # per minute: unloaded, onto the belt, sorted
-    chart.scroll_into_view_if_needed()
-    box = chart.get_by_role("img", name=re.compile("^พัสดุต่อนาที")).bounding_box()
-    page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] / 2)
+    expect(chart.locator("path[data-series]")).to_have_count(2, timeout=20_000)  # this shift and yesterday
+    expect(chart).to_contain_text(re.compile("เพิ่มขึ้น|ลดลง|ทรงตัว"))
+    plot = chart.get_by_role("img")
+    plot.scroll_into_view_if_needed()
+    box = plot.bounding_box()
     tip = chart.get_by_role("tooltip")
-    expect(tip).to_contain_text("ขนลงจากรถ")
-    expect(tip).to_contain_text("คัดเสร็จ")
+    page.mouse.move(box["x"] + box["width"] * 0.4, box["y"] + box["height"] / 2)
+    expect(tip).to_contain_text("กะนี้")
+    expect(tip).to_contain_text("เมื่อวาน")
+    expect(tip).to_contain_text("คัดได้")
+    page.mouse.move(box["x"] + box["width"] * 0.95, box["y"] + box["height"] / 2)  # after 20:40
+    expect(tip).to_contain_text("เมื่อวาน")
+    expect(tip).not_to_contain_text("กะนี้")  # nothing of this shift is known yet
     page.mouse.move(0, 0)
     expect(tip).to_be_hidden()
-
-    sorted_ = chart.get_by_role("button", name="คัดเสร็จ", exact=True)
-    sorted_.click()
-    expect(sorted_).to_have_attribute("aria-pressed", "true")
-    expect(lines).to_have_count(1)
-    expect(chart.locator("path[data-goal]")).to_have_count(1)
-    expect(chart).to_contain_text(re.compile("ต่ำกว่าเป้า|เกินเป้า|ตรงเป้า"))
-    sorted_.click()
-    expect(lines).to_have_count(3)
-    expect(chart.locator("path[data-goal]")).to_have_count(0)
-
-    chart.get_by_role("button", name="สะสม", exact=True).click()
-    expect(chart.get_by_role("img", name=re.compile("^พัสดุสะสม"))).to_be_visible()
+    plot.focus()
+    page.keyboard.press("ArrowLeft")
+    expect(tip).to_contain_text("20:40")

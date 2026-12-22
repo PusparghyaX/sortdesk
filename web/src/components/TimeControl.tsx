@@ -33,7 +33,7 @@ function daysIn(range: { first: string; last: string } | null): string[] {
 }
 
 const quick = "text-mute underline-offset-2 hover:text-ink hover:underline"
-const step = "grid size-6 place-items-center rounded text-faint hover:bg-grid hover:text-ink disabled:opacity-40"
+const step = "grid size-6 place-items-center rounded text-faint max-sm:size-8 hover:bg-grid hover:text-ink disabled:opacity-40"
 
 export function TimeControl({ summary }: { summary?: Summary }) {
   const { t, lang } = useI18n()
@@ -92,7 +92,7 @@ export function TimeControl({ summary }: { summary?: Summary }) {
           <button
             type="button"
             aria-label={t("time_pick")}
-            className="flex h-6 items-center gap-1.5 rounded px-1.5 text-xs hover:bg-grid"
+            className="flex h-6 items-center gap-1.5 rounded px-1.5 text-xs hover:bg-grid max-sm:h-8"
           >
             <span className="num font-medium text-ink">{time}</span>
             {ready && <span className="text-faint">{dayLabel(day, { weekday: "short", day: "numeric", month: "short" })}</span>}
@@ -102,8 +102,8 @@ export function TimeControl({ summary }: { summary?: Summary }) {
           <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">{t("time_day")}</p>
           <div className="grid grid-cols-7 gap-0.5 text-center text-xs" role="group" aria-label={t("time_day")}>
             {Array.from({ length: 7 }, (_, i) => (
-              <span key={i} className="pb-1 text-gray-400 dark:text-gray-600">
-                {dayLabel(`2026-12-${String(6 + i).padStart(2, "0")}`, { weekday: "short" }).slice(0, lang === "th" ? undefined : 2)}
+              <span key={i} className="pb-1 text-faint">
+                {(lang === "th" ? ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"] : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"])[i]}
               </span>
             ))}
             {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} />)}
