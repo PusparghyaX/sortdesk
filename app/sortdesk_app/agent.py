@@ -293,6 +293,18 @@ def _unshown(causes: list[str], text: str, trip_id: int | None, state: State) ->
     return f"not accepted. The data does not show {wrong} for that truck; it shows {sorted(shown) or 'no cause'}."
 
 
+def _unnamed(text: str, trip_id: int | None, numbers: list[Number], state: State) -> str | None:
+    """Why the truck is not named, if it isn't. The model can misspell a destination ("Udon Stani") next to
+    the right figures, and the person reading would look for a truck that does not exist."""
+    truck = next((t for t in state.get("trips", []) if t["trip_id"] == trip_id), None)
+    if not truck or not any("รถไป" in n["source"] or "truck to" in n["source"] for n in numbers):
+        return None
+    if truck["hub_th"] in text or truck["hub_en"].casefold() in text.casefold():
+        return None
+    name = truck["hub_en" if lang_of(state["question"]) == "en" else "hub_th"]
+    return f"not accepted. Name the truck's destination, spelled exactly like this: {name}"
+
+
 def _check(state: State, model_name: str) -> State:
     """Accept the model's reply, send it back once, or give up on it."""
     as_of = datetime.fromisoformat(state["as_of"])
@@ -308,7 +320,11 @@ def _check(state: State, model_name: str) -> State:
     # an answer has to rest on at least one number from a table
     cited = any("kpi." in n["source"] for n in numbers)
     causes = [str(c) for c in args.get("causes") or []]
-    problem = _wording(text, lang_of(state["question"])) or _unshown(causes, text, args.get("trip_id"), state)
+    problem = (
+        _wording(text, lang_of(state["question"]))
+        or _unnamed(text, args.get("trip_id"), numbers, state)
+        or _unshown(causes, text, args.get("trip_id"), state)
+    )
     if kind != "answer" or unknown or not cited or problem:
         if state.get("retried"):
             return {"verdict": "fallback"}

@@ -213,7 +213,8 @@ def words(cause: Cause, lang: str) -> str:
         case "late_inbound":
             if th:
                 return f"รถเข้า {f['trucks']} คันมาช้ากว่าแผน ช้าสุด {f['minutes']} นาที"
-            return f"{f['trucks']} inbound truck(s) came late, by up to {f['minutes']} minutes"
+            inbound = "1 inbound truck" if f["trucks"] == 1 else f"{f['trucks']} inbound trucks"
+            return f"{inbound} came late, by up to {f['minutes']} minutes"
         case _:
             if th:
                 return f"มีของ {cause['parcels']:,} ชิ้นที่ต้องอ่านป้ายหรือคัดใหม่"

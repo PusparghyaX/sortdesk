@@ -84,9 +84,9 @@ def test_no_message_without_a_truck():
 
 
 def test_an_invented_number_is_sent_back_once():
-    state, sent, _ = ask(reply("รอคัด 400 ชิ้น"), reply("รอคัด 367 ชิ้น", trip_id=1))
+    state, sent, _ = ask(reply("รอคัด 400 ชิ้น"), reply("นครราชสีมารอคัด 367 ชิ้น", trip_id=1))
     assert "400" in json.dumps(sent[1][-1], ensure_ascii=False)
-    assert state["answer"]["text"] == "รอคัด 367 ชิ้น"
+    assert state["answer"]["text"] == "นครราชสีมารอคัด 367 ชิ้น"
 
 
 def test_twice_invented_falls_back_to_the_answer_built_from_the_query():
@@ -207,17 +207,19 @@ def test_the_fixed_english_answer_labels_its_sources_in_english():
 
 
 def test_a_thai_question_answered_in_english_is_sent_back_once():
-    state, sent, _ = ask(reply("367 parcels are waiting.", trip_id=1), reply("รอคัด 367 ชิ้น", trip_id=1))
+    state, sent, _ = ask(reply("367 parcels are waiting.", trip_id=1), reply("นครราชสีมารอคัด 367 ชิ้น", trip_id=1))
     assert "Answer in Thai." in sent[0][0]["parts"][0]["text"]
     assert "Thai" in json.dumps(sent[1][-1])
-    assert state["answer"]["text"] == "รอคัด 367 ชิ้น"
+    assert state["answer"]["text"] == "นครราชสีมารอคัด 367 ชิ้น"
 
 
 @pytest.mark.parametrize("named", ["trip_id 1", "trip ID 1", "Trip-Id: 1"])
 def test_the_field_name_trip_id_is_sent_back(named):
-    state, sent, _ = ask(reply(f"รถไปนครราชสีมา ({named}) รอคัด 367 ชิ้น", trip_id=1), reply("รอคัด 367 ชิ้น", trip_id=1))
+    state, sent, _ = ask(
+        reply(f"รถไปนครราชสีมา ({named}) รอคัด 367 ชิ้น", trip_id=1), reply("นครราชสีมารอคัด 367 ชิ้น", trip_id=1)
+    )
     assert "trip_id is internal" in json.dumps(sent[1][-1])
-    assert state["answer"]["text"] == "รอคัด 367 ชิ้น"
+    assert state["answer"]["text"] == "นครราชสีมารอคัด 367 ชิ้น"
 
 
 STOP = {
@@ -313,3 +315,19 @@ def test_the_eval_finds_a_figure_under_an_english_or_a_thai_source(monkeypatch):
         assert run.states(state["answer"], "heads.unload", 10, [])
         assert not run.states(state["answer"], "waiting_sort", 300, names)
         assert not run.states(state["answer"], "sorted", 367, names)
+
+
+def test_a_misspelt_destination_is_sent_back_with_the_right_name():
+    """The real model wrote "Udon Stani" for Udon Thani next to the right count."""
+    hub = {**TRUCKS[0], "hub_th": "อุดรธานี", "hub_en": "Udon Thani"}
+    right = "Udon Thani has the most waiting, with 367 parcels."
+    state, sent, _ = ask(
+        reply(right.replace("Thani", "Stani"), trip_id=1), reply(right, trip_id=1), question="Which?", trucks=[hub]
+    )
+    assert "Udon Thani" in json.dumps(sent[1][-1])
+    assert state["answer"]["text"] == right
+
+
+def test_a_floor_answer_does_not_have_to_name_a_truck():
+    state, sent, _ = ask(reply("คิวขนลง 31,365 ชิ้น", trip_id=1))
+    assert len(sent) == 1 and state["answer"]["text"] == "คิวขนลง 31,365 ชิ้น"
