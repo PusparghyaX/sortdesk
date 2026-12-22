@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react"
 import { Section } from "@/components/Section"
 import { api, type OutboxRow } from "@/lib/api"
+import { hhmm } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
 
 export const OUTBOX_CHANGED = "sortdesk:outbox-changed"
 
-/** The messages the lead has confirmed. They wait in a queue; LINE is not connected yet. */
+/** The messages the lead has confirmed. n8n sends them to LINE when it is set up; until then they wait here. */
 export function Outbox({ version }: { version: number }) {
   const { t } = useI18n()
   const [rows, setRows] = useState<OutboxRow[]>([])
@@ -28,6 +29,11 @@ export function Outbox({ version }: { version: number }) {
           rows.map((r, i) => (
             <li key={i} className="py-2 first:pt-0 last:pb-0">
               {r.message}
+              {r.sent_at && (
+                <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
+                  {t("outbox_sent", { at: hhmm(r.sent_at) })}
+                </span>
+              )}
             </li>
           ))
         ) : (

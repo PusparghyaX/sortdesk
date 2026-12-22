@@ -1,20 +1,24 @@
 "use client"
 
 // The suggested moves as plain lines: who goes from where to where, the people at each station
-// before and after, and how long its queue takes to clear before and after, as two thin bars.
+// before and after, the parcels expected to miss their truck, how long each queue takes to clear as two
+// thin bars, and the people the plan expects to need in the hours after.
 import { ArrowRight } from "lucide-react"
-import { num } from "@/lib/format"
+import { hhmm, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
-import type { Move } from "@/lib/api"
+import type { Moves } from "@/lib/api"
 
 const stations = ["unload", "induct", "manual_sort"] as const
 
-export function MovesDiagram({ moves, heads }: { moves: Move[]; heads: Record<string, number> }) {
+export function MovesDiagram({ answer }: { answer: Moves }) {
+  const { moves, heads, steps, missed_before, missed_after, until } = answer
   const { t } = useI18n()
   const delta = (s: string) => moves.reduce((n, m) => n + (m.to_role === s ? m.people : 0) - (m.from_role === s ? m.people : 0), 0)
   if (!moves.length) return null
   const longest = Math.max(1, ...moves.map((m) => Math.max(m.hours_before ?? 0, m.hours_after)))
   const stage = (s: string) => t(`stage_${s}` as Key)
+
+  const later = steps.filter((s, i) => i > 0 && stations.some((r) => s.heads[r] !== steps[i - 1].heads[r]))
 
   return (
     <div id="moves-diagram" className="mt-4 flex flex-col gap-4 border-t border-gray-200 pt-4 dark:border-gray-800">
@@ -30,6 +34,15 @@ export function MovesDiagram({ moves, heads }: { moves: Move[]; heads: Record<st
           </li>
         ))}
       </ul>
+      {until && missed_before > 0 && (
+        <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
+          <span className="text-gray-500 dark:text-gray-400">{t("missed_line", { at: hhmm(until) })}</span>
+          <span className="num flex items-center gap-1.5">
+            {num(missed_before)} <ArrowRight className="size-3 text-gray-400" aria-hidden="true" />
+            <span className="font-medium">{t("parcels_n", { n: num(missed_after) })}</span>
+          </span>
+        </p>
+      )}
       <ul className="flex flex-col gap-3">
         {moves.map((m, i) => (
           <li key={i} className="text-[13px]">
@@ -52,6 +65,23 @@ export function MovesDiagram({ moves, heads }: { moves: Move[]; heads: Record<st
           </li>
         ))}
       </ul>
+      {later.length > 0 && (
+        <div className="text-xs text-gray-500 dark:text-gray-400">
+          <p>{t("later_title")}</p>
+          <ul className="mt-1.5 flex flex-col gap-1">
+            {later.map((s) => (
+              <li key={s.at} className="num flex flex-wrap gap-x-3">
+                <span className="w-10 text-gray-900 dark:text-gray-50">{hhmm(s.at)}</span>
+                {stations.map((r) => (
+                  <span key={r}>
+                    {stage(r)} {num(s.heads[r])}
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }

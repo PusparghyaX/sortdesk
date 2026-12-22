@@ -69,6 +69,12 @@ services:
         sync: false
       - key: LINE_ALERT_LANG
         value: th
+      # 1 pushes each message confirmed on the board; off here, because anyone can open the demo
+      - key: LINE_SEND_CONFIRMED
+        value: "0"
+      # 0 for no report after each shift
+      - key: LINE_SHIFT_REPORT
+        value: "1"
       # optional, to sign in to the n8n editor
       - key: SORTDESK_N8N_OWNER_EMAIL
         sync: false

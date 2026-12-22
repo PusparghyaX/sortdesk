@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 from sortdesk_app import api, db, summary, tools
 from sortdesk_app.agent import BANGKOK
+from sortdesk_app.planner import NOTHING_COMING
 
 EVENING_END = datetime(2026, 12, 1, 23, 0, tzinfo=BANGKOK)  # inside every load, CI's 14 days too
 MID_SHIFT = datetime(2026, 12, 1, 20, 40, tzinfo=BANGKOK)
@@ -183,6 +184,8 @@ def clean_up_moves():
 def test_confirmed_moves_are_listed_for_their_own_shift_only(conn, clean_up_moves, monkeypatch):
     monkeypatch.setattr(api.tools, "queues", lambda c, at: {"unload": 0, "induct": 7000, "manual_sort": 0})
     monkeypatch.setattr(api.tools, "heads", lambda c, at: {"unload": 4, "induct": 3, "manual_sort": 2})
+    due = {"cutoff": datetime(2031, 1, 5, 21, 40, tzinfo=BANGKOK), "waiting": 3500, "ahead": 7000}
+    monkeypatch.setattr(api.tools, "outlook", lambda c, at: {**NOTHING_COMING, "trucks": [due]})
     client = TestClient(api.app)
     suggestion = client.post("/api/moves", json={"as_of": "2031-01-05T20:40"}).json()
     assert client.post(f"/api/approvals/{suggestion['thread_id']}", json={"approve": True}).status_code == 200

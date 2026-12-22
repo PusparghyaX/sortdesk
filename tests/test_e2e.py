@@ -22,6 +22,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from playwright.sync_api import Page, expect, sync_playwright
 from sortdesk_app import api
 from sortdesk_app.agent import BANGKOK, build_graph
+from sortdesk_app.planner import NOTHING_COMING
 
 pytestmark = [pytest.mark.db, pytest.mark.e2e]
 
@@ -51,15 +52,22 @@ def replay(turns):
 @pytest.fixture(scope="module")
 def site():
     with pytest.MonkeyPatch.context() as patch:
-        trips = [{**t, "cutoff": datetime.fromisoformat(t["cutoff"])} for t in SCENE["trips"]]
+        times = ("cutoff", "sorted_by")
+        trips = [
+            {k: datetime.fromisoformat(v) if k in times and v else v for k, v in t.items()} for t in SCENE["trips"]
+        ]
         patch.setattr(api.tools, "queues", lambda conn, as_of: SCENE["floor"]["queues"])
         patch.setattr(api.tools, "heads", lambda conn, as_of: SCENE["floor"]["heads"])
+        # one truck that four people at the belt just make; the plan still fills the belt from manual sort
+        due = {"cutoff": datetime(2026, 12, 13, 21, 40, tzinfo=BANGKOK), "waiting": 367, "ahead": 6000}
+        patch.setattr(api.tools, "outlook", lambda conn, as_of: {**NOTHING_COMING, "trucks": [due]})
         scene_graph = build_graph(
             lambda as_of, hours, limit: trips[:limit],
             api._staffing,
             lambda *args: api._queue(*args),  # looked up per call, so a test can watch it
             InMemorySaver(),
             ("replay", replay(SCENE["turns"])),
+            api._outlook,
         )
         patch.setattr(api, "graph", scene_graph)
         try:

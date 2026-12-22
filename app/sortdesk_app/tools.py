@@ -7,7 +7,8 @@ from typing import Any, NotRequired
 import psycopg
 from typing_extensions import TypedDict
 
-from .planner import Move, shift_end
+from .causes import Cause
+from .planner import MAX_STEPS, STEP_MIN, Move, Outlook, shift_end
 
 SOURCE = "kpi.parcel_progress, kpi.truck"
 
@@ -24,6 +25,7 @@ class TripRisk(TypedDict):
     # from trips_by_risk only: the desk's estimate, see on_time()
     on_time: NotRequired[str]
     sorted_by: NotRequired[datetime | None]
+    causes: NotRequired[list[Cause]]  # what holds its parcels up, for a truck that is not on time
 
 
 # TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
@@ -225,8 +227,9 @@ BOARD_STEP_MIN = 5
 
 BOARD_EVENTS_SQL = """
 with p as (
+    -- a mis-sort found after as_of is not known yet, so the first sort still stands
     select arrived_at,
-        case when exception_at is null then first_sorted_at
+        case when exception_at is null or exception_at > %(as_of)s then first_sorted_at
              when sorted_at > exception_at then sorted_at end as sorted_at
     from kpi.parcel_progress
     where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
@@ -257,7 +260,7 @@ with ev as (
     select 'induct', inducted_at from kpi.parcel_progress
     where inducted_at > %(start)s and inducted_at <= %(as_of)s
     union all
-    select 'sort', case when exception_at is null then first_sorted_at
+    select 'sort', case when exception_at is null or exception_at > %(as_of)s then first_sorted_at
                         when sorted_at > exception_at then sorted_at end
     from kpi.parcel_progress
     where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
@@ -275,7 +278,7 @@ order by 1, 2
 BOARD_WAITING_SQL = """
 with p as (
     select arrived_at, departed_at,
-        case when exception_at is null then first_sorted_at
+        case when exception_at is null or exception_at > %(at)s then first_sorted_at
              when sorted_at > exception_at then sorted_at end as sorted_at
     from kpi.parcel_progress
     where arrived_at <= %(at)s and arrived_at > %(at)s - interval '48 hours'
@@ -546,7 +549,7 @@ order by start_ts
 # parcels sorted for good (as the shift board counts them) inside the given stretches of time
 PACE_SORTED_SQL = """
 with p as (
-    select case when exception_at is null then first_sorted_at
+    select case when exception_at is null or exception_at > %(as_of)s then first_sorted_at
                 when sorted_at > exception_at then sorted_at end as sorted_at
     from kpi.parcel_progress
     where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
@@ -636,3 +639,39 @@ def trips_by_risk(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 3
         trip["on_time"], trip["sorted_by"] = on_time(trip, pace, as_of, ahead.get(trip["trip_id"]))
     trips.sort(key=lambda t: (RISK_ORDER[t["on_time"]], t["cutoff"], -t["waiting_sort"], t["trip_id"]))
     return trips[:limit]
+
+
+# parcels the forecast expects in each step after `as_of`, from the plan known before the shift
+ARRIVALS_SQL = """
+select round(v.parcels * %(step)s / 60.0)::int as parcels
+from generate_series(0, %(steps)s - 1) as k
+left join kpi.volume_plan v
+  on v.forecast_hour = date_trunc('hour', %(as_of)s::timestamptz + make_interval(mins => k * %(step)s))
+order by k
+"""
+
+SLOW_SQL = """
+select 1 from kpi.sorter_outage where state = 'slow' and start_ts <= %(as_of)s and end_ts > %(as_of)s
+"""
+
+
+def outlook(conn: psycopg.Connection[Any], as_of: datetime) -> Outlook:
+    """What the staffing plan looks ahead to: the trucks to make, the parcels expected and the sorter."""
+    trips = [t for t in trips_at_risk(conn, as_of, limit=1000) if t["waiting_sort"]]
+    ahead = queue_ahead(conn, as_of, [t["trip_id"] for t in trips])
+    pace = sort_pace(conn, as_of, shift_start(as_of))
+    with conn.cursor() as cur:
+        cur.execute(ARRIVALS_SQL, {"as_of": as_of, "step": STEP_MIN, "steps": MAX_STEPS})
+        rows: list[Any] = cur.fetchall()
+        slow = cur.execute(SLOW_SQL, {"as_of": as_of}).fetchone() is not None
+    return {
+        "trucks": [
+            # a parcel older than the 48 h window is not in the line, so `ahead` can lack the truck
+            {"cutoff": t["cutoff"], "waiting": t["waiting_sort"], "ahead": max(ahead[t["trip_id"]], t["waiting_sort"])}
+            for t in trips
+            if t["trip_id"] in ahead
+        ],
+        "arrivals": [r["parcels"] or 0 for r in rows],
+        "sorter_down": pace["down"],
+        "sorter_rate": round(pace["per_min"] * 60) if slow else None,
+    }

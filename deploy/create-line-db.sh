@@ -30,6 +30,8 @@ create schema if not exists n8n authorization n8n;
 -- n8n runs `create schema if not exists` at every start, which needs this even when it exists
 select format('grant create on database %I to n8n', current_database()) \gexec
 alter role n8n set search_path = n8n;
+-- the app marks the messages n8n has sent (a demo database copied before that existed lacks this)
+grant update (sent_at) on app.outbox to outbox_writer;
 SQL
 
 as_n8n=$(printf '%s' "$direct" | sed -E "s#^(postgres(ql)?://)[^@/]*@#\\1n8n:$pw@#")

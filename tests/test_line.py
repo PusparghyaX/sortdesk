@@ -1,10 +1,13 @@
 """The LINE chat: which events get a reply, what the cards hold, and who may call the endpoints."""
 
+import os
+import uuid
 from datetime import datetime
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from sortdesk_app import api, line, tools
+from sortdesk_app import api, line, outbox, tools
 from sortdesk_app.agent import BANGKOK
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -236,3 +239,108 @@ def test_a_long_alert_shows_five_trucks_and_counts_the_rest():
     body = str(card["contents"]["body"])
     assert "ปลายทาง4" in body and "ปลายทาง5" not in body and "และอีก 3 คัน" in body
     assert card["altText"].endswith("และอีก 3 คัน ดูได้บนบอร์ด")
+
+
+def test_an_alert_gives_the_first_cause_the_data_shows():
+    stop = {
+        "code": "sorter_down",
+        "parcels": 900,
+        "facts": {"from": "19:55", "to": None, "minutes": 45},
+        "source": "kpi.sorter_outage",
+    }
+    absent = {**stop, "code": "short_staffed", "facts": {"role": "induct", "present": 4, "planned": 6}}
+    card = str(line.alert_message([{**LATE, "causes": [stop, absent]}], AS_OF, BOARD))
+    assert "สาเหตุ: ซอร์เตอร์หยุดตั้งแต่ 19:55" in card and "4 จาก 6" not in card
+
+
+REPORT = {
+    "shift_start": datetime(2026, 12, 13, 15, 0, tzinfo=BANGKOK),
+    "shift_end": datetime(2026, 12, 13, 23, 0, tzinfo=BANGKOK),
+    "as_of": datetime(2026, 12, 13, 23, 0, tzinfo=BANGKOK),
+    "received": 70123,
+    "dispatched": 51000,
+    "backlog": 40321,
+    "staffing_gaps": ["ป้อนสายพาน 4/6 คน"],
+    "late_trucks": [
+        {
+            "trip_id": i,
+            "destination": f"ปลายทาง{i}",
+            "late_minutes": 25,
+            "causes": [{"text": "ซอร์เตอร์หยุด 35 นาที", "source": "kpi.sorter_outage"}] if i else [],
+        }
+        for i in range(7)
+    ],
+    "moves": [{"from_role": "manual_sort", "to_role": "induct", "people": 1}],
+}
+
+
+def test_the_shift_report_is_one_card_within_lines_limits():
+    card = line.report_message(REPORT, BOARD)
+    body = str(card["contents"]["body"])
+    assert "สรุปกะ 15:00–23:00" in body and "70,123 ชิ้น" in body and "7 เที่ยว" in body
+    assert "คัดมือ → ป้อนสายพาน 1 คน" in body and "ข้อมูลจำลอง" in body
+    assert "ปลายทาง4" in body and "ปลายทาง5" not in body and "และอีก 2 คัน" in body
+    assert "ข้อมูลที่มีไม่ได้บอกสาเหตุ" in body  # a late truck without a cause says so
+    assert len(card["altText"]) <= 400
+    quiet = str(line.report_message({**REPORT, "late_trucks": [], "moves": [], "staffing_gaps": []}, None)["contents"])
+    assert quiet.count("ไม่มี") == 2 and "คนน้อยกว่าแผน" not in quiet
+
+
+def test_a_confirmed_message_goes_out_word_for_word_with_when_it_was_confirmed():
+    sent = line.confirmed_message("ณ 20:40 ขอให้ย้ายคัดมือ 1 คนไปป้อนสายพาน", AS_OF)
+    assert sent["text"].startswith("ณ 20:40 ขอให้ย้ายคัดมือ 1 คนไปป้อนสายพาน\n")
+    assert "20:40 น." in sent["text"] and "ข้อมูลจำลอง" in sent["text"]
+
+
+def test_n8n_gets_the_unsent_messages_and_reports_them_sent(client, monkeypatch):
+    row = {"outbox_id": 4, "message": "ย้าย 1 คน", "approved_at": AS_OF, "retry_key": "k"}
+    marked = []
+    monkeypatch.setattr(api.outbox, "unsent", lambda: [row])
+    monkeypatch.setattr(api.outbox, "mark_sent", lambda i: marked.append(i) or True)
+    [got] = client.get("/api/line/outbox", headers=AUTH).json()
+    assert (got["outbox_id"], got["retry_key"]) == (4, "k") and got["messages"][0]["text"].startswith("ย้าย 1 คน")
+    assert client.post("/api/line/outbox/4/sent", headers=AUTH).json() == {"marked": True} and marked == [4]
+
+
+def test_the_sending_endpoints_need_the_token_too(client):
+    assert client.get("/api/line/outbox").status_code == 401
+    assert client.post("/api/line/outbox/4/sent").status_code == 401
+    assert client.get("/api/line/summary").status_code == 401
+
+
+@pytest.mark.db
+def test_a_confirmed_message_is_offered_until_it_is_marked_and_keeps_its_retry_key():
+    dsn = os.environ.get("SORTDESK_DSN", "postgresql://postgres:postgres@localhost:5432/sortdesk")
+    try:
+        admin = psycopg.connect(dsn, autocommit=True)
+        admin.execute("select 1 from app.outbox limit 1")
+    except psycopg.Error as exc:
+        pytest.skip(f"no database: {type(exc).__name__}")
+    mine = lambda: [r for r in outbox.unsent(1000) if r["outbox_id"] == made]  # noqa: E731
+    try:
+        made = outbox.add("test-line-send", "ทดสอบ")
+        [first], [again] = mine(), mine()
+        assert first["message"] == "ทดสอบ" and first["retry_key"] == again["retry_key"]
+        assert uuid.UUID(first["retry_key"])
+        assert outbox.mark_sent(made) is True and mine() == []
+        assert outbox.mark_sent(made) is False
+        admin.execute(
+            "update app.outbox set sent_at = null, approved_at = now() - interval '13 hours' where outbox_id = %s",
+            (made,),
+        )
+        assert mine() == []  # too old to be news, and LINE would soon forget the key
+    finally:
+        admin.execute("delete from app.outbox where thread_id = 'test-line-send'")
+        admin.close()
+
+
+@pytest.mark.db
+def test_the_report_is_about_the_last_shift_that_ended(client, monkeypatch):
+    monkeypatch.setattr(api, "now", lambda: datetime(2026, 12, 1, 23, 0, tzinfo=BANGKOK))
+    got = client.get("/api/line/summary", headers=AUTH)
+    if got.status_code == 503:
+        pytest.skip("no database with the KPI models")
+    assert got.json()["shift_end"] == "2026-12-01T23:00:00+07:00"
+    assert "สรุปกะ 15:00–23:00" in got.json()["messages"][0]["altText"]
+    monkeypatch.setattr(api, "now", lambda: datetime(2026, 12, 1, 22, 59, tzinfo=BANGKOK))
+    assert client.get("/api/line/summary", headers=AUTH).json()["shift_end"] == "2026-12-01T15:00:00+07:00"

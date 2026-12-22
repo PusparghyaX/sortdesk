@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sortdesk_app import api, outbox, tools
 from sortdesk_app.agent import BANGKOK, answer, build_graph
 from sortdesk_app.assistant import ModelError
-from sortdesk_app.planner import Move
+from sortdesk_app.planner import NOTHING_COMING, Move
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
 TRIP: tools.TripRisk = {
@@ -160,7 +160,13 @@ def test_a_database_error_is_reported_not_crashed(client, monkeypatch):
     assert "QueryCanceled" in r.json()["detail"]
 
 
+# 7,000 parcels in front of this truck's last one, and three people sort 5,100 of them by its cut-off
+DUE = {"cutoff": datetime(2026, 12, 13, 21, 40, tzinfo=BANGKOK), "waiting": 3500, "ahead": 7000}
+
+
 def suggest(client, monkeypatch, queues):
+    trucks = [DUE] if queues["induct"] else []
+    monkeypatch.setattr(api.tools, "outlook", lambda conn, as_of: {**NOTHING_COMING, "trucks": trucks})
     monkeypatch.setattr(api.tools, "queues", lambda conn, as_of: queues)
     monkeypatch.setattr(api.tools, "heads", lambda conn, as_of: {"unload": 4, "induct": 3, "manual_sort": 2})
     return client.post("/api/moves", json={"as_of": "2026-12-13T20:40"}).json()
@@ -198,7 +204,16 @@ def test_a_stage_that_stays_behind_is_named(client, monkeypatch):
     assert "ขนลงยังต้องใช้" in s["text"]
 
 
+def test_the_suggestion_says_what_it_saves(client, monkeypatch):
+    s = suggest(client, monkeypatch, BEHIND)
+    assert s["missed_before"] == 950 and s["missed_after"] < 950
+    assert f"ลดจาก 950 เหลือ {s['missed_after']:,} ชิ้น" in s["text"]
+    assert s["until"] == SHIFT_END.isoformat()
+    assert [step["at"][11:16] for step in s["steps"]] == ["20:40", "21:40", "22:40"]
+
+
 def test_a_time_without_staff_data_is_not_called_fine(client, monkeypatch):
+    monkeypatch.setattr(api.tools, "outlook", lambda conn, as_of: NOTHING_COMING)
     monkeypatch.setattr(api.tools, "queues", lambda conn, as_of: {"unload": 0, "induct": 0, "manual_sort": 0})
     monkeypatch.setattr(api.tools, "heads", lambda conn, as_of: {})
     s = client.post("/api/moves", json={"as_of": "2027-03-01T20:40"}).json()

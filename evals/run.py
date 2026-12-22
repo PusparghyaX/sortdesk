@@ -7,7 +7,9 @@ most at risk of missing its cut-off: the one the desk's estimate (sorted at the 
 its last 15 running minutes, in the order parcels arrived) puts first, recomputed here from the
 raw scans with the same rule (tools.on_time). A question passes when the reply kind is
 right and, for an answer, it names the destination, states each value within 1%, has
-every number traced to a tool and cites its tables. pass@1 is the share that passes on
+every number traced to a tool and cites its tables. A "causes" question also checks the causes the
+reply gives against the simulator's answer key, which the agent cannot read: every one must be in the
+key for that truck, at least one when the key has any, and none when it has none. pass@1 is the share that passes on
 the first try; pass^k (--trials k) the share that passes all k, as in tau-bench.
 """
 
@@ -21,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 import psycopg
+from causes import CODE
 from langgraph.checkpoint.memory import InMemorySaver
 from psycopg.rows import dict_row
 from sortdesk_app import api, tools
@@ -121,6 +124,15 @@ where state = 'down' and start_ts < %(as_of)s and end_ts > %(start)s
 """
 
 
+# the incidents the answer key blames for parcels of these trucks that missed them
+CAUSE_TRUTH = """
+select p.promised_trip_id as trip_id, array_agg(distinct i.type::text) as types
+from truth.parcel_cause c join truth.incident i using (incident_id) join ops.parcel p using (parcel_id)
+where p.promised_trip_id = any(%(trips)s)
+group by 1
+"""
+
+
 def by_risk(conn, as_of: datetime, trucks: list[dict]) -> list[dict]:
     """The trucks most at risk first, each with its on_time state, from the raw scans."""
     start = tools.shift_start(as_of)
@@ -145,6 +157,9 @@ def truth_for(conn, as_of: datetime) -> dict:
     heads = {r["role"]: r["heads"] for r in conn.execute(HEADS_TRUTH, args)}
     values = {f"queue.{k}": v for k, v in queues.items()} | {f"heads.{k}": v for k, v in heads.items()}
     trucks = conn.execute(TRUCK_TRUTH, args).fetchall()
+    key = {r["trip_id"]: {CODE[t] for t in r["types"]}
+           for r in conn.execute(CAUSE_TRUTH, {"trips": [t["trip_id"] for t in trucks]})}  # fmt: skip
+    trucks = [{**t, "causes": sorted(key.get(t["trip_id"], set()))} for t in trucks]
     return {"trucks": trucks, "risk": by_risk(conn, as_of, trucks), "floor": values}
 
 
@@ -157,7 +172,8 @@ def expected(case: dict, truth: dict) -> tuple[str, dict[str, object], list[str]
         question = question.replace("{hub}", truck["name_en" if question.isascii() else "name_th"])
         source = {**truck, "cutoff": truck["cutoff"].astimezone(BANGKOK).strftime("%H:%M")}
         names = [truck["name_th"], truck["name_en"]]
-    return question, {field: source[field] for field in want.get("values", [])}, names
+    fields = want.get("values", []) + (["causes"] if want.get("causes") else [])
+    return question, {field: source[field] for field in fields}, names
 
 
 def states(answer: dict, field: str, value: object, names: list[str]) -> bool:
@@ -180,6 +196,18 @@ def states(answer: dict, field: str, value: object, names: list[str]) -> bool:
     return False
 
 
+def wrong_causes(answer: dict, key: list[str]) -> list[str]:
+    given = answer["causes"]
+    if not key:
+        return [f"named {given}, the key has no cause"] if given else []
+    if not given:
+        return [f"no cause named, the key has {key}"]
+    wrong = [f"cause {c} is not in the key {key}" for c in given if c not in key]
+    # the numbers that show the cause have to be in the text, not only its name
+    return wrong if any("สาเหตุ " in n["source"] or "(cause " in n["source"] for n in answer["numbers"]) else [
+        *wrong, "no figure given for the cause"]  # fmt: skip
+
+
 def failures(case: dict, answer: dict, values: dict, names: list[str]) -> list[str]:
     want = case["expect"]["kind"]
     if answer["model"] is None:
@@ -190,7 +218,10 @@ def failures(case: dict, answer: dict, values: dict, names: list[str]) -> list[s
         return [f"kind {answer['kind']}, expected {want}"]
     if want != "answer":
         return []
-    wrong = [f"{f} {v} not stated" for f, v in values.items() if not states(answer, f, v, names)]
+    figures = {f: v for f, v in values.items() if f != "causes"}
+    wrong = [f"{f} {v} not stated" for f, v in figures.items() if not states(answer, f, v, names)]
+    if "causes" in values:
+        wrong += wrong_causes(answer, values["causes"])
     if case["expect"].get("name") and not any(n in answer["text"] for n in names):
         wrong.append(f"destination {names[0]} not named")
     if "kpi." not in answer["source"]:
@@ -240,7 +271,7 @@ def run_once(name: str, ask, case: dict, question: str) -> tuple[dict, float, Re
 
 
 def record(recordings: list, case: dict, question: str, answer: dict, rec: Recorder) -> None:
-    trips = [{**t, "cutoff": t["cutoff"].isoformat()} for t in rec.trips or []]
+    trips = json.loads(json.dumps(rec.trips or [], default=lambda at: at.isoformat()))
     recordings.append(
         {"id": case["id"], "question": question, "as_of": case["as_of"], "turns": rec.turns,
          "trips": trips, "floor": rec.floor, "kind": answer["kind"], "text": answer["text"]}
@@ -255,7 +286,7 @@ def run_case(case: dict, truth: dict, model: tuple, trials: int, recordings: lis
         tries.append(failures(case, answer, values, names))
         seconds.append(round(took, 1))
         # every trial is kept, so a failure can be read afterwards instead of guessed at
-        keep = {k: answer[k] for k in ("kind", "text", "model", "source", "numbers")}
+        keep = {k: answer[k] for k in ("kind", "text", "model", "source", "numbers", "causes")}
         kept.append(keep | {"model_calls": len(rec.turns)})
     if recordings is not None and case["id"] in RECORDED and answer["model"]:
         record(recordings, case, question, answer, rec)
@@ -279,13 +310,14 @@ def summary(results: list[dict], trials: int) -> str:
 
 def write_truth(cases: list[dict], truths: dict) -> None:
     with open(HERE / "truth.csv", "w", newline="", encoding="utf-8") as f:
-        out = csv.writer(f)
+        out = csv.writer(f, lineterminator="\n")
         out.writerow(["id", "as_of", "question", "field", "value"])
         for case in cases:
             question, values, names = expected(case, truths[case["as_of"]])
             named = [("destination", names[0])] if case["expect"].get("name") else []
             for field, value in named + list(values.items()):
-                out.writerow([case["id"], case["as_of"], question, field, value])
+                shown = " ".join(value) or "none" if field == "causes" else value
+                out.writerow([case["id"], case["as_of"], question, field, shown])
 
 
 def main() -> None:

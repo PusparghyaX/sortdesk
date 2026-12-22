@@ -21,6 +21,7 @@ grant select on all tables in schema kpi to agent_ro;
 
 grant usage on schema app to outbox_writer;
 grant select, insert, delete on app.outbox to outbox_writer;
+grant update (sent_at) on app.outbox to outbox_writer;
 
 alter role agent_ro set statement_timeout = '5s';
 alter role agent_ro set default_transaction_read_only = on;

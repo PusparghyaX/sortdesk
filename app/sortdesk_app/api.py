@@ -21,10 +21,10 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field, StrictBool
 
-from . import db, limits, line, outbox, summary, tools
+from . import causes, db, limits, line, outbox, summary, tools
 from .agent import BANGKOK, Floor, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
-from .planner import Move, after_moves
+from .planner import Move, Outlook, Step, after_moves
 
 app = FastAPI(title="sortdesk")
 log = logging.getLogger(__name__)
@@ -32,7 +32,12 @@ log = logging.getLogger(__name__)
 
 def _lookup(as_of: datetime, hours: int, limit: int) -> list[tools.TripRisk]:
     with db.connect() as conn:
-        return tools.trips_by_risk(conn, as_of, hours=hours, limit=limit)
+        trips = tools.trips_by_risk(conn, as_of, hours=hours, limit=limit)
+        behind = [t for t in trips if t.get("on_time") in ("late", "stopped", "tight")]
+        found = causes.causes_for(conn, as_of, [t["trip_id"] for t in behind])
+    for trip in behind:
+        trip["causes"] = found[trip["trip_id"]]
+    return trips
 
 
 def _staffing(as_of: datetime) -> Floor:
@@ -41,6 +46,11 @@ def _staffing(as_of: datetime) -> Floor:
         counted = tools.confirmed_moves(conn, as_of)
     confirmed = [m for moves in counted for m in moves]
     return {"queues": queues, "heads": after_moves(heads, confirmed), "confirmed": confirmed, "seen": len(counted)}
+
+
+def _outlook(as_of: datetime) -> Outlook:
+    with db.connect() as conn:
+        return tools.outlook(conn, as_of)
 
 
 def _queue(thread_id: str, message: str, effect: outbox.Effect | None) -> int:
@@ -57,9 +67,9 @@ def configured_model() -> tuple[str, Model] | None:
 
 _checkpoints = InMemorySaver()
 model = configured_model()
-graph = build_graph(_lookup, _staffing, _queue, _checkpoints, model)
+graph = build_graph(_lookup, _staffing, _queue, _checkpoints, model, _outlook)
 # answers from fixed queries when the model cannot be reached, e.g. the free quota is used up
-plain_graph = build_graph(_lookup, _staffing, _queue, _checkpoints)
+plain_graph = build_graph(_lookup, _staffing, _queue, _checkpoints, outlook=_outlook)
 NO_MODEL_NOTE = {
     "th": "(โมเดลตอบไม่ได้ตอนนี้ จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)",
     "en": "(The model can't answer right now, so this answer comes from a fixed query.)",
@@ -95,6 +105,7 @@ class AskResponse(BaseModel):
     model: str | None
     kind: str
     numbers: list[Number]
+    causes: list[str]
     simulated: bool
     thread_id: str
     draft: str | None  # waiting for approval when not null
@@ -110,6 +121,10 @@ class MovesResponse(BaseModel):
     moves: list[Move]
     queues: dict[str, int]
     heads: dict[str, int]
+    steps: list[Step]
+    missed_before: int
+    missed_after: int
+    until: str | None
     source: str
     model: str | None
     simulated: bool
@@ -306,8 +321,8 @@ def overview(as_of: datetime) -> Overview:
     )
 
 
-# The LINE chat. n8n checks LINE's signature and sends the replies (see integrations/n8n);
-# these two endpoints only answer n8n, which sends the shared SORTDESK_BOT_TOKEN. Unset, they
+# LINE. n8n checks LINE's signature and does all the sending (see integrations/n8n);
+# these endpoints only answer n8n, which sends the shared SORTDESK_BOT_TOKEN. Unset, they
 # do not exist.
 BOT_TOKEN = os.environ.get("SORTDESK_BOT_TOKEN", "").strip()
 # the page the cards' button opens
@@ -391,6 +406,58 @@ def line_alerts(
     at = now()
     trips, card = _alerts(at, skipped, lang)
     return LineAlerts(as_of=at.isoformat(), trip_ids=[t["trip_id"] for t in trips], messages=[card] if card else [])
+
+
+class LineConfirmed(BaseModel):
+    outbox_id: int
+    retry_key: str  # sent to LINE as X-Line-Retry-Key
+    messages: list[dict[str, Any]]
+
+
+@app.get("/api/line/outbox")
+def line_outbox(authorization: str | None = Header(default=None)) -> list[LineConfirmed]:
+    """The messages a lead has confirmed on the board and LINE has not had yet."""
+    _bot(authorization)
+    try:
+        rows = outbox.unsent()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    return [
+        LineConfirmed(
+            outbox_id=r["outbox_id"],
+            retry_key=r["retry_key"],
+            messages=[line.confirmed_message(r["message"], r["approved_at"])],
+        )
+        for r in rows
+    ]
+
+
+@app.post("/api/line/outbox/{outbox_id}/sent")
+def line_outbox_sent(outbox_id: int, authorization: str | None = Header(default=None)) -> dict[str, bool]:
+    """n8n reports that LINE accepted the message."""
+    _bot(authorization)
+    try:
+        return {"marked": outbox.mark_sent(outbox_id)}
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"บันทึกไม่สำเร็จ: {type(exc).__name__}") from exc
+
+
+class LineReport(BaseModel):
+    shift_end: str
+    messages: list[dict[str, Any]]
+
+
+@app.get("/api/line/summary")
+def line_summary(authorization: str | None = Header(default=None)) -> LineReport:
+    """The report of the last shift that has ended, as one card."""
+    _bot(authorization)
+    ended, _ = summary.shift_period(now() + timedelta(microseconds=1))  # at 23:00 sharp the evening has ended
+    try:
+        with db.connect() as conn:
+            report = summary.end_of_shift(conn, ended)
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    return LineReport(shift_end=ended.isoformat(), messages=[line.report_message(report, BOARD_URL)])
 
 
 @app.get("/api/outbox")

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 from sortdesk_app import api, db, outbox, tools
 from sortdesk_app.agent import BANGKOK
+from sortdesk_app.planner import NOTHING_COMING, after_moves
 
 pytestmark = pytest.mark.db
 
@@ -157,6 +158,9 @@ def test_outbox_role_can_only_use_the_outbox(conn):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             writer.execute("select 1 from kpi.truck limit 1")
         writer.rollback()
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):  # it marks a message as sent, never rewords one
+            writer.execute("update app.outbox set message = 'y'")
+        writer.rollback()
 
 
 @pytest.fixture
@@ -178,6 +182,12 @@ def test_a_move_is_confirmed_once_and_then_counts_for_the_rest_of_the_shift(clea
     heads = {"unload": 4, "induct": 3, "manual_sort": 2}
     monkeypatch.setattr(api.tools, "queues", lambda c, at: {"unload": 0, "induct": 7000, "manual_sort": 0})
     monkeypatch.setattr(api.tools, "heads", lambda c, at: heads)
+    due = {"waiting": 3500, "ahead": 7000}  # a truck an hour away, which three people at the belt cannot make
+    monkeypatch.setattr(
+        api.tools,
+        "outlook",
+        lambda c, at: {**NOTHING_COMING, "trucks": [{**due, "cutoff": at + timedelta(hours=1)}]},
+    )
     client = TestClient(api.app)
 
     def suggest(at):
@@ -190,8 +200,7 @@ def test_a_move_is_confirmed_once_and_then_counts_for_the_rest_of_the_shift(clea
     assert confirm(first).status_code == 200
     assert confirm(second).status_code == 409
     after = suggest("2031-01-05T22:59")
-    # 7,000 parcels need one person from manual sort and one from unloading
-    assert after["heads"] == {"unload": 3, "induct": 5, "manual_sort": 1}
+    assert after["heads"] == after_moves(heads, first["moves"]) != heads
     assert suggest("2031-01-05T23:00")["heads"] == heads
     # before the confirmation nothing of it is known, but it can no longer be contradicted
     earlier = suggest("2031-01-05T20:00")
@@ -260,11 +269,12 @@ def test_trucks_that_will_miss_their_cut_off_come_first(conn):
 
 
 @pytest.mark.parametrize("hhmm", ["18:00", "20:10", "20:40", "21:00", "23:30"])
-def test_the_evals_answer_key_ranks_the_trucks_as_the_agent_does(conn, hhmm):
+def test_the_evals_answer_key_ranks_the_trucks_as_the_agent_does(conn, hhmm, monkeypatch):
     # the eval recomputes the estimate from the raw scans; both must put the same truck first
     import importlib.util
     from pathlib import Path
 
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "evals"))  # it imports evals/causes.py
     spec = importlib.util.spec_from_file_location("eval_run", Path(__file__).parents[1] / "evals" / "run.py")
     assert spec and spec.loader
     run = importlib.util.module_from_spec(spec)

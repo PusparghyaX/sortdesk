@@ -11,8 +11,10 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from .agent import lang_of
+from .agent import BANGKOK, lang_of
 from .assistant import Number
+from .causes import words as cause_words
+from .summary import ROLES_TH, Summary
 from .tools import TripRisk
 
 Message = dict[str, Any]
@@ -38,6 +40,7 @@ WORDS: dict[str, dict[str, str]] = {
         "finish": "คาดว่าคัดเสร็จ {0}",
         "stopped": "สายพานหยุด ยังประมาณเวลาเสร็จไม่ได้",
         "waiting": "รอคัด {0} ชิ้น",
+        "why": "สาเหตุ: {0}",
         "help": (
             "ถามเรื่องรถและคิวของกะนี้ได้เลยครับ เช่น รถคันไหนเสี่ยงที่สุด หรือ รถไปเชียงใหม่รอคัดกี่ชิ้น\n\n"
             "พิมพ์ แจ้งเตือน เพื่อดูรถที่เสี่ยงตอนนี้\n"
@@ -62,6 +65,7 @@ WORDS: dict[str, dict[str, str]] = {
         "finish": "sorted by about {0}",
         "stopped": "the sorter has stopped, no finish time yet",
         "waiting": "{0} parcels waiting",
+        "why": "Why: {0}",
         "help": (
             "Ask about this shift's trucks and queues, for example: which truck is most at risk, "
             "or how many parcels the Chiang Mai truck still has waiting.\n\n"
@@ -234,6 +238,16 @@ def alert_message(trips: list[TripRisk], as_of: datetime, board_url: str | None,
                 "color": MUTE,
                 "wrap": True,
             },
+            *(
+                {
+                    "type": "text",
+                    "text": words["why"].format(cause_words(c, lang)),
+                    "size": "xs",
+                    "color": MUTE,
+                    "wrap": True,
+                }
+                for c in trip.get("causes", [])[:1]
+            ),
         ]
     if len(trips) > SHOWN_TRUCKS:
         more = words["more_trucks"].format(len(trips) - SHOWN_TRUCKS)
@@ -247,6 +261,62 @@ def alert_message(trips: list[TripRisk], as_of: datetime, board_url: str | None,
         "altText": words["alert_alt"].format(names)[:ALT_MAX],
         "contents": _bubble([title, *rows], lang, as_of.isoformat(), board_url),
         "quickReply": _quick(lang),
+    }
+
+
+def confirmed_message(message: str, approved_at: datetime) -> Message:
+    """A message exactly as the lead confirmed it on the board, with when that was."""
+    at = _hhmm(approved_at.astimezone(BANGKOK))
+    return {"type": "text", "text": f"{message}\n\nหัวหน้ากะยืนยันเมื่อ {at} น. · ข้อมูลจำลอง"[:TEXT_MAX]}
+
+
+def _row(label: str, value: str, color: str = INK) -> dict[str, Any]:
+    return {
+        "type": "box",
+        "layout": "baseline",
+        "spacing": "sm",
+        "contents": [
+            {"type": "text", "text": label, "size": "sm", "color": MUTE, "flex": 4},
+            {"type": "text", "text": value, "size": "sm", "color": color, "flex": 5, "align": "end", "wrap": True},
+        ],
+    }
+
+
+def report_message(report: Summary, board_url: str | None) -> Message:
+    """The end-of-shift report as one card. Thai only, like the summary it is built from."""
+    period = f"{_hhmm(report['shift_start'].astimezone(BANGKOK))}–{_hhmm(report['shift_end'].astimezone(BANGKOK))}"
+    late = report["late_trucks"]
+    body: list[dict[str, Any]] = [
+        {"type": "text", "text": f"สรุปกะ {period}", "weight": "bold", "size": "md", "color": INK},
+        _row("เข้า", f"{report['received']:,} ชิ้น"),
+        _row("ออก", f"{report['dispatched']:,} ชิ้น"),
+        _row("ค้างในศูนย์", f"{report['backlog']:,} ชิ้น"),
+        _row("รถออกช้า", f"{len(late)} เที่ยว" if late else "ไม่มี", RED if late else INK),
+    ]
+    if report["staffing_gaps"]:
+        body.append(_row("คนน้อยกว่าแผน", ", ".join(report["staffing_gaps"])))
+    moves = ", ".join(
+        f"{ROLES_TH[m['from_role']]} → {ROLES_TH[m['to_role']]} {m['people']} คน" for m in report["moves"]
+    )
+    body.append(_row("ย้ายคนที่ยืนยัน", moves or "ไม่มี"))
+    if late:
+        body.append({"type": "separator"})
+    for truck in late[:SHOWN_TRUCKS]:
+        why = "; ".join(c["text"] for c in truck["causes"]) or "ข้อมูลที่มีไม่ได้บอกสาเหตุ"
+        head = f"รถไป{truck['destination']} ช้า {truck['late_minutes']} นาที"
+        body += [
+            {"type": "text", "text": head, "size": "sm", "color": INK, "wrap": True},
+            {"type": "text", "text": why, "size": "xs", "color": MUTE, "wrap": True, "margin": "xs"},
+        ]
+    if len(late) > SHOWN_TRUCKS:
+        more = WORDS["th"]["more_trucks"].format(len(late) - SHOWN_TRUCKS)
+        body.append({"type": "text", "text": more, "size": "xs", "color": FAINT})
+    alt = f"สรุปกะ {period}: เข้า {report['received']:,} ออก {report['dispatched']:,} ค้าง {report['backlog']:,} ชิ้น"
+    return {
+        "type": "flex",
+        "altText": f"{alt} รถออกช้า {len(late)} เที่ยว"[:ALT_MAX],
+        "contents": _bubble(body, "th", report["as_of"].astimezone(BANGKOK).isoformat(), board_url),
+        "quickReply": _quick("th"),
     }
 
 

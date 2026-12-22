@@ -4,7 +4,7 @@ DEMO_DAYS ?= 14
 
 WEB = docker compose run --rm web
 
-.PHONY: web web-check build db data data-small data-demo kpi app demo demo-db demo-indexes down lint test check eval
+.PHONY: web web-check build db data data-small data-demo kpi app demo demo-db demo-indexes down lint test check eval eval-causes eval-planner
 
 build:         ## the image with all Python dependencies
 	docker compose build dev
@@ -47,6 +47,7 @@ demo-indexes: db  ## add the lookup indexes to a demo database copied before the
 	sh deploy/add-demo-indexes.sh
 
 line: db web   ## the app, n8n and a tunnel for LINE (needs the LINE values in .env)
+	docker compose exec -T db psql -U postgres -d sortdesk -v ON_ERROR_STOP=1 -q < db/init/02_roles.sql
 	docker compose --profile line up -d --build app n8n tunnel
 	@sh integrations/n8n/tunnel-url.sh
 
@@ -62,5 +63,11 @@ test: web
 
 eval: db       ## the 30 questions against the real model (needs .env; uses quota)
 	docker compose run --rm eval python evals/run.py
+
+eval-causes: db ## the causes the desk names against the answer key (all 28 days, no model)
+	docker compose run --rm eval python evals/causes.py
+
+eval-planner:  ## the staffing plan against the old rule and no moves, in the simulator (minutes, no model)
+	$(RUN) python evals/planner.py
 
 check: lint test

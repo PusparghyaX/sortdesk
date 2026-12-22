@@ -1,0 +1,106 @@
+[
+ {
+  "case": "12.12 peak, seed 7",
+  "from": "2026-12-12",
+  "to": "2026-12-14",
+  "seed": 7,
+  "policies": {
+   "none": {
+    "promised": 418045,
+    "missed": 57294,
+    "on_time_pct": 86.3,
+    "people_moved": 0
+   },
+   "rule": {
+    "promised": 418045,
+    "missed": 51590,
+    "on_time_pct": 87.7,
+    "people_moved": 15
+   },
+   "plan": {
+    "promised": 418045,
+    "missed": 46009,
+    "on_time_pct": 89.0,
+    "people_moved": 17
+   }
+  }
+ },
+ {
+  "case": "12.12 peak, seed 11",
+  "from": "2026-12-12",
+  "to": "2026-12-14",
+  "seed": 11,
+  "policies": {
+   "none": {
+    "promised": 429015,
+    "missed": 83803,
+    "on_time_pct": 80.5,
+    "people_moved": 0
+   },
+   "rule": {
+    "promised": 429015,
+    "missed": 90362,
+    "on_time_pct": 78.9,
+    "people_moved": 30
+   },
+   "plan": {
+    "promised": 429015,
+    "missed": 81764,
+    "on_time_pct": 80.9,
+    "people_moved": 13
+   }
+  }
+ },
+ {
+  "case": "12.12 peak, seed 23",
+  "from": "2026-12-12",
+  "to": "2026-12-14",
+  "seed": 23,
+  "policies": {
+   "none": {
+    "promised": 380378,
+    "missed": 55432,
+    "on_time_pct": 85.4,
+    "people_moved": 0
+   },
+   "rule": {
+    "promised": 380378,
+    "missed": 44238,
+    "on_time_pct": 88.4,
+    "people_moved": 32
+   },
+   "plan": {
+    "promised": 380378,
+    "missed": 39373,
+    "on_time_pct": 89.6,
+    "people_moved": 24
+   }
+  }
+ },
+ {
+  "case": "ordinary week, seed 7",
+  "from": "2026-12-02",
+  "to": "2026-12-09",
+  "seed": 7,
+  "policies": {
+   "none": {
+    "promised": 796780,
+    "missed": 32602,
+    "on_time_pct": 95.9,
+    "people_moved": 0
+   },
+   "rule": {
+    "promised": 796780,
+    "missed": 30289,
+    "on_time_pct": 96.2,
+    "people_moved": 85
+   },
+   "plan": {
+    "promised": 796780,
+    "missed": 20329,
+    "on_time_pct": 97.4,
+    "people_moved": 66
+   }
+  }
+ }
+]

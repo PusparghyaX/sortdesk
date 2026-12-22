@@ -144,7 +144,7 @@ create table if not exists truth.parcel_cause (
   incident_id int not null references truth.incident
 );
 
--- Messages the shift lead approved. Nothing delivers them yet (sent_at stays null).
+-- Messages the shift lead approved. sent_at is set once n8n has pushed one to LINE.
 create table if not exists app.outbox (
   outbox_id   bigint generated always as identity primary key,
   thread_id   text not null unique,   -- one approval pause can queue one message

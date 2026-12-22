@@ -22,6 +22,7 @@ alter default privileges in schema kpi grant select on tables to agent_ro;
 
 grant usage on schema app to outbox_writer;
 grant select, insert on app.outbox to outbox_writer;
+grant update (sent_at) on app.outbox to outbox_writer;  -- a message can be marked sent, never reworded
 
 grant usage on schema ref, ops, mart, kpi, truth to eval_ro;
 grant select on all tables in schema ref, ops, mart, kpi, truth to eval_ro;
