@@ -125,8 +125,8 @@ export type Board = {
   outages: Outage[]
   /** events of the shift to the second: [seconds after the shift start, count] */
   ticks: Record<"arrive" | "unload" | "induct" | "sort" | "depart", [number, number][]>
-  /** what the chart's targets come from: the hourly forecast, and the trucks planned to leave */
-  plan?: { hours: { hour: string; parcels: number }[]; trucks: { planned_departure: string; promised: number }[] }
+  /** waiting to be sorted every 5 minutes through the whole of the same shift yesterday */
+  yesterday?: number[]
 }
 /** An inbound truck at a dock with parcels still on it, or one due soon. Times after `as_of` are null. */
 export type InboundTruck = {

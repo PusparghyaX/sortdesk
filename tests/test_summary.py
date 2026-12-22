@@ -255,10 +255,11 @@ def test_the_shift_board_steps_every_five_minutes_and_ends_at_the_summary(conn):
         assert b["waiting"] - a["waiting"] == (b["received"] - a["received"]) - (b["sorted"] - a["sorted"])
     assert set(board["planned_heads"]) >= {"unload", "induct", "manual_sort"}
     assert all(start <= o["start"] <= o["end"] <= MID_SHIFT for o in board["outages"])
-    # the targets come from plans: an hourly forecast covering the shift, trucks planned inside it
-    hours = [h["hour"] for h in board["plan"]["hours"]]
-    assert hours and hours[0] <= start < end <= hours[-1] + timedelta(hours=1)
-    assert all(start < t["planned_departure"] <= end and t["promised"] >= 0 for t in board["plan"]["trucks"])
+    # yesterday's line is the whole of the same shift a day before, as its own board had it at the end
+    day = timedelta(days=1)
+    before = tools.shift_board(conn, end - day, start - day, end - day)
+    assert board["yesterday"] == [p["waiting"] for p in before["flow"]]
+    assert len(board["yesterday"]) == 8 * 12 + 1
 
 
 @pytest.mark.db
