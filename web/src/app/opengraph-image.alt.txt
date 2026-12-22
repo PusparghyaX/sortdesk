@@ -1,1 +1,1 @@
-sortdesk: a control desk for a parcel sort center
+sortdesk: know which truck will miss its cut-off, why, and who to move. Synthetic data. 89.0% of parcels on their truck with the CP-SAT plan, 165 of 212 late-truck causes right, 32 of 34 agent evals passed in all 3 trials.
