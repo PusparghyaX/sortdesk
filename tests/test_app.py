@@ -268,3 +268,39 @@ def test_a_model_that_cannot_be_reached_still_gets_an_answer_from_the_data(clien
     )
     a = ask(client)
     assert a["model"] is None and "812" in a["text"] and api.NO_MODEL_NOTE["th"] in a["text"]
+
+
+@pytest.mark.parametrize("year", ["0001", "1999", "2101", "9999"])
+def test_a_time_outside_the_calendar_we_can_count_in_is_refused(client, year):
+    at = f"{year}-12-31T23:59"
+    assert client.post("/api/ask", json={"question": "?", "as_of": at}).status_code == 422
+    assert client.post("/api/moves", json={"as_of": at}).status_code == 422
+    for path in ("overview", "summary", "hourly"):
+        assert client.get(f"/api/{path}", params={"as_of": at}).status_code == 422
+
+
+def test_half_an_emoji_in_a_question_is_not_an_error(client):
+    body = b'{"question": "\\ud83d late?", "as_of": "2026-12-13T20:40"}'
+    r = client.post("/api/ask", content=body, headers={"content-type": "application/json"})
+    assert r.status_code == 200 and r.json()["question"].endswith(" late?")
+
+
+def kept():
+    return {thread for thread in api._checkpoints.storage if api._checkpoints.storage[thread]}
+
+
+def test_only_answers_that_wait_for_the_lead_stay_in_memory(client, monkeypatch):
+    before = kept()
+    waiting = ask(client)["thread_id"]
+    assert kept() - before == {waiting}
+    decide(client, waiting, False)
+    monkeypatch.setattr(api.tools, "trips_by_risk", lambda *a, **k: [])  # nothing to confirm
+    ask(client)
+    assert kept() == before
+
+
+def test_suggestions_nobody_decides_on_make_room_for_new_ones(client, monkeypatch):
+    monkeypatch.setattr(api, "MAX_WAITING", 2)
+    first, second, third = (ask(client)["thread_id"] for _ in range(3))
+    assert decide(client, first, True).status_code == 404
+    assert decide(client, second, True).status_code == decide(client, third, True).status_code == 200

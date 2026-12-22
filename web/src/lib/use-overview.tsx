@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState } from "react"
 import { api, type Overview } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
+import { OUTBOX_CHANGED } from "@/components/Outbox"
 
 type Ctx = { data: Overview | null; error: string | null; loading: boolean; reload: () => void }
 const Shared = createContext<Ctx | null>(null)
@@ -35,6 +36,13 @@ export function OverviewProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(timer)
     }
   }, [asOf, version])
+
+  // a confirmed move changes how many people the floor has in each role
+  useEffect(() => {
+    const bump = () => setVersion((v) => v + 1)
+    window.addEventListener(OUTBOX_CHANGED, bump)
+    return () => window.removeEventListener(OUTBOX_CHANGED, bump)
+  }, [])
 
   return <Shared.Provider value={{ data, error, loading, reload: () => setVersion((v) => v + 1) }}>{children}</Shared.Provider>
 }

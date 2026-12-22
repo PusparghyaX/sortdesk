@@ -196,7 +196,10 @@ def test_the_scene_from_question_to_confirmed_move(page, outbox):
     expect(chat(page).locator("#moves-diagram")).to_be_visible()
     assert outbox.queued() == 0
 
-    approval.get_by_role("button", name="ยืนยัน", exact=True).click()
+    with page.expect_response(lambda r: "/api/overview" in r.url) as floor:  # the floor is read again
+        approval.get_by_role("button", name="ยืนยัน", exact=True).click()
+    before, now = SCENE["floor"]["heads"], floor.value.json()["heads"]
+    assert (now["manual_sort"], now["induct"]) == (before["manual_sort"] - 1, before["induct"] + 1)
     expect(chat(page)).to_contain_text("ยืนยันแล้ว เก็บเข้าคิว")
     expect(approval).to_be_hidden()
     assert outbox.queued() == 1

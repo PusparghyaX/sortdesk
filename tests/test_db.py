@@ -201,6 +201,9 @@ def test_a_move_is_confirmed_once_and_then_counts_for_the_rest_of_the_shift(clea
     assert confirm(second).status_code == 409
     after = suggest("2031-01-05T22:59")
     assert after["heads"] == after_moves(heads, first["moves"]) != heads
+    # the page's floor shows the same people as the assistant counts
+    overview = client.get("/api/overview", params={"as_of": "2031-01-05T22:59"}).json()
+    assert overview["heads"] == after["heads"]
     assert suggest("2031-01-05T23:00")["heads"] == heads
     # before the confirmation nothing of it is known, but it can no longer be contradicted
     earlier = suggest("2031-01-05T20:00")

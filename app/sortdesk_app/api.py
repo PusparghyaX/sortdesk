@@ -8,20 +8,22 @@ import os
 import threading
 import time
 import uuid
+from collections import deque
+from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import psycopg
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StrictBool
 
 from . import causes, db, limits, line, line_webhook, outbox, summary, tools
 from .agent import BANGKOK, Floor, State, build_graph, lang_of
@@ -32,6 +34,18 @@ app = FastAPI(title="sortdesk")
 # the overview is a few hundred KB of JSON; compressed it is a small part of that
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 log = logging.getLogger(__name__)
+request_limit = limits.RequestLimit.from_env()
+
+
+@app.middleware("http")
+async def limit_requests(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    """The page's own files and the platform's health check are free; LINE calls from few addresses."""
+    path = request.url.path
+    if path.startswith("/api/") and not path.startswith(("/api/health", "/api/line/")):
+        if not request_limit.allows(limits.visitor_of(request)):
+            detail = "เรียกถี่เกินไป รอสักครู่แล้วลองใหม่"
+            return JSONResponse({"detail": detail}, status_code=429, headers={"Retry-After": "60"})
+    return await call_next(request)
 
 
 def _lookup(as_of: datetime, hours: int, limit: int) -> list[tools.TripRisk]:
@@ -44,12 +58,18 @@ def _lookup(as_of: datetime, hours: int, limit: int) -> list[tools.TripRisk]:
     return trips
 
 
+def _heads(conn: psycopg.Connection[Any], as_of: datetime) -> tuple[dict[str, int], list[list[Move]]]:
+    """People per role with the confirmed moves applied, and those moves, one list per confirmation."""
+    counted = tools.confirmed_moves(conn, as_of)
+    return after_moves(tools.heads(conn, as_of), [m for moves in counted for m in moves]), counted
+
+
 def _staffing(as_of: datetime) -> Floor:
     with db.connect() as conn:
-        queues, heads = tools.queues(conn, as_of), tools.heads(conn, as_of)
-        counted = tools.confirmed_moves(conn, as_of)
+        queues = tools.queues(conn, as_of)
+        heads, counted = _heads(conn, as_of)
     confirmed = [m for moves in counted for m in moves]
-    return {"queues": queues, "heads": after_moves(heads, confirmed), "confirmed": confirmed, "seen": len(counted)}
+    return {"queues": queues, "heads": heads, "confirmed": confirmed, "seen": len(counted)}
 
 
 def _outlook(as_of: datetime) -> Outlook:
@@ -92,11 +112,47 @@ LIMIT_NOTES = {
     },
 }
 _approval_lock = threading.Lock()
+MAX_WAITING = 300
+_waiting: deque[str] = deque()  # threads paused for the lead, oldest first
+
+
+def _keep(thread_id: str, waits: bool) -> None:
+    """Keep an answer's state only while it waits for the lead. The checkpointer never forgets on its own,
+    at some 30 KB an answer, and suggestions nobody decides on would pile up, so the oldest make room."""
+    if not waits:
+        _checkpoints.delete_thread(thread_id)
+        return
+    with _approval_lock:
+        _waiting.append(thread_id)
+        while len(_waiting) > MAX_WAITING:
+            _checkpoints.delete_thread(_waiting.popleft())
+
+
+def _forget(thread_id: str) -> None:
+    """Drop a decided answer; the caller holds _approval_lock."""
+    _checkpoints.delete_thread(thread_id)
+    if thread_id in _waiting:
+        _waiting.remove(thread_id)
+
+
+def _in_range(ts: datetime) -> datetime:
+    # nearer the ends of the calendar the time zone and the look-back windows overflow
+    if not 2000 <= ts.year <= 2100:
+        raise ValueError("the year must be between 2000 and 2100")
+    return ts
+
+
+def _valid_text(value: Any) -> Any:
+    """Half a surrogate pair (a cut emoji) is legal in JSON but cannot be stored or sent on."""
+    return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace") if isinstance(value, str) else value
+
+
+AsOf = Annotated[datetime, AfterValidator(_in_range)]
 
 
 class AskRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=500)
-    as_of: datetime = Field(description="Bangkok time if no offset is given")
+    question: Annotated[str, BeforeValidator(_valid_text)] = Field(min_length=1, max_length=500)
+    as_of: AsOf = Field(description="Bangkok time if no offset is given")
     hours: int = Field(default=3, ge=1, le=12)
 
 
@@ -116,7 +172,7 @@ class AskResponse(BaseModel):
 
 
 class MovesRequest(BaseModel):
-    as_of: datetime = Field(description="Bangkok time if no offset is given")
+    as_of: AsOf = Field(description="Bangkok time if no offset is given")
 
 
 class MovesResponse(BaseModel):
@@ -201,18 +257,20 @@ def _run_ask(question_text: str, as_of: datetime, hours: int, visitor: str) -> t
                 state = graph.invoke(question, _config(thread_id))
             except ModelError as exc:
                 log.warning("model unavailable: %s", exc)
+                _keep(thread_id, waits=False)
                 thread_id = uuid.uuid4().hex
                 state = plain_graph.invoke(question, _config(thread_id))
                 state["answer"]["text"] = f"{state['answer']['text']}\n{NO_MODEL_NOTE[lang]}"
     except psycopg.Error as exc:  # e.g. data is being reloaded, or the 5 s limit
+        _keep(thread_id, waits=False)
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    _keep(thread_id, waits=bool(state.get("draft")))
     return state, thread_id
 
 
 @app.post("/api/ask")
 def ask(req: AskRequest, request: Request) -> AskResponse:
-    visitor = request.client.host if request.client else "unknown"
-    state, thread_id = _run_ask(req.question, req.as_of, req.hours, visitor)
+    state, thread_id = _run_ask(req.question, req.as_of, req.hours, limits.visitor_of(request))
     return AskResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
 
 
@@ -222,7 +280,9 @@ def moves(req: MovesRequest) -> MovesResponse:
     try:
         state = graph.invoke({"kind": "moves", "as_of": _local(req.as_of).isoformat()}, _config(thread_id))
     except psycopg.Error as exc:
+        _keep(thread_id, waits=False)
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    _keep(thread_id, waits=bool(state.get("draft")))
     return MovesResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
 
 
@@ -239,13 +299,15 @@ def decide(thread_id: str, decision: Decision) -> DecisionResponse:
             raise HTTPException(status_code=409, detail=detail) from exc
         except Exception as exc:
             raise HTTPException(status_code=503, detail="บันทึกไม่สำเร็จ ลองถามใหม่อีกครั้ง") from exc
+        finally:
+            _forget(thread_id)
     if not decision.approve:
         return DecisionResponse(status="rejected")
     return DecisionResponse(status="approved", outbox_id=state["outbox_id"])
 
 
 @app.get("/api/summary")
-def shift_summary(as_of: datetime) -> dict[str, Any]:
+def shift_summary(as_of: AsOf) -> dict[str, Any]:
     """The end-of-shift summary at `as_of`. Reading only, nothing is sent."""
     try:
         with db.connect() as conn:
@@ -271,7 +333,7 @@ class Overview(BaseModel):
 
 
 @app.get("/api/hourly")
-def hourly(as_of: datetime, hours: int = Query(12, ge=1, le=72)) -> list[tools.HourPoint]:
+def hourly(as_of: AsOf, hours: int = Query(12, ge=1, le=72)) -> list[tools.HourPoint]:
     """The charts' zoom and pan: the last `hours` hours up to `as_of`."""
     try:
         with db.connect() as conn:
@@ -286,7 +348,7 @@ def _in_own_connection(fn: Any, *args: Any, **kwargs: Any) -> Any:
 
 
 @app.get("/api/overview")
-def overview(as_of: datetime) -> Overview:
+def overview(as_of: AsOf) -> Overview:
     at = _local(as_of)
     start, end = summary.shift_period(at)
     # the charts cover the chosen shift, from its first hour to `as_of`
@@ -298,7 +360,7 @@ def overview(as_of: datetime) -> Overview:
         "inbound": (tools.inbound_trucks, at),
         "hourly": (tools.hourly_flow, at, shift_hours),
         "first": (tools.first_planned_departure, start),
-        "heads": (tools.heads, at),
+        "heads": (_heads, at),
         "board": (tools.shift_board, at, start, end),
     }
     try:
@@ -316,7 +378,7 @@ def overview(as_of: datetime) -> Overview:
         queue_ahead=ahead,
         hourly=got["hourly"],
         first_departure=got["first"],
-        heads=got["heads"],
+        heads=got["heads"][0],
         board=got["board"],
         simulated=True,
     )
@@ -408,9 +470,11 @@ async def line_webhook_call(
     """LINE calls this. It answers at once, as LINE asks, and replies in the chat afterwards."""
     if not (LINE_SECRET and LINE_TOKEN):
         raise HTTPException(status_code=404)
-    if int(request.headers.get("content-length") or 0) > WEBHOOK_MAX_BYTES:
-        raise HTTPException(status_code=413)
-    body = await request.body()
+    body = b""
+    async for chunk in request.stream():  # counted as it comes: a chunked call has no content-length to check
+        body += chunk
+        if len(body) > WEBHOOK_MAX_BYTES:
+            raise HTTPException(status_code=413)
     if not line_webhook.signed_by_line(LINE_SECRET, body, x_line_signature):
         raise HTTPException(status_code=401, detail="not signed by LINE")
     # the console's Verify button sends no events

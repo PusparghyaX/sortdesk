@@ -23,6 +23,9 @@ services:
         value: "10"
       - key: SORTDESK_MODEL_ASKS_PER_DAY
         value: "300"
+      # the page asks about 40 times a minute while it plays, so this is several open pages
+      - key: SORTDESK_REQUESTS_PER_MINUTE
+        value: "240"
       # a confirmed move lasts this long, then the floor is back to the data for the next visitor
       - key: SORTDESK_OUTBOX_KEEP_MINUTES
         value: "30"

@@ -303,6 +303,17 @@ def test_the_webhook_refuses_a_call_line_did_not_sign(webhook):
     assert webhook.sent == []
 
 
+def test_the_webhook_stops_reading_a_body_that_is_too_large(webhook, client, monkeypatch):
+    monkeypatch.setattr(api, "WEBHOOK_MAX_BYTES", 10)
+
+    def chunks():  # no content-length, so only counting can stop it
+        for _ in range(3):
+            yield b"x" * 8
+
+    assert client.post("/api/line/webhook", content=chunks()).status_code == 413
+    assert webhook(text_event("ช่วย")).status_code == 413
+
+
 def test_the_webhook_does_not_exist_without_both_keys(webhook, monkeypatch):
     monkeypatch.setattr(api, "LINE_TOKEN", "")
     assert webhook(text_event("ช่วย")).status_code == 404
