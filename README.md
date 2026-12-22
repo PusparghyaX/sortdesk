@@ -49,7 +49,8 @@ about a minute, and each visitor can ask the model 10 questions an hour.
 Built with Python, PostgreSQL, dbt, LangGraph, Gemini, OR-Tools, FastAPI, Next.js and n8n, in Docker.
 
 **Status:** the three jobs in [SPEC.md](SPEC.md) run end to end, from the simulator to a message in
-LINE. The LINE part has been tested against a stand-in for LINE's API, not yet with a real channel.
+LINE. The online LINE chat runs on a real LINE channel. The n8n part has been tested only
+against a stand-in for LINE's API.
 The [security checklist](docs/security.md) lists what is still open.
 
 ## The sort center
