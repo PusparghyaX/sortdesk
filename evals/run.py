@@ -253,7 +253,7 @@ class Recorder:
         return self.floor
 
 
-def run_once(name: str, ask, case: dict, question: str) -> tuple[dict, float, Recorder]:
+def run_once(name: str, ask, case: dict, question: str) -> tuple[dict, float, Recorder, list]:
     as_of = datetime.fromisoformat(case["as_of"]).replace(tzinfo=BANGKOK).isoformat()
     for attempt in (1, 2):
         rec = Recorder(ask)
@@ -263,7 +263,7 @@ def run_once(name: str, ask, case: dict, question: str) -> tuple[dict, float, Re
             state = graph.invoke(
                 {"question": question, "as_of": as_of, "hours": 3}, {"configurable": {"thread_id": "eval"}}
             )
-            return state["answer"], time.monotonic() - start, rec
+            return state["answer"], time.monotonic() - start, rec, state.get("rejected", [])
         except ModelError as exc:
             if attempt == 2 or isinstance(exc, QuotaExhausted):
                 raise
@@ -284,12 +284,12 @@ def run_case(case: dict, truth: dict, model: tuple, trials: int, recordings: lis
     question, values, names = expected(case, truth)
     tries, seconds, kept = [], [], []
     for _ in range(trials):
-        answer, took, rec = run_once(*model, case, question)
+        answer, took, rec, rejected = run_once(*model, case, question)
         tries.append(failures(case, answer, values, names))
         seconds.append(round(took, 1))
         # every trial is kept, so a failure can be read afterwards instead of guessed at
         keep = {k: answer[k] for k in ("kind", "text", "model", "source", "numbers", "causes")}
-        kept.append(keep | {"model_calls": len(rec.turns)})
+        kept.append(keep | {"model_calls": len(rec.turns), "sent_back": rejected})
     if recordings is not None and case["id"] in RECORDED and answer["model"]:
         record(recordings, case, question, answer, rec)
     return {"id": case["id"], "question": question, "expected": values, "failures": tries,

@@ -71,6 +71,7 @@ Rules
 - The floor's counts are for the whole center, all trucks together. Never give them as one truck's: what is
   left for a truck is its own waiting_sort and not_arrived.
 - If you state any truck's numbers, name its destination; give trip_id of the truck the answer is about.
+- A count that is 0 is an answer too: write the 0, not only "none".
 - Copy numbers exactly as given. Never add, subtract, average, round or turn them into percentages,
   and state no other number.
 - Write in the language of the question, in at most four short sentences. Name the destination.
@@ -203,6 +204,16 @@ def trucks_result(trips: list[TripRisk], hours: int, lang: str = "th") -> dict[s
             for t in trips
         ],
     }
+
+
+def for_model(result: dict[str, Any]) -> dict[str, Any]:
+    """The result as the model reads it: a cause is its code and its words, which already hold its figures.
+    The full result stays the evidence that the reply's numbers are traced to."""
+    trucks = [
+        {**t, "causes": [{"code": c["code"], "in_words": c["in_words"]} for c in t["causes"]]} if "causes" in t else t
+        for t in result["trucks"]
+    ]
+    return {**result, "trucks": trucks}
 
 
 def _estimate(trip: TripRisk, lang: str) -> dict[str, Any]:
