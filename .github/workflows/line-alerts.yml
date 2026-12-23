@@ -1,0 +1,20 @@
+# Wakes the online demo to look for news worth a LINE message (app/sortdesk_app/line_push.py).
+# A free service sleeps and cannot wake itself. GitHub may start a run some minutes late, and pauses the
+# schedule after 60 days without a commit. The call carries no key and picks nothing: see /api/line/check.
+name: line-alerts
+on:
+  schedule:
+    - cron: "3,23,43 0-16 * * *" # 07:03 to 23:43 in Bangkok
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.repository == 'fournarin/sortdesk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - run: >-
+          curl -fsS --max-time 120 --retry 3 --retry-all-errors
+          -X POST https://sortdesk.onrender.com/api/line/check

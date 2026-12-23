@@ -499,6 +499,27 @@ join unnest(%(lo)s::timestamptz[], %(hi)s::timestamptz[]) as w(lo, hi)
 """
 
 
+STOP_SQL = """
+select start_ts as start, case when end_ts <= %(as_of)s then end_ts end as ended
+from kpi.sorter_outage
+where state = 'down' and start_ts <= %(as_of)s and end_ts > %(as_of)s - interval '3 hours'
+order by start_ts desc
+limit 1
+"""
+
+
+class SorterStop(TypedDict):
+    start: datetime
+    ended: datetime | None  # None while it is still stopped
+
+
+def sorter_stop(conn: psycopg.Connection[Any], as_of: datetime) -> SorterStop | None:
+    """The last time the sorter stopped, if it is still stopped at `as_of` or ran again in the 3 hours before."""
+    with conn.cursor() as cur:
+        cur.execute(STOP_SQL, {"as_of": as_of})
+        return cur.fetchone()  # type: ignore[return-value]
+
+
 class Pace(TypedDict):
     per_min: float  # parcels sorted per minute over the last 15 minutes the line was running
     waiting: int  # parcels waiting to be sorted at as_of

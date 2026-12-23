@@ -34,6 +34,9 @@ services:
         sync: false
       - key: LINE_CHANNEL_ACCESS_TOKEN
         sync: false
+      # the chat that gets the alerts: send the bot "ไอดี" to see it. Without it nothing is pushed
+      - key: LINE_ALERT_TO
+        sync: false
       # the demo runs at the real Bangkok time: these two recorded weeks play over and over
       # (app/sortdesk_app/clock.py), from the database made by `make demo-live`
       - key: SORTDESK_CLOCK

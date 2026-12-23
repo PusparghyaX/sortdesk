@@ -1,7 +1,7 @@
 """The menu under the LINE chat (LINE calls it a rich menu): one picture with five areas to tap.
 
 The app sets it when it starts, because the token it needs is only on the server. A menu that is
-already there under the same name is kept, so a restart changes nothing. The picture is line_menu.png;
+already there under the same name is kept, so a restart changes nothing. The picture is line_menu.jpg;
 the areas below are its tiles. https://developers.line.biz/en/docs/messaging-api/using-rich-menus/
 """
 
@@ -18,7 +18,7 @@ from .line import ASKS
 
 log = logging.getLogger(__name__)
 
-PICTURE = Path(__file__).with_name("line_menu.png")
+PICTURE = Path(__file__).with_name("line_menu.jpg")
 WIDTH, HEIGHT = 2500, 1686
 OURS = "sortdesk-"  # the start of every name this file gives a menu
 TIMEOUT_S = 20
@@ -70,7 +70,7 @@ def ensure(token: str, board_url: str) -> bool:
             return False
         # a menu under this name that is not shown may have been left without its picture, so make it again
         made = call("POST", f"{api}/v2/bot/richmenu", json=wanted).json()["richMenuId"]
-        picture = {"content": PICTURE.read_bytes(), "headers": {"Content-Type": "image/png"}}
+        picture = {"content": PICTURE.read_bytes(), "headers": {"Content-Type": "image/jpeg"}}
         call("POST", f"{data}/v2/bot/richmenu/{made}/content", **picture)
         call("POST", f"{api}/v2/bot/user/all/richmenu/{made}")
         for old in there:
