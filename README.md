@@ -20,7 +20,9 @@
 
 <br>
 
-[![The desk at 20:41 on the night the 12.12 sale arrives. About 2,296 parcels will miss 22 trucks. The belt is fed by 4 of the 6 people planned, and the assistant, a small robot, suggests moving two people there.](docs/images/desk.jpg)](https://sortdesk.onrender.com)
+[![A 41-second demo with English captions. On 12.12 sale night at 20:40 about 2,300 parcels are about to miss their trucks. The assistant says why: the sorter stopped and 4 of 6 people are on the belt. The plan moves two people there, the shift lead confirms, and the estimate drops to about 1,650.](docs/images/demo.webp)](docs/images/demo.mp4)
+
+<p align="center"><sub>41 seconds, no sound. <a href="docs/images/demo.mp4">Watch it full size</a>. The assistant's answer is one it gave in the evals, replayed; the rest ran live.</sub></p>
 
 On a busy evening a sort center has tens of thousands of parcels on the floor and a truck leaving
 every few minutes. Some of those trucks will go without parcels that were promised to them. The
