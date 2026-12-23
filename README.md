@@ -20,7 +20,7 @@
 
 <br>
 
-[![The desk at 20:40 on the night of the 12.12 sale. 22 trucks will probably miss their cut-off, the belt feeding station is short of two people, and the assistant proposes moving two there.](docs/images/desk.jpg)](https://sortdesk.onrender.com)
+[![The desk at 20:41 on the night the 12.12 sale arrives. About 2,296 parcels will miss 22 trucks. The belt is fed by 4 of the 6 people planned, and the assistant, a small robot, suggests moving two people there.](docs/images/desk.jpg)](https://sortdesk.onrender.com)
 
 On a busy evening a sort center has tens of thousands of parcels on the floor and a truck leaving
 every few minutes. Some of those trucks will go without parcels that were promised to them. The
