@@ -1,0 +1,29 @@
+"use client"
+
+// What is picked on the desk right now, shared by the parts that react to each other: the assistant's
+// briefing can turn the truck board to arrivals, and a plan can be walked through on the floor.
+import { createContext, useContext, useMemo, useState } from "react"
+import type { Move } from "@/lib/api"
+
+export type BoardTab = "out" | "in"
+type Ctx = {
+  board: BoardTab
+  setBoard: (b: BoardTab) => void
+  /** moves the floor acts out before anything is confirmed */
+  preview: Move[] | null
+  setPreview: (m: Move[] | null) => void
+}
+const DeskUi = createContext<Ctx | null>(null)
+
+export function DeskUiProvider({ children }: { children: React.ReactNode }) {
+  const [board, setBoard] = useState<BoardTab>("out")
+  const [preview, setPreview] = useState<Move[] | null>(null)
+  const value = useMemo(() => ({ board, setBoard, preview, setPreview }), [board, preview])
+  return <DeskUi.Provider value={value}>{children}</DeskUi.Provider>
+}
+
+export function useDeskUi(): Ctx {
+  const ctx = useContext(DeskUi)
+  if (!ctx) throw new Error("DeskUiProvider is missing")
+  return ctx
+}

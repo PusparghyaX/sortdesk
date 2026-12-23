@@ -27,7 +27,7 @@ const Layout = createContext<Ctx | null>(null)
 
 export function LayoutProvider({ children }: { children: React.ReactNode }) {
   const [chat, setChatState] = useState<Chat>("open")
-  const [chatWidth, setWidthState] = useState(340)
+  const [chatWidth, setWidthState] = useState(372)
   const [sheet, setSheet] = useState<Sheet>(null)
 
   // take over what the inline script wrote on <html>

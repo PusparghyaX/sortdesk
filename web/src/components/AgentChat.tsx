@@ -2,26 +2,22 @@
 
 // The assistant, in sessions the way Claude keeps them: each session is one conversation, picked from
 // the panel's title (past sessions, a new one), kept in this browser so a reload does not lose it.
-// Before anyone asks, it says which truck will likely miss its cut-off and what slows the line, and
-// offers to work out who to move; with nothing at risk it only says so. A question about moving people gets the staffing plan with its confirm
-// button, and one asking for a summary gets the end-of-shift summary; anything else is a free question.
-import { ArrowUp, ChevronDown, Plus, X } from "lucide-react"
+// Before anyone asks, it shows what it has found by itself (Briefing). A question about moving people gets
+// the staffing plan with its confirm button, and one asking for a summary gets the end-of-shift summary;
+// anything else is a free question.
+import { ArrowUp, ChevronDown, Plus, RotateCw, X } from "lucide-react"
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
-import { Approval } from "@/components/Approval"
-import { Button } from "@/components/Button"
-import { Loading } from "@/components/Illustrations"
+import { Briefing } from "@/components/desk/Briefing"
 import { Mascot } from "@/components/Mascot"
-import { MovesDiagram } from "@/components/MovesDiagram"
-import { OUTBOX_CHANGED } from "@/components/Outbox"
+import { MovePlan } from "@/components/MovePlan"
+import { OUTBOX_CHANGED } from "@/lib/events"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/Popover"
 import { api, type Answer, type Moves, type Summary } from "@/lib/api"
 import { why } from "@/lib/why"
 import { useAsOf } from "@/lib/as-of"
-import { duration } from "@/components/desk/TruckList"
-import { hhmm, minutesBetween, num } from "@/lib/format"
+import { useDeskUi } from "@/lib/desk-ui"
+import { clockMinutes, hhmm, localInput, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
-import { atRisk, bottleneck } from "@/lib/pace"
-import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
 type Kind = "ask" | "moves" | "summary"
@@ -47,7 +43,7 @@ type Agent = {
   close: (id: string) => void
   ask: (text: string) => void
   act: (kind: "moves" | "summary") => void
-  decide: (turnId: string, message: string) => void
+  decide: (turnId: string, decision: "confirmed" | "cancelled") => void
 }
 const AgentContext = createContext<Agent | null>(null)
 
@@ -57,7 +53,7 @@ const STORE = "sortdesk.sessions"
 const uid = () => Math.random().toString(36).slice(2, 10)
 
 export function AgentProvider({ children }: { children: React.ReactNode }) {
-  const { asOf } = useAsOf()
+  const { asOf, setPlaying } = useAsOf()
   const { t, lang } = useI18n()
   const [sessions, setSessions] = useState<Session[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -87,6 +83,8 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
   const start = useCallback(
     (kind: Kind, q: string, title: string) => {
       const tid = uid()
+      // the clock waits while the lead reads a plan: played on, the plan would be too old to confirm in seconds
+      if (kind === "moves") setPlaying(false)
       const turn: Turn = { id: tid, kind, q, status: "loading" }
       let sid = activeId
       if (!sid || !sessions.some((s) => s.id === sid)) {
@@ -103,7 +101,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         .then((data) => patch(sid!, tid, { status: "done", [kind === "ask" ? "answer" : kind]: data }))
         .catch((e: Error) => patch(sid!, tid, { status: "error", error: why(e, t) }))
     },
-    [activeId, sessions, asOf, patch, lang, t],
+    [activeId, sessions, asOf, setPlaying, patch, lang, t],
   )
 
   const value: Agent = {
@@ -123,8 +121,8 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         t(kind === "moves" ? "act_moves_q" : "act_summary_q"),
         t(kind === "moves" ? "title_moves" : "title_summary", { at: asOf.slice(11, 16) }),
       ),
-    decide: (turnId, message) => {
-      if (active) patch(active.id, turnId, { decided: message })
+    decide: (turnId, decision) => {
+      if (active) patch(active.id, turnId, { decided: decision })
       window.dispatchEvent(new Event(OUTBOX_CHANGED))
     },
   }
@@ -145,53 +143,56 @@ function Composer({ draft, setDraft }: { draft: string; setDraft: (v: string) =>
   const { asOf } = useAsOf()
   const { ask, active } = useAgent()
   const busy = active?.turns.some((x) => x.status === "loading") ?? false
+  const field = useRef<HTMLTextAreaElement>(null)
+  // the field grows with the question, up to about six lines
+  useEffect(() => {
+    const el = field.current
+    if (!el) return
+    el.style.height = "0"
+    el.style.height = `${Math.min(148, el.scrollHeight)}px`
+  }, [draft])
   return (
     <form
-      className="flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault()
-        if (!draft.trim()) return
+        if (!draft.trim() || busy) return
         ask(draft.trim())
         setDraft("")
       }}
+      className="flex items-end gap-1.5 rounded-2xl border border-line bg-raise p-1.5 transition-colors duration-[120ms] focus-within:border-faint"
     >
-      <div className="relative">
-        <textarea
-          id="ask-question"
-          aria-label={t("question")}
-          placeholder={t("ask_placeholder")}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            // Enter asks, Shift+Enter writes a new line
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault()
-              e.currentTarget.form?.requestSubmit()
-            }
-          }}
-          maxLength={500}
-          rows={2}
-          className="w-full resize-none rounded-xl border border-line bg-raise py-2.5 pl-3 pr-11 text-[13px] leading-5 text-ink outline-none placeholder:text-faint focus:border-faint"
-        />
-        <button
-          id="ask-go"
-          type="submit"
-          aria-label={t("send")}
-          disabled={busy || !asOf || !draft.trim()}
-          className="absolute bottom-2.5 right-2.5 grid size-7 place-items-center rounded-lg bg-[var(--acc-strong)] text-[var(--on-acc)] transition-opacity disabled:opacity-35"
-        >
-          <ArrowUp className="size-4" aria-hidden="true" />
-        </button>
-      </div>
+      <textarea
+        ref={field}
+        id="ask-question"
+        aria-label={t("question")}
+        placeholder={t("ask_placeholder")}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          // Enter asks, Shift+Enter writes a new line; Enter that picks a word in an input method does neither
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            e.currentTarget.form?.requestSubmit()
+          }
+        }}
+        maxLength={500}
+        rows={1}
+        className="min-h-9 w-full resize-none border-0 bg-transparent px-2.5 py-[7px] text-sm leading-[22px] text-ink outline-none placeholder:text-faint focus:ring-0 max-lg:min-h-11 max-lg:py-[11px] max-lg:text-base"
+      />
+      <button
+        id="ask-go"
+        type="submit"
+        aria-label={t("send")}
+        disabled={busy || !asOf || !draft.trim()}
+        className={cx(
+          "grid size-9 shrink-0 place-items-center rounded-[10px] bg-[var(--acc-strong)] text-[var(--on-acc)] transition-colors duration-[120ms] disabled:bg-grid disabled:text-faint max-lg:size-11",
+          focusRing,
+        )}
+      >
+        <ArrowUp className="size-4" aria-hidden="true" />
+      </button>
     </form>
   )
-}
-
-function Draft({ turn, threadId, draft }: { turn: Turn; threadId: string; draft: string | null }) {
-  const { decide } = useAgent()
-  if (turn.decided) return <p className="rounded-lg bg-grid px-3 py-2 text-[13px] text-mute">{turn.decided}</p>
-  if (!draft) return null
-  return <Approval id="ask-approval" key={threadId} threadId={threadId} draft={draft} onDone={(m) => decide(turn.id, m)} />
 }
 
 function SummaryReport({ s }: { s: Summary }) {
@@ -205,20 +206,20 @@ function SummaryReport({ s }: { s: Summary }) {
     [t("sum_late"), s.late_trucks.length, s.late_trucks.length > 0],
   ]
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-line bg-raise p-3">
+    <div className="flex flex-col gap-4">
       <p className="num text-xs text-faint">
         {hhmm(s.shift_start)}–{hhmm(s.shift_end)} · {t("chart_time")} {hhmm(s.as_of)}
       </p>
-      <dl className="grid grid-cols-4 gap-2">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
         {figures.map(([label, value, bad]) => (
           <div key={label} className="flex min-w-0 flex-col">
-            <dt className="truncate text-[11px] text-faint">{label}</dt>
-            <dd className={cx("num text-base font-medium", bad ? "text-[var(--red)]" : "text-ink")}>{num(value)}</dd>
+            <dt className="truncate text-xs text-faint">{label}</dt>
+            <dd className={cx("fig text-[17px] font-medium", bad ? "text-crit" : "text-ink")}>{num(value)}</dd>
           </div>
         ))}
       </dl>
-      <div className="border-t border-line pt-2">
-        <h4 className="text-xs font-medium text-ink">{t("sum_late")}</h4>
+      <div className="border-t border-line pt-3">
+        <h4 className="text-[13px] font-medium text-ink">{t("sum_late")}</h4>
         {s.late_trucks.length === 0 ? (
           <p className="mt-1 text-[13px] text-mute">{t("no_late")}</p>
         ) : (
@@ -226,7 +227,7 @@ function SummaryReport({ s }: { s: Summary }) {
             {s.late_trucks.map((l) => (
               <li key={l.trip_id}>
                 <span className="text-ink">{place(l)}</span>{" "}
-                <span className="num text-[var(--red)]">{t("minutes_short", { n: `+${num(l.late_minutes)}` })}</span>
+                <span className="num text-crit">{t("minutes_short", { n: `+${num(l.late_minutes)}` })}</span>
                 <span className="num text-faint">
                   {" "}
                   · {hhmm(l.planned_departure)} → {l.departed_at ? hhmm(l.departed_at) : t("not_left")}
@@ -238,14 +239,14 @@ function SummaryReport({ s }: { s: Summary }) {
         )}
       </div>
       {(s.full_trucks ?? []).length > 0 && (
-        <div className="border-t border-line pt-2">
-          <h4 className="text-xs font-medium text-ink">{t("sum_full", { n: s.full_trucks.length })}</h4>
+        <div className="border-t border-line pt-3">
+          <h4 className="text-[13px] font-medium text-ink">{t("sum_full", { n: s.full_trucks.length })}</h4>
           <ul className="mt-1 flex flex-col gap-1 text-[13px]">
             {s.full_trucks.slice(0, 5).map((x) => (
               <li key={`${x.destination_en}${x.departed_at}`}>
                 <span className="flex items-baseline justify-between gap-2">
                   <span className="text-ink">{place(x)}</span>
-                  <span className="num shrink-0 text-[var(--red)]">{t("sum_full_left", { n: num(x.left_behind) })}</span>
+                  <span className="num shrink-0 text-crit">{t("sum_full_left", { n: num(x.left_behind) })}</span>
                 </span>
                 <span className="num block text-xs text-mute">{t("sum_full_row", { at: hhmm(x.departed_at), cap: num(x.capacity) })}</span>
               </li>
@@ -254,9 +255,9 @@ function SummaryReport({ s }: { s: Summary }) {
           {s.full_trucks.length > 5 && <p className="mt-1 text-xs text-faint">{t("sum_full_more", { n: s.full_trucks.length - 5 })}</p>}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3 border-t border-line pt-2 text-[13px]">
+      <div className="grid grid-cols-2 gap-3 border-t border-line pt-3 text-[13px]">
         <div className="min-w-0">
-          <h4 className="text-xs font-medium text-ink">{t("sum_gaps")}</h4>
+          <h4 className="text-[13px] font-medium text-ink">{t("sum_gaps")}</h4>
           {s.staffing_gaps.length ? (
             <ul className="num mt-1 text-mute">
               {s.staffing_gaps.map((g) => (
@@ -268,7 +269,7 @@ function SummaryReport({ s }: { s: Summary }) {
           )}
         </div>
         <div className="min-w-0">
-          <h4 className="text-xs font-medium text-ink">{t("sum_moves")}</h4>
+          <h4 className="text-[13px] font-medium text-ink">{t("sum_moves")}</h4>
           {s.moves.length === 0 ? (
             <p className="mt-1 text-mute">{t("moves_none")}</p>
           ) : (
@@ -282,7 +283,7 @@ function SummaryReport({ s }: { s: Summary }) {
           )}
         </div>
       </div>
-      <details className="border-t border-line pt-2 text-[13px]">
+      <details className="border-t border-line pt-3 text-[13px]">
         <summary className="cursor-pointer text-xs text-mute hover:text-ink">{t("sum_text")}</summary>
         <pre className="mt-2 whitespace-pre-wrap font-sans text-[13px] leading-5 text-mute">{s.text}</pre>
         <button type="button" className={cx(chip, "mt-2")} onClick={() => navigator.clipboard.writeText(s.text)}>
@@ -293,99 +294,50 @@ function SummaryReport({ s }: { s: Summary }) {
   )
 }
 
+/** A plan older than this many minutes is worked out again before anyone acts on it. */
+const PLAN_FRESH = 10
+const isOld = (m: Moves, asOf: string) => !!asOf && Math.abs(clockMinutes(asOf) - clockMinutes(localInput(m.as_of))) > PLAN_FRESH
+
 function TurnView({ turn }: { turn: Turn }) {
   const { t } = useI18n()
+  const { asOf } = useAsOf()
+  const { act, ask, decide } = useAgent()
   const a = turn.answer
   const m = turn.moves
   return (
-    <div className="flex flex-col gap-3">
-      <p className="ml-auto max-w-[85%] rounded-xl border border-line bg-raise px-3 py-2 text-[13px] text-ink">
-        {turn.q}
-      </p>
+    <div className="flex flex-col gap-4">
+      <p className="ml-auto max-w-[88%] rounded-2xl rounded-br-md bg-grid px-3.5 py-2 text-sm leading-[22px] text-ink">{turn.q}</p>
       {turn.status === "loading" ? (
-        <Loading label={t("loading")} />
-      ) : turn.status === "error" ? (
-        <p role="alert" className="text-[13px] text-[var(--red)]">
-          {t("failed", { why: turn.error ?? "" })}
+        <p role="status" className="flex items-center gap-2.5 text-[13px] text-mute">
+          <Mascot className="size-8" state="thinking" />
+          {t(`think_${turn.kind}`)}
         </p>
+      ) : turn.status === "error" ? (
+        <div role="alert" className="text-sm leading-[22px] text-ink">
+          <p>{t("failed", { why: turn.error ?? "" })}</p>
+          <button
+            type="button"
+            className={cx("-ml-2 mt-1 inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium hover:bg-hover", focusRing)}
+            onClick={() => (turn.kind === "ask" ? ask(turn.q) : act(turn.kind))}
+          >
+            <RotateCw className="size-3.5 text-faint" aria-hidden="true" />
+            {t("retry")}
+          </button>
+        </div>
       ) : a ? (
-        <>
-          <p className={cx("whitespace-pre-line text-[13px] leading-5", a.kind === "answer" ? "text-ink" : "text-mute")}>{a.text}</p>
-        </>
+        <p className={cx("num whitespace-pre-line text-sm leading-6", a.kind === "answer" ? "text-ink" : "text-mute")}>{a.text}</p>
       ) : m ? (
-        <>
-          <p className="whitespace-pre-line text-[13px] leading-5 text-ink">{m.text}</p>
-          <MovesDiagram answer={m} />
-          <Draft turn={turn} threadId={m.thread_id} draft={m.draft} />
-        </>
+        <MovePlan
+          plan={m}
+          decided={turn.decided}
+          onDecided={(decision) => decide(turn.id, decision)}
+          stale={isOld(m, asOf) && !turn.decided}
+          onAgain={() => act("moves")}
+        />
       ) : turn.summary ? (
         <SummaryReport s={turn.summary} />
       ) : null}
     </div>
-  )
-}
-
-/** What the assistant has seen by itself, shown until the conversation starts. */
-function Opening() {
-  const { t, lang } = useI18n()
-  const { data, loading } = useOverview()
-  const { playing } = useAsOf()
-  const { ask, act } = useAgent()
-  if (!data) return null
-  const risky = atRisk(data)
-  if (!risky.length) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-[13px] text-mute">
-        <Mascot className="size-10" />
-        {t("al_calm")}
-      </div>
-    )
-  }
-  const trip = risky[0]
-  const isFull = trip.on_time === "full"
-  const others = risky.slice(1)
-  const late = others.filter((x) => x.on_time !== "full")
-  const full = others.length - late.length
-  const slow = bottleneck(data)
-  const have = slow ? (data.heads[slow] ?? 0) : 0
-  const need = slow ? (data.board.planned_heads[slow] ?? 0) : 0
-  const done = trip.sorted_by
-  const n = num(trip.waiting_sort)
-  const all = num(trip.promised)
-  return (
-    <section id="agent-alert" aria-labelledby="agent-alert-title" className={cx("flex gap-2", loading && !playing && "opacity-60")}>
-      <Mascot className="size-7" />
-      <div className="min-w-0 flex-1 rounded-xl border border-line bg-raise p-3">
-        <p className="flex items-center gap-1.5 text-xs text-[var(--red)]">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--red)]" />
-          {t("al_tag")}
-        </p>
-        <h3 id="agent-alert-title" className="num mt-1 text-[15px] font-medium leading-6 text-ink">
-          {t(isFull ? "al_title_full" : "al_title", { hub: lang === "th" ? trip.hub_th : trip.hub_en, at: hhmm(trip.cutoff) })}
-        </h3>
-        <p className="num mt-1 text-[13px] leading-5 text-mute">
-          {isFull
-            ? t("al_body_full", { cap: num(trip.capacity ?? 0), left: num(trip.left_behind ?? 0) })
-            : done
-              ? t("al_body", { n, all, finish: hhmm(done), late: duration(t, Math.max(1, minutesBetween(trip.cutoff, done))) })
-              : t("al_body_down", { n, all })}
-        </p>
-        <ul className="num mt-2 flex list-disc flex-col gap-0.5 pl-4 text-[13px] text-mute marker:text-faint">
-          {late.length > 0 && <li>{t("al_others", { n: late.length, parcels: num(late.reduce((sum, x) => sum + x.waiting_sort, 0)) })}</li>}
-          {full > 0 && <li>{t(isFull ? "al_others_full" : "al_full_too", { n: full })}</li>}
-          {slow && <li>{t(have < need ? "al_stage" : "al_stage_full", { stage: t(`stage_${slow}`), have, need })}</li>}
-        </ul>
-        <div className="mt-3 flex gap-2">
-          {/* moving people does nothing for a full truck, so then the reason comes first */}
-          <Button className={cx("flex-1", isFull && "order-2")} variant={isFull ? "secondary" : "primary"} onClick={() => act("moves")}>
-            {t("al_move")}
-          </Button>
-          <Button className="flex-1" variant={isFull ? "primary" : "secondary"} onClick={() => ask(t("question_default"))}>
-            {t("al_why")}
-          </Button>
-        </div>
-      </div>
-    </section>
   )
 }
 
@@ -395,6 +347,15 @@ export function AgentChat() {
   const [draft, setDraft] = useState("")
   const end = useRef<HTMLDivElement>(null)
   const count = active?.turns.length ?? 0
+  const { setPreview } = useDeskUi()
+  const waiting = active?.turns.at(-1)
+  const { asOf } = useAsOf()
+  // the floor acts out the plan on screen until it is decided or too old
+  const shown = waiting?.moves?.draft && !waiting.decided && !isOld(waiting.moves, asOf) ? waiting.moves.moves : null
+  useEffect(() => {
+    setPreview(shown)
+    return () => setPreview(null)
+  }, [shown, setPreview])
   const last = active?.turns[count - 1]?.status
   useEffect(() => {
     // braces matter: newer browsers return a promise here, which React would take for a cleanup
@@ -402,15 +363,15 @@ export function AgentChat() {
   }, [count, last, active?.id])
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div id="ask-result" className="flex-1 space-y-5 overflow-y-auto p-3">
+      <div id="ask-result" className="flex-1 space-y-7 overflow-y-auto px-5 py-4">
         {active && active.turns.length ? (
           active.turns.map((x) => <TurnView key={x.id} turn={x} />)
         ) : (
-          <Opening />
+          <Briefing />
         )}
         <div ref={end} />
       </div>
-      <div className="p-3">
+      <div className="px-3 pb-3">
         <Composer draft={draft} setDraft={setDraft} />
       </div>
     </div>
@@ -425,15 +386,14 @@ export function AgentTitle() {
   const [open, setOpen] = useState(false)
   const past = [...sessions].reverse()
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-1">
+    <div className="-ml-2 flex min-w-0 flex-1 items-center gap-1">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
             type="button"
             aria-label={t("s_list")}
-            className={cx("flex h-8 min-w-0 items-center gap-2 rounded-md pl-1 pr-2 text-[13px] font-medium text-ink hover:bg-grid", focusRing)}
+            className={cx("flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-grid", focusRing)}
           >
-            <Mascot className="size-6 shrink-0" />
             <span className="truncate">{active?.title ?? t("s_new")}</span>
             <ChevronDown className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
           </button>

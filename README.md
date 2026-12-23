@@ -20,7 +20,8 @@ public.
 Click it for the [full-size video](docs/images/demo.mp4) (43 seconds, no sound). The page is in Thai there and
 has an English switch. It was recorded from this repo on the same simulated evening as the live demo; the
 assistant's answer is the one `gemini-3.1-flash-lite` gave to that question in the evals. The page has since
-learned to show full trucks and counts every truck of the next three hours, so some figures there are older.
+been redesigned, shows full trucks and counts every truck of the next three hours, so it looks different now
+([a current picture](docs/images/desk.jpg)) and some figures there are older.
 
 The demo opens on 13 Dec, the evening the 12.12 sale reaches the hub, and plays the shift a minute at a
 time. It runs on free plans that sleep when nobody is using them, so the first load can take

@@ -1,8 +1,8 @@
 "use client"
 
-// The frame of every page, in the manner of VS Code and Cursor: a title bar (logo, the clock, a line
-// of insights, the assistant button), the page with the assistant panel beside it, and a status bar.
-// Below 1024 px the menu and the assistant open as sheets from the title bar.
+// The frame of every page: a title bar (logo, the clock, how the shift stands while the assistant is
+// closed, the assistant button) and the page with the assistant panel beside it. Below 1024 px the menu
+// and the assistant open as sheets.
 import { Menu } from "lucide-react"
 import Link from "next/link"
 import { useEffect } from "react"
@@ -13,49 +13,68 @@ import { Mascot } from "@/components/Mascot"
 import { Tooltip } from "@/components/Tooltip"
 import { AgentPanel } from "@/components/shell/AgentPanel"
 import { DataStatus, LangSwitch, SessionLinks, ThemeButton } from "@/components/shell/Nav"
-import { ShiftClock } from "@/components/shell/ShiftClock"
-import { StatusBar } from "@/components/shell/StatusBar"
-import { Ticker } from "@/components/shell/Ticker"
+import { headline, useBriefing } from "@/components/desk/Briefing"
+import { TimePicker } from "@/components/TimeControl"
+import { isCalm } from "@/lib/briefing"
+import { DeskUiProvider } from "@/lib/desk-ui"
 import { useI18n } from "@/lib/i18n"
 import { LayoutProvider, useLayout, useWide } from "@/lib/layout"
+import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
-const iconButton = cx("grid size-8 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-grid hover:text-ink", focusRing)
+const iconButton = cx("grid size-11 shrink-0 place-items-center rounded-[10px] text-mute transition-colors duration-[120ms] hover:bg-hover hover:text-ink", focusRing)
 
 function TitleBar() {
   const { t } = useI18n()
   const { chat, toggleChat, setSheet } = useLayout()
+  const { data } = useOverview()
+  const found = useBriefing()
   const mod = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"
   return (
-    <header className="flex h-12 min-w-0 items-center gap-2 border-b border-line bg-side px-2 lg:gap-3 lg:pl-4 lg:pr-2">
+    <header className="flex h-[52px] min-w-0 items-center gap-1 px-1.5 lg:gap-3 lg:px-7 lg:pr-3">
       <button type="button" aria-label={t("open_menu")} className={cx(iconButton, "lg:hidden")} onClick={() => setSheet("nav")}>
-        <Menu className="size-4" aria-hidden="true" />
+        <Menu className="size-5" aria-hidden="true" />
       </button>
       <Link href="/" className={cx("shrink-0 rounded-md text-ink", focusRing)}>
         <Logo />
       </Link>
-      <ShiftClock className="ml-1 lg:ml-2" />
-      <Ticker className="mx-1 hidden flex-1 sm:flex lg:mx-2" />
-      <span className="flex-1 sm:hidden" />
-      <button type="button" aria-label={t("agent_open")} className={cx(iconButton, "lg:hidden")} onClick={() => setSheet("chat")}>
-        <Mascot className="size-6" />
-      </button>
-      <Tooltip content={`${t(chat === "open" ? "agent_close" : "agent_open")}  ${mod}L`} side="bottom" showArrow={false} sideOffset={6} triggerAsChild>
+      <TimePicker summary={data?.summary} />
+      {found && (
         <button
           type="button"
-          aria-expanded={chat === "open"}
-          aria-controls="agent-panel"
+          title={t("br_open")}
           onClick={toggleChat}
           className={cx(
-            "hidden h-8 shrink-0 items-center gap-2 rounded-lg border pl-1.5 pr-3 text-[13px] font-medium text-ink transition-colors lg:inline-flex",
-            chat === "open" ? "border-[var(--acc)] bg-[var(--acc-bg)]" : "border-line bg-raise hover:border-faint",
+            "num ml-2 hidden h-9 min-w-0 items-center gap-2 truncate rounded-[10px] px-2.5 text-[13px] text-ink hover:bg-hover",
+            chat === "closed" && "lg:flex",
             focusRing,
           )}
         >
-          <Mascot className="size-[22px]" />
-          {t("agent_button")}
+          <span aria-hidden="true" className={cx("size-1.5 shrink-0 rounded-full", isCalm(found) ? "bg-faint" : "bg-crit")} />
+          <span className="truncate">{headline(found, t)}</span>
         </button>
-      </Tooltip>
+      )}
+      <span className="flex-1" />
+      <LangSwitch className="text-xs max-lg:hidden" />
+      <ThemeButton className="max-lg:hidden" />
+      <button type="button" aria-label={t("agent_open")} className={cx(iconButton, "lg:hidden")} onClick={() => setSheet("chat")}>
+        <Mascot className="size-8" />
+      </button>
+      {chat === "closed" && (
+        <Tooltip content={`${t("agent_open")}  ${mod}L`} side="bottom" showArrow={false} sideOffset={6} triggerAsChild>
+          <button
+            id="agent-open"
+            type="button"
+            aria-expanded={false}
+            aria-controls="agent-panel"
+            onClick={toggleChat}
+            className={cx("hidden h-9 shrink-0 items-center gap-2 rounded-[10px] bg-grid pl-2 pr-3.5 text-[13px] font-medium text-ink transition-colors duration-[120ms] hover:bg-hover lg:inline-flex", focusRing)}
+          >
+            <Mascot className="size-6" />
+            {t("agent_title")}
+          </button>
+        </Tooltip>
+      )}
     </header>
   )
 }
@@ -107,24 +126,40 @@ function Sheets() {
   )
 }
 
+/** On a phone the way to ask is always at the thumb. */
+function AskBar() {
+  const { t } = useI18n()
+  const { setSheet } = useLayout()
+  return (
+    <div className="border-t border-line bg-page px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 lg:hidden">
+      <button
+        type="button"
+        onClick={() => setSheet("chat")}
+        className={cx("flex h-12 w-full items-center gap-3 rounded-2xl border border-line bg-raise pl-3 pr-4 text-left text-sm text-faint", focusRing)}
+      >
+        <Mascot className="size-7" />
+        {t("ask_placeholder")}
+      </button>
+    </div>
+  )
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <LayoutProvider>
-      <AgentProvider>
-        <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto]">
-          <div>
-            <TitleBar />
-            {/* no room beside the logo on a phone, so the line gets a row of its own */}
-            <Ticker className="h-11 rounded-none border-x-0 border-t-0 sm:hidden" />
-          </div>
-          <div className="flex min-h-0 min-w-0">
-            <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
+      <DeskUiProvider>
+        <AgentProvider>
+          <div className="flex h-dvh">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <TitleBar />
+              <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+              <AskBar />
+            </div>
             <AgentPanel />
           </div>
-          <StatusBar />
-        </div>
-        <Sheets />
-      </AgentProvider>
+          <Sheets />
+        </AgentProvider>
+      </DeskUiProvider>
     </LayoutProvider>
   )
 }

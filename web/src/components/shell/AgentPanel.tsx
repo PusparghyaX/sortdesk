@@ -53,17 +53,21 @@ export function AgentPanel() {
       id="agent-panel"
       aria-label={t("agent_title")}
       style={{ width: "var(--chat-w)", maxWidth: "50vw" }}
-      className="chat-panel relative hidden shrink-0 border-l border-line bg-side lg:block"
+      className="chat-panel relative hidden shrink-0 bg-side lg:block"
     >
       <ResizeHandle />
       <div className="flex h-full flex-col">
-        <div className="flex h-12 shrink-0 items-center justify-between border-b border-line pl-4 pr-2">
+        <div className="flex h-[52px] shrink-0 items-center justify-between pl-5 pr-3">
           <AgentTitle />
           <button
             type="button"
             aria-label={t("agent_close")}
-            onClick={toggleChat}
-            className="grid size-8 place-items-center rounded-md text-faint transition-colors hover:bg-grid hover:text-ink"
+            onClick={() => {
+              toggleChat()
+              // the button that opens it again takes the focus, or it would be lost with the panel
+              requestAnimationFrame(() => document.getElementById("agent-open")?.focus())
+            }}
+            className="grid size-8 place-items-center rounded-[10px] text-faint transition-colors hover:bg-hover hover:text-ink"
           >
             <PanelRightClose className="size-4" aria-hidden="true" />
           </button>

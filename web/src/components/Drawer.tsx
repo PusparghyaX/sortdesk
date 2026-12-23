@@ -4,6 +4,7 @@ import * as DrawerPrimitives from "@radix-ui/react-dialog"
 import { X } from "lucide-react"
 import * as React from "react"
 
+import { useI18n } from "@/lib/i18n"
 import { cx, focusRing } from "@/lib/utils"
 
 import { Button } from "./Button"
@@ -100,6 +101,7 @@ const DrawerHeader = React.forwardRef<
   HTMLDivElement,
   React.ComponentPropsWithoutRef<"div">
 >(({ children, className, ...props }, ref) => {
+  const { t } = useI18n()
   return (
     <div
       ref={ref}
@@ -112,6 +114,7 @@ const DrawerHeader = React.forwardRef<
       <DrawerPrimitives.Close asChild>
         <Button
           variant="ghost"
+          aria-label={t("close")}
           className="aspect-square p-1 hover:bg-gray-100 hover:dark:bg-gray-400/10"
         >
           <X className="size-4" aria-hidden="true" />

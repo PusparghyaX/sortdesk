@@ -118,6 +118,9 @@ export const api = {
   health: () => call<Health>("/api/health"),
   ask: (question: string, as_of: string) => call<Answer>("/api/ask", post({ question, as_of })),
   moves: (as_of: string, lang: "th" | "en") => call<Moves>("/api/moves", post({ as_of, lang })),
+  plan: (as_of: string) => call<Plan>(`/api/plan?as_of=${encodeURIComponent(as_of)}`),
+  causes: (trip_id: number, as_of: string, lang: "th" | "en") =>
+    call<{ trip_id: number; causes: string[] }>(`/api/trucks/${trip_id}/causes?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
   overview: (as_of: string) => call<Overview>(`/api/overview?as_of=${encodeURIComponent(as_of)}`),
   summary: (as_of: string, lang: "th" | "en") => call<Summary>(`/api/summary?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
   decide: (threadId: string, approve: boolean) =>
@@ -156,11 +159,26 @@ export type InboundTruck = {
   parcel_count: number
   unloaded: number
 }
+/** An outbound truck past its cut-off that has not left. `unsorted` of its parcels miss it. */
+export type LoadingTruck = {
+  trip_id: number
+  hub_en: string
+  hub_th: string
+  cutoff: string
+  planned_departure: string
+  promised: number
+  unsorted: number
+}
+/** What moving people would do, without a draft to confirm. */
+export type Plan = { as_of: string; moves: Move[]; missed_before: number; missed_after: number; until: string }
 export type Overview = {
   as_of: string
   summary: Summary
   trips: Trip[]
-  inbound?: InboundTruck[]
+  loading: LoadingTruck[]
+  inbound: InboundTruck[]
+  /** every inbound truck whose unloading has not started */
+  at_doors: { trucks: number; parcels: number; since: string | null }
   heads: Record<string, number>
   board: Board
   simulated: boolean

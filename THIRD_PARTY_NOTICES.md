@@ -36,7 +36,7 @@ SOFTWARE.
 
 <https://github.com/tremorlabs/template-dashboard>, commit `ac673531b124244b75fef5c750df1fa9ee783d4a`, MIT (demo: dashboard.tremor.so).
 
-The page in `web/` is built from this template. Copied, with the licence header kept: `web/src/components/` Button, Drawer, Tooltip (Tremor Raw); `web/src/lib/utils.ts`; `web/tailwind.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `.eslintrc.json`, `src/app/globals.css`, `favicon.ico`. Adapted: the mobile drawer. The template's sidebar shell, KPI card, `LineChart` and `chartUtils.ts` were used in earlier versions and have since been replaced by sortdesk's own title bar, cards and chart. The components the page stopped using were removed. The sortdesk components (`AppShell`, `desk/`, `AgentChat`, ...) are written on top of the rest. The licence is also in `web/LICENSE.md`.
+The page in `web/` is built from this template. Copied, with the licence header kept: `web/src/components/` Button, Drawer, Tooltip (Tremor Raw); `web/src/lib/utils.ts`; `web/tailwind.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `.eslintrc.json`, `src/app/globals.css`, `favicon.ico`. Adapted: the mobile drawer. The template's sidebar shell, KPI card, `LineChart` and `chartUtils.ts` were used in earlier versions and have since been replaced by sortdesk's own title bar, truck board and shift strip. The components the page stopped using were removed. The sortdesk components (`AppShell`, `desk/`, `AgentChat`, ...) are written on top of the rest. The licence is also in `web/LICENSE.md`.
 
 ```
 The MIT License (MIT)
@@ -186,3 +186,9 @@ signature check, the group rules and the alerts.
 
 <https://github.com/n8n-io/n8n>, Sustainable Use License. `integrations/n8n/Dockerfile` runs
 the official `n8nio/n8n` image unchanged, with sortdesk's workflows and start script added.
+
+## mrdoob/three.js and fonts
+
+<https://github.com/mrdoob/three.js>, MIT, Copyright © 2010-2026 three.js authors, used unchanged as an npm package for the 3D floor in `web/src/components/floor/`. The people, trucks and parcels on it are sortdesk's own, made in code.
+
+IBM Plex Sans Thai (Copyright © IBM Corp.) and Space Grotesk (Copyright The Space Grotesk Project Authors) are under the SIL Open Font License 1.1. They come as the npm packages `@fontsource/ibm-plex-sans-thai` and `@fontsource/space-grotesk` and are served with the page.

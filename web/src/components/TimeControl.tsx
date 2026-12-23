@@ -1,10 +1,10 @@
 "use client"
 
-// The time the whole page is asked about, as one compact control: play or pause, step back, the time
-// (which opens a picker for the day and the clock), step forward. Arrow keys in the clock field move it
-// by 15 minutes. While playing, the clock moves one minute once the page has the last minute's figures
+// The time the whole page is asked about. TimePicker is the clock in the title bar and opens the day and
+// the hour; arrow keys in its field move it by 15 minutes. Transport plays, pauses and steps, and sits by the
+// strip of the shift. While playing, the clock moves one minute once the page has the last minute's figures
 // and has shown them for a moment, so a slow server slows the clock instead of piling up requests.
-import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react"
+import { ChevronDown, ChevronLeft, ChevronRight, Pause, Play } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/Popover"
 import { clockMinutes, localInput, shiftLocal } from "@/lib/format"
@@ -12,7 +12,7 @@ import { useAsOf } from "@/lib/as-of"
 import { useOverview } from "@/lib/use-overview"
 import { useI18n } from "@/lib/i18n"
 import type { Summary } from "@/lib/api"
-import { cx } from "@/lib/utils"
+import { cx, focusRing } from "@/lib/utils"
 
 const DEMO = "2026-12-13T20:40"
 const STEP = 15
@@ -32,13 +32,16 @@ function daysIn(range: { first: string; last: string } | null): string[] {
   return days
 }
 
-const quick = "text-mute underline-offset-2 hover:text-ink hover:underline"
-const step = "grid size-6 place-items-center rounded text-faint max-sm:size-8 hover:bg-grid hover:text-ink disabled:opacity-40"
+const quick = cx("h-8 rounded-md px-2 text-[13px] text-mute hover:bg-hover hover:text-ink", focusRing)
+const step = cx(
+  "grid size-8 place-items-center rounded-[10px] text-mute transition-colors duration-[120ms] hover:bg-hover hover:text-ink disabled:opacity-40 max-md:size-11",
+  focusRing,
+)
 
-export function TimeControl({ summary }: { summary?: Summary }) {
-  const { t, lang } = useI18n()
+export function Transport({ summary }: { summary?: Summary }) {
+  const { t } = useI18n()
   const { asOf, setAsOf, range, playing, setPlaying } = useAsOf()
-  const { loading } = useOverview()
+  const { loading, error } = useOverview()
   const ready = asOf.length === 16
   const visible = useVisible()
 
@@ -48,13 +51,43 @@ export function TimeControl({ summary }: { summary?: Summary }) {
 
   useEffect(() => {
     if (!playing || !ready || loading || !visible) return
-    if (atEnd) {
+    // a clock that ran on over figures that no longer change would be wrong
+    if (atEnd || error) {
       setPlaying(false)
       return
     }
     const timer = setTimeout(() => setAsOf(shiftLocal(asOf, 1)), TICK_MS)
     return () => clearTimeout(timer)
-  }, [playing, ready, loading, visible, atEnd, asOf, setAsOf, setPlaying])
+  }, [playing, ready, loading, error, visible, atEnd, asOf, setAsOf, setPlaying])
+
+  const label = t(playing ? "time_pause" : "time_play")
+  return (
+    <div className="-ml-2 flex items-center">
+      <button type="button" className={step} aria-label={t("time_prev")} title={t("time_prev")} disabled={!ready} onClick={() => setAsOf(shiftLocal(asOf, -STEP))}>
+        <ChevronLeft className="size-4" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className={cx(step, "text-ink")}
+        aria-label={label}
+        title={label}
+        aria-pressed={playing}
+        disabled={!ready || (atEnd && !playing)}
+        onClick={() => setPlaying(!playing)}
+      >
+        {playing ? <Pause className="size-4 fill-current" aria-hidden="true" /> : <Play className="size-4 fill-current" aria-hidden="true" />}
+      </button>
+      <button type="button" className={step} aria-label={t("time_next")} title={t("time_next")} disabled={!ready} onClick={() => setAsOf(shiftLocal(asOf, STEP))}>
+        <ChevronRight className="size-4" aria-hidden="true" />
+      </button>
+    </div>
+  )
+}
+
+export function TimePicker({ summary }: { summary?: Summary }) {
+  const { t, lang } = useI18n()
+  const { asOf, setAsOf, range, setPlaying } = useAsOf()
+  const ready = asOf.length === 16
   const [day, time] = ready ? asOf.split("T") : ["", "--:--"]
   const [draft, setDraft] = useState(time)
   useEffect(() => setDraft(time), [time])
@@ -71,90 +104,70 @@ export function TimeControl({ summary }: { summary?: Summary }) {
   }
   const go = (minutes: number) => ready && setAsOf(shiftLocal(asOf, minutes))
 
+  // the clock stops while a time is picked, and stays there: played on, it would leave the moment just chosen
   return (
-    <div className="flex items-center gap-0.5">
-      <button
-        type="button"
-        className={step}
-        aria-label={t(playing ? "time_pause" : "time_play")}
-        title={t(playing ? "time_pause" : "time_play")}
-        aria-pressed={playing}
-        disabled={!ready || (atEnd && !playing)}
-        onClick={() => setPlaying(!playing)}
-      >
-        {playing ? <Pause className="size-3.5" aria-hidden="true" /> : <Play className="size-3.5" aria-hidden="true" />}
-      </button>
-      <button type="button" className={step} aria-label={t("time_prev")} disabled={!ready} onClick={() => go(-STEP)}>
-        <ChevronLeft className="size-4" aria-hidden="true" />
-      </button>
-      <Popover>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label={t("time_pick")}
-            className="flex h-6 items-center gap-1.5 rounded px-1.5 text-xs hover:bg-grid max-sm:h-8"
-          >
-            <span className="num font-medium text-ink">{time}</span>
-            {ready && <span className="text-faint">{dayLabel(day, { weekday: "short", day: "numeric", month: "short" })}</span>}
-          </button>
-        </PopoverTrigger>
-        <PopoverContent className="w-60">
-          <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">{t("time_day")}</p>
-          <div className="grid grid-cols-7 gap-0.5 text-center text-xs" role="group" aria-label={t("time_day")}>
-            {Array.from({ length: 7 }, (_, i) => (
-              <span key={i} className="pb-1 text-faint">
-                {(lang === "th" ? ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"] : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"])[i]}
-              </span>
-            ))}
-            {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} />)}
-            {days.map((d) => (
-              <button
-                key={d}
-                type="button"
-                aria-pressed={d === day}
-                aria-label={dayLabel(d, { day: "numeric", month: "short" })}
-                onClick={() => setAsOf(`${d}T${time}`)}
-                className={cx(
-                  "num h-7 rounded text-[13px]",
-                  d === day ? "bg-ink text-page" : "text-mute hover:bg-grid hover:text-ink",
-                )}
-              >
-                {Number(d.slice(8))}
-              </button>
-            ))}
-          </div>
-          <label htmlFor="as_of" className="mb-1 mt-3 block text-xs text-gray-500 dark:text-gray-400">{t("time_clock")}</label>
-          <input
-            id="as_of"
-            inputMode="numeric"
-            autoComplete="off"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => apply(draft)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") apply(draft)
-              if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                e.preventDefault()
-                go(e.key === "ArrowUp" ? STEP : -STEP)
-              }
-            }}
-            className="num w-full rounded-md border border-gray-200 bg-transparent px-2 py-1 text-[13px] outline-none focus:border-gray-400 dark:border-gray-800 dark:focus:border-gray-600"
-          />
-          <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-gray-200 pt-3 text-xs dark:border-gray-800">
-            {summary && (
-              <>
-                <button type="button" className={quick} onClick={() => setAsOf(localInput(summary.shift_start))}>{t("jump_start")}</button>
-                <button type="button" className={quick} onClick={() => setAsOf(localInput(summary.shift_end))}>{t("jump_end")}</button>
-              </>
-            )}
-            <button type="button" className={quick} onClick={() => setAsOf(DEMO)}>{t("jump_demo")}</button>
-          </div>
-        </PopoverContent>
-      </Popover>
-      <button type="button" className={step} aria-label={t("time_next")} disabled={!ready} onClick={() => go(STEP)}>
-        <ChevronRight className="size-4" aria-hidden="true" />
-      </button>
-    </div>
+    <Popover onOpenChange={(open) => open && setPlaying(false)}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={t("time_pick")}
+          className={cx("flex h-9 shrink-0 items-center gap-2.5 rounded-[10px] px-2.5 transition-colors duration-[120ms] hover:bg-hover data-[state=open]:bg-hover max-md:h-11", focusRing)}
+        >
+          <span className="fig text-[22px] font-medium leading-none text-ink">{time}</span>
+          {ready && <span className="text-[13px] leading-none text-mute max-sm:hidden">{dayLabel(day, { weekday: "short", day: "numeric", month: "short" })}</span>}
+          <ChevronDown className="size-3.5 text-faint" aria-hidden="true" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[284px] p-4">
+        <p className="mb-2 text-xs text-faint">{t("time_day")}</p>
+        <div className="grid grid-cols-7 gap-0.5 text-center text-xs" role="group" aria-label={t("time_day")}>
+          {Array.from({ length: 7 }, (_, i) => (
+            <span key={i} className="pb-1 text-faint">
+              {(lang === "th" ? ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"] : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"])[i]}
+            </span>
+          ))}
+          {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} />)}
+          {days.map((d) => (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={d === day}
+              aria-label={dayLabel(d, { day: "numeric", month: "short" })}
+              onClick={() => setAsOf(`${d}T${time}`)}
+              className={cx("num h-8 rounded-lg text-[13px]", d === day ? "bg-ink font-medium text-page" : "text-mute hover:bg-hover hover:text-ink", focusRing)}
+            >
+              {Number(d.slice(8))}
+            </button>
+          ))}
+        </div>
+        <label htmlFor="as_of" className="mb-1 mt-4 block text-xs text-faint">{t("time_clock")}</label>
+        <input
+          id="as_of"
+          inputMode="numeric"
+          autoComplete="off"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => apply(draft)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") apply(draft)
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              e.preventDefault()
+              go(e.key === "ArrowUp" ? STEP : -STEP)
+            }
+          }}
+          className="fig h-10 w-full rounded-[10px] border border-line bg-raise px-3 text-base text-ink outline-none focus:border-faint focus:ring-0"
+        />
+        <div className="-mx-2 mt-3 flex flex-wrap">
+          {summary && (
+            <>
+              <button type="button" className={quick} onClick={() => setAsOf(localInput(summary.shift_start))}>{t("jump_start")}</button>
+              <button type="button" className={quick} onClick={() => setAsOf(localInput(summary.shift_end))}>{t("jump_end")}</button>
+            </>
+          )}
+          <button type="button" className={quick} onClick={() => setAsOf(DEMO)}>{t("jump_demo")}</button>
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }
 

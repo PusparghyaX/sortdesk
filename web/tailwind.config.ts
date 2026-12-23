@@ -11,12 +11,17 @@ const config: Config = {
         gray: colors.neutral,
         page: "var(--bg)",
         raise: "var(--raise)",
+        pop: "var(--pop)",
+        hover: "var(--hover)",
         side: "var(--side)",
         grid: "var(--grid)",
         line: "var(--line)",
         ink: "var(--ink)",
         mute: "var(--mute)",
         faint: "var(--faint)",
+        crit: "var(--red)",
+        watch: "var(--watch)",
+        good: "var(--good)",
         // one orange accent (500 is the dark-mode mark, 600 the light one, 700 for text on white)
         accent: {
           50: "#fff5ed", 100: "#ffe8d5", 200: "#fdcda9", 300: "#fbaa72", 400: "#f7883f",
@@ -26,7 +31,7 @@ const config: Config = {
         caution: "#b8924f",
       },
       fontFamily: {
-        sans: ["var(--font-thai)", "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: ['"IBM Plex Sans Thai"', "ui-sans-serif", "system-ui", "sans-serif"],
       },
       keyframes: {
         hide: {
