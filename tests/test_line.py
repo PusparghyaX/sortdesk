@@ -79,8 +79,8 @@ GROUP = {"type": "group", "groupId": "C9", "userId": "U1"}
 
 def test_a_question_in_a_one_to_one_chat_gets_a_card_with_its_sources():
     bot = Recorder()
-    [card] = bot.reply(text_event("รถคันไหนเสี่ยง"))
-    assert bot.asked == [("รถคันไหนเสี่ยง", "line:U1")]
+    [card] = bot.reply(text_event("รถคันไหนเสี่ยงบ้างคืนนี้"))
+    assert bot.asked == [("รถคันไหนเสี่ยงบ้างคืนนี้", "line:U1")]
     assert card["type"] == "flex" and card["altText"].startswith("รถไปเชียงใหม่")
     body = str(card["contents"]["body"])
     assert "ดูจาก ตารางรถ" in body and "20:40 น." in body
@@ -97,20 +97,20 @@ def test_the_team_talking_in_a_group_gets_no_reply():
 def test_a_tag_in_a_group_is_cut_out_of_the_question():
     bot = Recorder()
     tag = [{"index": 0, "length": 9, "userId": "Ubot", "isSelf": True}]
-    bot.reply(text_event("@sortdesk รถคันไหนเสี่ยง", GROUP, tag))
-    assert bot.asked == [("รถคันไหนเสี่ยง", "line:U1")]
+    bot.reply(text_event("@sortdesk รถคันไหนเสี่ยงบ้างคืนนี้", GROUP, tag))
+    assert bot.asked == [("รถคันไหนเสี่ยงบ้างคืนนี้", "line:U1")]
 
 
 def test_a_tag_of_someone_else_is_not_a_question_for_the_bot():
     bot = Recorder()
     other = [{"index": 0, "length": 4, "userId": "U2"}]
-    assert bot.reply(text_event("@Pim รถคันไหนเสี่ยง", GROUP, other)) == []
+    assert bot.reply(text_event("@Pim รถคันไหนเสี่ยงบ้างคืนนี้", GROUP, other)) == []
 
 
 def test_a_slash_in_a_group_reaches_the_bot():
     bot = Recorder()
-    bot.reply(text_event("/รถคันไหนเสี่ยง", GROUP))
-    assert bot.asked == [("รถคันไหนเสี่ยง", "line:U1")]
+    bot.reply(text_event("/รถคันไหนเสี่ยงบ้างคืนนี้", GROUP))
+    assert bot.asked == [("รถคันไหนเสี่ยงบ้างคืนนี้", "line:U1")]
 
 
 @pytest.mark.parametrize(
@@ -142,9 +142,10 @@ def test_every_button_opens_its_own_card_without_asking_the_model(lang):
 
 def test_the_old_word_for_alerts_still_works_and_a_longer_question_is_a_question():
     bot = Recorder()
+    bot.reply(text_event("ตอนนี้เป็นยังไงบ้าง?"))
     bot.reply(text_event("แจ้งเตือน"))
     bot.reply(text_event("ควรย้ายใครไปขนลง"))
-    assert bot.shown == [("risk", "th")] and bot.asked == [("ควรย้ายใครไปขนลง", "line:U1")]
+    assert bot.shown == [("risk", "th")] * 2 and bot.asked == [("ควรย้ายใครไปขนลง", "line:U1")]
 
 
 def test_a_greeting_and_a_thank_you_are_answered_without_the_model():
@@ -280,9 +281,9 @@ def test_a_line_question_is_answered_and_counted_for_that_line_user(client, monk
         return {"answer": {**Recorder().ask(question, visitor)}, "draft": "ย้ายคน 2 คน"}, "t"
 
     monkeypatch.setattr(api, "_run_ask", fake_run)
-    r = client.post("/api/line/event", json={"event": text_event("รถคันไหนเสี่ยง")}, headers=AUTH)
+    r = client.post("/api/line/event", json={"event": text_event("รถคันไหนเสี่ยงบ้างคืนนี้")}, headers=AUTH)
     assert r.status_code == 200
-    assert asked == [("รถคันไหนเสี่ยง", AS_OF, "line:U1")]
+    assert asked == [("รถคันไหนเสี่ยงบ้างคืนนี้", AS_OF, "line:U1")]
     assert r.json()["messages"][0]["altText"] == "รถไปเชียงใหม่เสี่ยงที่สุด ตัดรอบ 21:05"
 
 
@@ -345,7 +346,7 @@ def webhook(client, monkeypatch):
 
 
 def test_the_webhook_replies_to_a_question(webhook):
-    assert webhook(text_event("รถคันไหนเสี่ยง")).status_code == 200
+    assert webhook(text_event("รถคันไหนเสี่ยงบ้างคืนนี้")).status_code == 200
     [typing, reply] = webhook.sent
     assert typing[0] == "https://api.line.me/v2/bot/chat/loading/start" and typing[1]["chatId"] == "U1"
     url, body, auth = reply

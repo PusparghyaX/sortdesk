@@ -142,7 +142,21 @@ ASKS: dict[str, dict[Card, str]] = {
     "en": {"risk": "Trucks at risk", "moves": "Who should move?", "queue": "Queues now", "shift": "Shift so far"},
 }
 CARDS: dict[Card, set[str]] = {
-    "risk": {"รถเสี่ยง", "รถที่เสี่ยง", "แจ้งเตือน", "เตือน", "trucks at risk", "risk", "alerts", "alert"},
+    "risk": {
+        "รถเสี่ยง",
+        "รถที่เสี่ยง",
+        "แจ้งเตือน",
+        "เตือน",
+        "รถคันไหนเสี่ยง",
+        "รถคันไหนเสี่ยงที่สุด",
+        "เป็นยังไงบ้าง",
+        "ตอนนี้เป็นยังไงบ้าง",
+        "ตอนนี้เป็นไงบ้าง",
+        "trucks at risk",
+        "risk",
+        "alerts",
+        "alert",
+    },
     "moves": {"ควรย้ายใคร", "ย้ายใคร", "ย้ายคน", "who should move", "moves", "who to move"},
     "queue": {"คิวตอนนี้", "คิว", "queues now", "queues", "queue"},
     "shift": {"สรุปกะ", "สรุป", "shift so far", "shift", "summary"},
