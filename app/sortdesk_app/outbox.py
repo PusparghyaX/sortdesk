@@ -17,6 +17,8 @@ from typing_extensions import TypedDict
 from . import clock, db
 from .planner import Move
 
+PUSHED = "line_push"  # the channel of the rows that only record what line_push.py sent
+PUSHED_KEEP_DAYS = 2
 DEFAULT_DSN = "postgresql://outbox_writer:outbox_writer@localhost:5432/sortdesk"
 
 
@@ -36,8 +38,18 @@ def _prune(conn: psycopg.Connection[dict[str, Any]]) -> int:
     if keep is None:
         return 0
     # needs delete on app.outbox, which only the demo database grants (deploy/setup-roles.sql)
-    cur = conn.execute("delete from app.outbox where approved_at < now() - make_interval(mins => %s)", (keep,))
+    cur = conn.execute(
+        "delete from app.outbox where approved_at < now() - "
+        "case when channel = %s then make_interval(days => %s) else make_interval(mins => %s) end",
+        (PUSHED, PUSHED_KEEP_DAYS, keep),
+    )
     return cur.rowcount
+
+
+def confirmed_left() -> bool:
+    """Whether a confirmed message is still waiting to be pruned."""
+    with connect() as conn:
+        return conn.execute("select 1 from app.outbox where channel <> %s limit 1", (PUSHED,)).fetchone() is not None
 
 
 def prune() -> int:
@@ -180,7 +192,44 @@ def recent(limit: int = 10) -> list[dict[str, Any]]:
         return conn.execute(
             "select outbox_id, channel, message, approved_at, sent_at, to_jsonb(o) ->> 'ordered_by' as ordered_by "
             "from app.outbox o "
-            "where %s::int is null or approved_at >= now() - make_interval(mins => %s::int) "
+            "where channel <> %s and (%s::int is null or approved_at >= now() - make_interval(mins => %s::int)) "
             "order by outbox_id desc limit %s",
-            (keep, keep, limit),
+            (PUSHED, keep, keep, limit),
         ).fetchall()
+
+
+class Pushes(TypedDict):
+    n: int
+    last: datetime | None
+
+
+def pushed(keys: list[str]) -> set[str]:
+    """Which of these pieces of news LINE has had."""
+    with connect() as conn:
+        rows = conn.execute(
+            "select thread_id from app.outbox where channel = %s and thread_id = any(%s)", (PUSHED, keys)
+        ).fetchall()
+    return {r["thread_id"] for r in rows}
+
+
+def note_pushed(keys: list[str], text: str) -> None:
+    """Record one message LINE took. It may carry several pieces of news; they share its time."""
+    with connect() as conn:
+        for key in keys:
+            conn.execute(
+                "insert into app.outbox (thread_id, channel, message, sent_at) values (%s, %s, %s, now()) "
+                "on conflict (thread_id) do nothing",
+                (key, PUSHED, text),
+            )
+
+
+def pushes(kinds: list[str], since: datetime) -> Pushes:
+    """How many messages about these kinds of news went out since then, and when the last did."""
+    with connect() as conn:
+        row = conn.execute(
+            "select count(distinct sent_at)::int as n, max(sent_at) as last from app.outbox "
+            "where channel = %s and sent_at >= %s and thread_id like any(%s)",
+            (PUSHED, since, [f"{k}%" for k in kinds]),
+        ).fetchone()
+    assert row is not None
+    return {"n": row["n"], "last": row["last"]}

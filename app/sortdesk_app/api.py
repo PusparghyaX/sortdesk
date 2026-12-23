@@ -37,6 +37,7 @@ from . import (
     limits,
     line,
     line_menu,
+    line_push,
     line_webhook,
     notes,
     orders,
@@ -163,6 +164,7 @@ def _queue(thread_id: str, message: str, effect: outbox.Effect | None) -> int:
         raise TooOld
     outbox_id = outbox.add(thread_id, message, effect, **_confirmed.get())
     _overviews.clear()  # the heads in them do not count this move
+    to_prune.set()
     return outbox_id
 
 
@@ -324,12 +326,22 @@ class DecisionResponse(BaseModel):
     outbox_id: int | None = None
 
 
+to_prune = threading.Event()  # set while a confirmed message may be left
+to_prune.set()
+
+
 def _prune_outbox_every(seconds: float) -> None:
+    """Only while there is something to remove: asking all day would keep a free database awake."""
     while True:
+        to_prune.wait()
+        to_prune.clear()  # before looking, so that a message added meanwhile sets it again
         try:
             outbox.prune()
+            if outbox.confirmed_left():
+                to_prune.set()
         except psycopg.Error as exc:
             log.warning("could not prune the outbox: %s", exc)
+            to_prune.set()
         time.sleep(seconds)
 
 
@@ -341,14 +353,28 @@ def _config(thread_id: str) -> RunnableConfig:
     return {"configurable": {"thread_id": thread_id}}
 
 
+HEALTH_FOR = 3600  # seconds
+_healthy: dict[str, Any] = {}
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
+    """Whether the app and its database are up.
+
+    The host asks every few seconds. A good answer is given again for an hour, so that this alone does not
+    keep a database awake that is paid for, or limited, by the hour.
+    """
+    asked = time.monotonic()
+    if _healthy and asked - _healthy["at"] < HEALTH_FOR:
+        return dict(_healthy["said"])
     try:
         with db.connect() as conn:
             reading = clock.reading(*tools.data_range(conn))
     except Exception as exc:  # the page shows this instead of a blank screen
         raise HTTPException(status_code=503, detail=f"database not ready: {type(exc).__name__}") from exc
-    return {"first_cutoff": reading["first"], "last_cutoff": reading["last"], "simulated": True}
+    said = {"first_cutoff": reading["first"], "last_cutoff": reading["last"], "simulated": True}
+    _healthy.update(at=asked, said=said)
+    return said
 
 
 @app.get("/api/clock")
@@ -917,6 +943,56 @@ def line_summary(authorization: str | None = Header(default=None)) -> LineReport
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     return LineReport(shift_end=ended.isoformat(), messages=[line.report_message(report, BOARD_URL)])
+
+
+# the chat that gets the alerts; without it nothing is ever pushed
+LINE_ALERT_TO = os.environ.get("LINE_ALERT_TO", "").strip()
+push_gate = line_push.Gate()
+
+
+class LineChecked(BaseModel):
+    status: str  # "off", "too soon" or "checked"
+    sent: list[str] = []
+
+
+def _last_shift_card(ended: datetime) -> line.Message:
+    with db.connect(ended) as conn:
+        return line.report_message(summary.end_of_shift(conn, ended), BOARD_URL)
+
+
+def _floor_reader(at: datetime) -> line_push.Reader:
+    def moves() -> list[Move]:
+        floor = _staffing(at)
+        return advise(floor["queues"], floor["heads"], at, _outlook(at))["moves"]
+
+    def stop() -> tools.SorterStop | None:
+        with db.connect(at) as conn:
+            return tools.sorter_stop(conn, at)
+
+    return line_push.Reader(
+        trips=lambda: _lookup(at, hours=3, limit=1000),
+        moves=moves,
+        stop=stop,
+        ended_shift=lambda: summary.shift_period(at + timedelta(microseconds=1))[0],
+        report=_last_shift_card,
+    )
+
+
+@app.post("/api/line/check")
+def line_check() -> LineChecked:
+    """Push what is new to LINE_ALERT_TO. The schedule in .github/workflows/line-alerts.yml calls this.
+
+    It needs no key: a caller cannot choose what is sent, to whom or how often, and learns only what kind of
+    message went out.
+    """
+    if not (LINE_TOKEN and LINE_ALERT_TO and clock.live()):
+        return LineChecked(status="off")
+    at = now()
+    if not push_gate.opens(at):
+        return LineChecked(status="too soon")
+    return LineChecked(
+        status="checked", sent=line_push.check(at, LINE_ALERT_TO, LINE_TOKEN, _floor_reader(at), BOARD_URL)
+    )
 
 
 @app.get("/api/outbox")

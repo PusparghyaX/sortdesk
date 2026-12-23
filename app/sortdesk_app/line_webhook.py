@@ -1,8 +1,8 @@
 """The LINE chat without n8n: checks a webhook call really is from LINE, and sends the replies.
 
 n8n does the same work in `make line`. The online demo uses this instead, because n8n needs more
-memory than a free 512 MB service has. It only replies to what someone wrote to the bot; it can't
-push a message on its own.
+memory than a free 512 MB service has. It only replies to what someone wrote to the bot;
+line_push.py sends the alerts.
 """
 
 import base64
