@@ -51,6 +51,7 @@ const dict = {
   ho_now: { th: "ตอนนี้ในศูนย์", en: "On the floor now" },
   ho_wait_unload: { th: "รอขนลง", en: "To unload" },
   ho_wait_sort: { th: "รอคัด", en: "To sort" },
+  ho_wait_load: { th: "คัดแล้ว รอรถ", en: "Sorted, waiting for a truck" },
   ho_wait_doors: { th: "รถเข้าที่ยังไม่ได้ลงของ", en: "Inbound trucks not started" },
   ho_trucks_n: { th: "{n} คัน", en: "{n}" },
   ho_next: { th: "รถคันต่อไปที่จะตกรอบ", en: "Next trucks that will miss parcels" },

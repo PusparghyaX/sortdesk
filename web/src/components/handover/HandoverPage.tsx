@@ -331,6 +331,7 @@ function Next({ h }: { h: Handover }) {
       <ul>
         <Row label={t("ho_wait_unload")} value={num(unload)} />
         <Row label={t("ho_wait_sort")} value={num(induct + manual_sort)} />
+        <Row label={t("ho_wait_load")} value={num(h.summary.ready)} />
         {h.at_doors.trucks > 0 && <Row label={t("ho_wait_doors")} value={t("ho_trucks_n", { n: h.at_doors.trucks })} />}
       </ul>
       {soon.length > 0 && (

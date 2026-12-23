@@ -108,6 +108,8 @@ export type Summary = {
   received: number;
   dispatched: number;
   backlog: number;
+  /** of the backlog, sorted and waiting for its truck */
+  ready: number;
   queues: Record<string, number>;
   staffing_gaps: string[];
   late_trucks: LateTruck[];
