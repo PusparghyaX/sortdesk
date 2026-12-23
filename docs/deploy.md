@@ -70,6 +70,9 @@ in the README's LINE section.
    make data-live demo-live
    ```
 
+   `make data-live` needs about 3 GB of free disk. `deploy/load-live-db.sh` also takes the finished data as a
+   32 MB file made on another computer; the command is at the top of the script.
+
    The first database and the roles' passwords are not touched, so Render needs no new values: the app
    connects with the same `AGENT_DSN` and `OUTBOX_DSN` and `SORTDESK_DATABASE` in `render.yaml` names the
    database. Run this before the `render.yaml` that names it is on `main`.

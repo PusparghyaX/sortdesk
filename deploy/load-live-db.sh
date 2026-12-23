@@ -3,9 +3,19 @@
 # sortdesk_live, next to the one that is there. Nothing in the existing database is read or changed, and the
 # app's roles keep their passwords. Run it with `make demo-live`, after `make data-live`.
 #
+# The data can also come from a file, so that a computer with little free space needs neither the simulation
+# nor a local copy (about 32 MB instead of 2 GB): sh deploy/load-live-db.sh sortdesk_live.dump
+# The file is made by: pg_dump -d sortdesk_live -n kpi -n app --no-owner --no-privileges \
+#   --exclude-table-data=app.outbox -Fc -f sortdesk_live.dump
+#
 # The app uses it once SORTDESK_DATABASE=sortdesk_live is set (render.yaml); taking that line out goes back.
 # It refuses to touch a sortdesk_live that already has trucks, unless SORTDESK_REPLACE=yes.
 set -eu
+file=${1:-}
+if [ -n "$file" ]; then
+  [ -s "$file" ] || { echo "No such file: $file" >&2; exit 1; }
+  file=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
+fi
 cd "$(dirname "$0")/.."
 
 name=sortdesk_live
@@ -19,9 +29,19 @@ case "$url" in
 esac
 
 db="docker compose exec -T db"
-trucks=$($db psql -U postgres -d "$name" -Atq -c "select count(*) from kpi.truck" 2>/dev/null || true)
+dump() {
+  if [ -n "$file" ]; then cat "$file"; else
+    $db pg_dump -U postgres -d "$name" -n kpi -n app --no-owner --no-privileges --exclude-table-data=app.outbox -Fc
+  fi
+}
+if [ -n "$file" ]; then
+  # the rows of kpi.truck in the file: the lines between COPY and \.
+  trucks=$($db pg_restore --data-only -n kpi -t truck -f - < "$file" | sed -n '/^COPY /,/^\\\.$/p' | sed '1d;$d' | wc -l | tr -d ' ')
+else
+  trucks=$($db psql -U postgres -d "$name" -Atq -c "select count(*) from kpi.truck" 2>/dev/null || true)
+fi
 if [ -z "$trucks" ] || [ "$trucks" = 0 ]; then
-  echo "The local $name database has no KPI data yet. Run: make data-live" >&2
+  echo "There is no KPI data in ${file:-the local $name database}. Run: make data-live" >&2
   exit 1
 fi
 
@@ -38,16 +58,14 @@ if [ -n "$there" ] && [ "$there" != 0 ] && [ "${SORTDESK_REPLACE:-}" != yes ]; t
   exit 1
 fi
 
-echo "Copying $trucks trucks and their parcels to $name (about 320 MB, some minutes)..."
-$db pg_dump -U postgres -d "$name" -n kpi -n app --no-owner --no-privileges \
-  --exclude-table-data=app.outbox -Fc |
-  $db pg_restore -d "$live" --no-owner --no-privileges --clean --if-exists --single-transaction
+echo "Copying $trucks trucks and their parcels to $name (some minutes)..."
+dump | $db pg_restore -d "$live" --no-owner --no-privileges --clean --if-exists --single-transaction
 $db psql "$live" -v ON_ERROR_STOP=1 -q < deploy/grants.sql
 $db psql "$live" -v ON_ERROR_STOP=1 -q -c "analyze"
 
 copied=$($db psql "$live" -Atq -c "select count(*) from kpi.truck")
 if [ "$copied" != "$trucks" ]; then
-  echo "The copy has $copied trucks, the local database $trucks. Run it again with SORTDESK_REPLACE=yes." >&2
+  echo "The copy has $copied trucks instead of $trucks. Run it again with SORTDESK_REPLACE=yes." >&2
   exit 1
 fi
 echo "Done: $copied trucks in $name. The other database was not touched."
