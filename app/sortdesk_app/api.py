@@ -24,7 +24,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StrictBool
 
-from . import causes, clock, db, desk, limits, line, line_webhook, orders, outbox, outcome, summary, tools
+from . import causes, clock, db, desk, handover, limits, line, line_webhook, orders, outbox, outcome, summary, tools
 from .agent import Floor, Said, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
 from .planner import Move, Outlook, Step, after_moves, plan
@@ -485,6 +485,17 @@ def shift_summary(as_of: AsOf, lang: Lang = "th") -> dict[str, Any]:
     try:
         with db.connect(at) as conn:
             return dict(summary.end_of_shift(conn, at, lang))
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+
+
+@app.get("/api/handover")
+def shift_handover(as_of: AsOf, lang: Lang = "th") -> dict[str, Any]:
+    """The shift at `as_of` for the lead who takes over: figures, trucks and the floor as it is left."""
+    at = clock.moment(as_of)
+    try:
+        with db.connect(at) as conn:
+            return dict(handover.read(conn, at, lang))
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 

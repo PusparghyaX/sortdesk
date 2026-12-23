@@ -100,14 +100,15 @@ with gone as (
     where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
       and (departed_at is null or departed_at > %(start)s)
 )
-select g.hub_th as destination, g.hub_en as destination_en, g.departed_at, g.capacity, count(*)::int as left_behind
+select g.trip_id, g.hub_th as destination, g.hub_en as destination_en, g.departed_at, g.capacity,
+    count(*)::int as left_behind
 from gone g
 join here on here.hub_id = g.hub_id and here.sorted_at <= g.cutoff
     and here.departed_trip_id is distinct from g.trip_id
     and (here.departed_at is null or here.departed_at > g.departed_at)
-group by 1, 2, 3, 4
+group by 1, 2, 3, 4, 5
 having count(*) >= %(least)s
-order by 5 desc, 3
+order by 6 desc, 4
 """
 
 STAFF_GAP_SQL = """
@@ -135,6 +136,7 @@ class LateTruck(TypedDict):
 
 
 class FullTruck(TypedDict):
+    trip_id: int
     destination: str
     destination_en: str
     departed_at: datetime

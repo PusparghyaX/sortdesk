@@ -200,11 +200,12 @@ def test_the_scene_from_question_to_confirmed_move(page, outbox):
     expect(chat(page).locator("#moves-diagram")).to_be_visible()
     assert outbox.queued() == 0
 
-    # the floor is read again; a request, since the answer to an earlier one may still be on its way
-    with page.expect_request(lambda r: "/api/overview" in r.url) as floor:
-        approval.get_by_role("button", name="ยืนยัน", exact=True).click()
-    before, now = SCENE["floor"]["heads"], floor.value.response().json()["heads"]
-    assert (now["manual_sort"], now["induct"]) == (before["manual_sort"] - 1, before["induct"] + 1)
+    approval.get_by_role("button", name="ยืนยัน", exact=True).click()
+    # the floor is read again; the clock may ask for a minute of its own first, so what counts is what is shown
+    before = SCENE["floor"]["heads"]
+    floor = page.get_by_role("group", name="สายคัดแยก")
+    for name, now in (("คัดมือ", before["manual_sort"] - 1), ("ป้อนสายพาน", before["induct"] + 1)):
+        expect(floor.get_by_role("button", name=f"{name} มีคน {now} ")).to_be_visible(timeout=20_000)
     expect(chat(page)).to_contain_text("ยืนยันแล้ว")
     expect(approval).to_be_hidden()
     assert outbox.queued() == 1
@@ -552,3 +553,20 @@ def test_a_truck_on_the_floor_says_which_one_it_is(page):
     page.get_by_role("button", name="รถออก", exact=True).click()
     row.hover()
     expect(tip).to_contain_text(leaving)
+
+
+def test_the_shift_is_handed_over_and_the_one_before_is_a_step_back(page):
+    page.get_by_role("link", name="ส่งกะ").click()
+    shift, figures = page.locator("#handover-shift"), page.locator("#handover-figures")
+    expect(shift).to_contain_text("กะบ่าย 15:00–23:00", timeout=20_000)
+    expect(figures).to_contain_text("รถออกตรงเวลา", timeout=20_000)
+    page.get_by_label("บันทึกถึงกะถัดไป").fill("ช่อง 4 มีเสียงดัง")
+    page.get_by_role("button", name="กะก่อนหน้า").click()
+    expect(shift).to_contain_text("กะเช้า 07:00–15:00")
+    expect(figures).to_be_visible(timeout=20_000)
+    expect(page.get_by_label("บันทึกถึงกะถัดไป")).to_have_value("")  # a note belongs to its shift
+    with page.expect_download() as table:
+        page.get_by_role("button", name="ดาวน์โหลดตาราง").click()
+    assert table.value.suggested_filename == "sortdesk-2026-12-13-0700.csv"
+    page.get_by_role("button", name="กะถัดไป", exact=True).click()
+    expect(page.get_by_label("บันทึกถึงกะถัดไป")).to_have_value("ช่อง 4 มีเสียงดัง", timeout=20_000)

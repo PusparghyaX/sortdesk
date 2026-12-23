@@ -4,6 +4,7 @@
 // the one that saves the most first, each with what it is worth and a button. Shown in the assistant until
 // a conversation starts, and at the top of the page on a phone.
 import { ArrowRight } from "lucide-react"
+import { usePathname, useRouter } from "next/navigation"
 import { useState } from "react"
 import { Button } from "@/components/Button"
 import { useAgent } from "@/components/AgentChat"
@@ -45,6 +46,8 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
   const { ask, act, order, ordered } = useAgent()
   const { setBoard, setPreview } = useDeskUi()
   const { showChat } = useLayout()
+  const router = useRouter()
+  const onDesk = usePathname() === "/"
   const b = useBriefing()
   // a truck that has its order is no longer the next thing to decide
   const worst = b?.late.find((x) => !ordered.has(x.trip_id))
@@ -164,6 +167,7 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
             <TextButton
               onClick={() => {
                 setBoard("in")
+                if (!onDesk) router.push("/")
                 document.getElementById("trips")?.scrollIntoView({ block: "nearest", behavior: "smooth" })
               }}
             >

@@ -68,6 +68,23 @@
   html[data-chat="open"] {
     --chat-w: var(--chat-size, 372px);
   }
+  /* on paper always dark ink on white */
+  @media print {
+    :root,
+    .dark {
+      --bg: #ffffff;
+      --raise: #ffffff;
+      --line: rgba(0, 0, 0, 0.16);
+      --ink: #000000;
+      --mute: #333333;
+      --faint: #5c5c5c;
+      --red: #a32020;
+    }
+    @page {
+      size: A4;
+      margin: 14mm;
+    }
+  }
   body {
     background: var(--bg);
     color: var(--ink);

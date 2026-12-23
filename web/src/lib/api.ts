@@ -112,12 +112,41 @@ export type Summary = {
   staffing_gaps: string[];
   late_trucks: LateTruck[];
   /** left with sorted parcels still on the floor, the most left behind first */
-  full_trucks: { destination: string; destination_en: string; departed_at: string; capacity: number; left_behind: number }[];
+  full_trucks: { trip_id: number; destination: string; destination_en: string; departed_at: string; capacity: number; left_behind: number }[];
   moves: Move[];
   confirmations: number;
   text: string;
   sources: string[];
   simulated: boolean;
+};
+
+export type HandoverTruck = {
+  trip_id: number;
+  destination: string;
+  destination_en: string;
+  cutoff: string;
+  planned_departure: string;
+  departed_at: string | null;
+  capacity: number | null;
+  promised: number;
+  /** not sorted at its cut-off */
+  missed: number;
+  /** sorted in time, but the truck was full */
+  left_behind: number;
+  late_minutes: number;
+  causes: { text: string; source: string }[];
+};
+export type HandoverFigures = { received: number; dispatched: number; backlog: number; trucks: number; on_time: number; missed: number; left_behind: number };
+/** One shift for the lead who takes over (handover.py). */
+export type Handover = {
+  summary: Summary;
+  over: boolean;
+  figures: HandoverFigures;
+  /** the same shift, at the same time, a day earlier */
+  day_before: HandoverFigures | null;
+  trucks: HandoverTruck[];
+  next_trucks: Trip[];
+  at_doors: { trucks: number; parcels: number; since: string | null };
 };
 
 export type OutboxRow = { outbox_id: number; message: string; approved_at: string; sent_at: string | null };
@@ -164,6 +193,7 @@ export const api = {
     return { ...d, trips: d.trips.map(nearly) };
   },
   summary: (as_of: string, lang: "th" | "en") => call<Summary>(`/api/summary?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
+  handover: (as_of: string, lang: "th" | "en") => call<Handover>(`/api/handover?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
   decide: (threadId: string, approve: boolean, seen: Seen) =>
     call<{ status: string; outbox_id: number | null }>(`/api/approvals/${threadId}`, post({ approve, seen })),
   outbox: () => call<OutboxRow[]>("/api/outbox"),
