@@ -1,0 +1,59 @@
+{
+ "days": 26,
+ "every_minutes": 30,
+ "estimates": 11076,
+ "left_unsorted": {
+  "at least 1": {
+   "0-30 min": {
+    "called_late": 442,
+    "right": 441,
+    "late_in_fact": 575,
+    "stopped": 11
+   },
+   "30-60 min": {
+    "called_late": 354,
+    "right": 354,
+    "late_in_fact": 571,
+    "stopped": 7
+   },
+   "60-120 min": {
+    "called_late": 622,
+    "right": 621,
+    "late_in_fact": 1118,
+    "stopped": 33
+   },
+   "120-180 min": {
+    "called_late": 522,
+    "right": 501,
+    "late_in_fact": 1003,
+    "stopped": 7
+   }
+  },
+  "at least 20": {
+   "0-30 min": {
+    "called_late": 442,
+    "right": 357,
+    "late_in_fact": 371,
+    "stopped": 11
+   },
+   "30-60 min": {
+    "called_late": 354,
+    "right": 317,
+    "late_in_fact": 363,
+    "stopped": 7
+   },
+   "60-120 min": {
+    "called_late": 622,
+    "right": 571,
+    "late_in_fact": 714,
+    "stopped": 33
+   },
+   "120-180 min": {
+    "called_late": 522,
+    "right": 445,
+    "late_in_fact": 622,
+    "stopped": 7
+   }
+  }
+ }
+}

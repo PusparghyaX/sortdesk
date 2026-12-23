@@ -1,15 +1,18 @@
-"""How many questions may go to the model, so a public demo cannot use up the free quota.
+"""What one visitor may use of a public demo: questions to the model, so nobody uses up the free quota,
+and requests, so nobody keeps the small server busy alone.
 
-Both limits are off unless set, which keeps `make app` and the evals as they were:
+All limits are off unless set, which keeps `make app` and the evals as they were:
 
     SORTDESK_MODEL_ASKS_PER_HOUR   questions one visitor (by IP) may send to the model in an hour
     SORTDESK_MODEL_ASKS_PER_DAY    questions all visitors together may send in a Bangkok day
+    SORTDESK_REQUESTS_PER_MINUTE   requests one visitor (by IP) may make to the API in a minute
 
 A question over a limit is still answered, from the fixed query, with a note that says why.
 The counts live in memory, so a restart starts them again. Gemini's own daily quota stays
 the last line: when it runs out the app already falls back the same way.
 """
 
+import logging
 import math
 import os
 import threading
@@ -18,14 +21,59 @@ from collections import deque
 from collections.abc import Callable
 from datetime import date, datetime
 
+from fastapi import Request
+
 from .agent import BANGKOK
 
 HOUR = 3600.0
+log = logging.getLogger(__name__)
 
 
 def _env_int(name: str) -> int | None:
     value = os.environ.get(name, "").strip()
     return int(value) if value else None
+
+
+def visitor_of(request: Request) -> str:
+    """The visitor's IP address, which the limits count by.
+
+    Behind a proxy the connection comes from the proxy, so SORTDESK_CLIENT_IP_HEADER names the header the
+    proxy puts the address in. It must be one the proxy sets itself, such as Cloudflare's CF-Connecting-IP.
+    X-Forwarded-For will not do: proxies add to it, so its first entry is whatever the visitor sent, and a
+    new value there on every call would be a new visitor every time.
+    """
+    peer = request.client.host if request.client else "unknown"
+    header = os.environ.get("SORTDESK_CLIENT_IP_HEADER", "").strip()
+    if not header:
+        return peer
+    sent = request.headers.get(header, "").strip()
+    if not sent:
+        log.warning("no %s header, so this request counts against the proxy's own address", header)
+    return sent or peer
+
+
+class RequestLimit:
+    """At most `per_minute` requests per visitor in each clock minute."""
+
+    def __init__(self, per_minute: int | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+        self.per_minute, self._clock = per_minute, clock
+        self._lock = threading.Lock()
+        self._minute = -1
+        self._counts: dict[str, int] = {}  # only this minute's visitors, so it cannot grow for long
+
+    @classmethod
+    def from_env(cls) -> "RequestLimit":
+        return cls(_env_int("SORTDESK_REQUESTS_PER_MINUTE"))
+
+    def allows(self, visitor: str) -> bool:
+        if self.per_minute is None:
+            return True
+        with self._lock:
+            minute = int(self._clock() // 60)
+            if minute != self._minute:
+                self._minute, self._counts = minute, {}
+            self._counts[visitor] = self._counts.get(visitor, 0) + 1
+            return self._counts[visitor] <= self.per_minute
 
 
 class ModelLimits:

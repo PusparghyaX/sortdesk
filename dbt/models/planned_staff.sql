@@ -1,4 +1,3 @@
--- TODO(Narinthon): PLACEHOLDER KPI SQL, just enough for the end-of-shift summary.
 -- How many people the plan wanted in each role, with the same shift end as staff_on_shift.
 select
     role,

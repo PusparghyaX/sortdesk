@@ -1,6 +1,7 @@
 """The demo's cap on questions sent to the model."""
 
 from datetime import date
+from pathlib import Path
 
 from sortdesk_app import api, limits
 
@@ -78,3 +79,48 @@ def test_over_the_limit_the_fixed_query_answers_with_a_note(monkeypatch):
     assert body["model"] is None
     assert "เชียงใหม่" in body["text"]
     assert "1 ครั้งต่อชั่วโมง" in body["text"] and "60 นาที" in body["text"]
+
+
+def test_a_visitor_cannot_pass_for_another_with_a_made_up_forwarded_address(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    seen = []
+    monkeypatch.setattr(api, "_run_ask", lambda q, at, hours, who: seen.append(who) or 1 / 0)
+    client = TestClient(api.app, raise_server_exceptions=False)
+
+    def visitor(**headers):
+        sent = {k.replace("_", "-"): v for k, v in headers.items()}
+        client.post("/api/ask", json={"question": "?", "as_of": "2026-12-13T20:40"}, headers=sent)
+        return seen[-1]
+
+    assert visitor(x_forwarded_for="1.1.1.1", cf_connecting_ip="1.1.1.1") == "testclient"
+    monkeypatch.setenv("SORTDESK_CLIENT_IP_HEADER", "CF-Connecting-IP")
+    assert visitor(x_forwarded_for="1.1.1.1", cf_connecting_ip="9.9.9.9") == "9.9.9.9"
+    assert visitor(x_forwarded_for="1.1.1.1") == "testclient"
+
+
+def test_the_online_image_does_not_let_the_visitor_choose_their_address():
+    dockerfile = (Path(__file__).parents[1] / "deploy" / "Dockerfile").read_text()
+    command = next(line for line in dockerfile.splitlines() if line.startswith("CMD"))
+    assert "forwarded-allow-ips" not in command and "SORTDESK_CLIENT_IP_HEADER=CF-Connecting-IP" in dockerfile
+
+
+def test_requests_per_minute_are_counted_per_visitor():
+    clock = Clock()
+    lim = limits.RequestLimit(2, clock=clock)
+    assert [lim.allows("a") for _ in range(3)] == [True, True, False]
+    assert lim.allows("b")
+    clock.now = 60
+    assert lim.allows("a")
+    assert all(limits.RequestLimit().allows("a") for _ in range(500))
+
+
+def test_too_many_requests_get_429_but_the_health_check_and_line_do_not(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(api, "request_limit", limits.RequestLimit(0))
+    client = TestClient(api.app)
+    refused = client.get("/api/outbox")
+    assert refused.status_code == 429 and refused.headers["retry-after"] == "60"
+    assert client.get("/api/health").status_code != 429
+    assert client.post("/api/line/webhook").status_code == 404

@@ -1,6 +1,6 @@
 """The job 1 eval: python evals/run.py [--trials 3] [--record]   (make eval)
 
-DRAFT question set for Narinthon to review. Every expected value is computed here from
+The questions are made up for this project, not collected from shift leads. Every expected value is computed here from
 the raw scans (role eval_ro), separately from the KPI SQL the agent reads, and written
 to truth.csv so it can be checked by hand. A question with "by": "risk" is about the truck
 most at risk of missing its cut-off: the one the desk's estimate (sorted at the line's pace of
@@ -11,6 +11,9 @@ every number traced to a tool and cites its tables. A "causes" question also che
 reply gives against the simulator's answer key, which the agent cannot read: every one must be in the
 key for that truck, at least one when the key has any, and none when it has none. pass@1 is the share that passes on
 the first try; pass^k (--trials k) the share that passes all k, as in tau-bench.
+
+The numbers depend on the load: the published results, truth.csv and the recordings are from `make data-demo`
+(14 days at full volume). The same questions on the 28-day load have other right answers.
 """
 
 import argparse

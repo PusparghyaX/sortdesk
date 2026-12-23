@@ -18,7 +18,8 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/srv/app \
-    WEB_DIR=/srv/web
+    WEB_DIR=/srv/web \
+    SORTDESK_CLIENT_IP_HEADER=CF-Connecting-IP
 WORKDIR /srv
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project --no-cache
@@ -27,5 +28,6 @@ COPY --from=web /web/out web/
 RUN useradd --system --no-create-home sortdesk
 USER sortdesk
 EXPOSE 10000
-# Render sets PORT. The client address comes from Render's proxy, for the per-visitor limit.
-CMD ["sh", "-c", "exec uvicorn sortdesk_app.api:app --host 0.0.0.0 --port ${PORT:-10000} --proxy-headers --forwarded-allow-ips '*'"]
+# Render sets PORT. Render is behind Cloudflare, whose own header (above) has the visitor's address for the
+# limits. uvicorn's --proxy-headers would take the first X-Forwarded-For entry, which the visitor can write.
+CMD ["sh", "-c", "exec uvicorn sortdesk_app.api:app --host 0.0.0.0 --port ${PORT:-10000}"]

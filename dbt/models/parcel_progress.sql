@@ -1,10 +1,11 @@
--- TODO(Narinthon): PLACEHOLDER KPI SQL, just enough for the whole path to run.
--- The real KPI models are mine to write. Known gap: a parcel that already missed
--- an earlier truck is not counted against the truck it rolls over to.
---
 -- One row per parcel: which truck it was promised, when it reached the hub, when
 -- it was sorted into a chute, and which truck it actually left on. First and last
 -- sort differ when a parcel was mis-sorted and sorted again after rework.
+--
+-- Known limit: a parcel keeps the truck it was promised. One that missed it leaves on a later truck
+-- (15% of the parcels that leave, over the 28 days) and is not counted in that truck's load, so a
+-- truck's "promised" is what was promised to it, not everything it will carry.
+--
 -- The app looks parcels up by truck and by time, and the agent's role stops any query after
 -- 5 s. Without these, every lookup reads the whole table, which is slow on a cold cache.
 {{ config(indexes=[

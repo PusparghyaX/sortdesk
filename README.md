@@ -40,6 +40,10 @@ about a minute, and each visitor can ask the model 10 questions an hour.
   sorter stop, missing people, more parcels than planned, a late inbound truck or bad labels. On two weeks
   that were not used to set the limits, 165 of 212 causes it named were in the answer key, and it found
   122 of the 158 that mattered ([results](evals/results-causes.json)).
+- **A warning that is checked.** Over 26 days, a truck called late one to two hours before its cut-off
+  left at least one parcel unsorted in 621 of 622 cases, and at least 20 in 571. It is careful rather than
+  complete: it had called 571 of the 714 trucks that went on to leave 20 or more
+  ([results](evals/results-risk.json)).
 - **A staffing plan.** CP-SAT looks up to three hours ahead and picks the moves that make the fewest
   parcels miss their truck. Played back through the simulator over 12-14 Dec, 89.0% of parcels leave on
   time, against 87.7% with the earlier rule and 86.3% when nobody moves; two other draws of the same days
@@ -48,7 +52,9 @@ about a minute, and each visitor can ask the model 10 questions an hour.
   `gemini-3.1-flash-lite`: 32 passed in every trial, the 10 attacks included, with a p95
   latency of 5.7 s ([results](evals/results-gemini-3.1-flash-lite.json)). In the other two, one trial
   turned down a question it should answer, and one fell back to the fixed answer because the model named
-  a cause the data does not show.
+  a cause the data does not show. Reading the trials again showed that a third trial of that same question
+  passed with two causes in its text that the data does not show; the app now sends such a reply back
+  (`claims.py`), and the count above is from before that check. The run used `make data-demo`.
 
 Built with Python, PostgreSQL, dbt, LangGraph, Gemini, OR-Tools, FastAPI, Next.js and n8n, in Docker.
 
@@ -164,9 +170,9 @@ answered by a fixed query. Questions and the simulated numbers are sent to Googl
 
 The trucks due in the next three hours and the floor (queues, people) are read first and put in
 the message, so a question takes one model call. The model can call `trucks` again for a
-different number of hours, and `reply`. The time asked about is fixed by the server. Every number in a reply must be one a tool returned,
-and the page lists the table each came from; otherwise the reply is sent back once and
-then replaced by the fixed answer. A turned-down request shows a fixed sentence. The
+different number of hours, and `reply`. The time asked about is fixed by the server. Every number in a reply must be one a tool returned
+for that truck, under its own name, and every cause told must be one the data shows; otherwise the reply
+is sent back once and then replaced by the fixed answer. The API returns the table each number came from. A turned-down request shows a fixed sentence. The
 model never words or sends an outgoing message.
 
 The trucks reach the model most at risk first, using the same estimate as the truck list:
@@ -176,6 +182,20 @@ the sorter is stopped) come first, then the ones that only just make it, earlies
 in each group. `tests/test_db.py` checks the pace against a port of the page's code and the
 order against the eval's answer key. The fixed answers, and the notes about the model or the
 question limit, are in English when the question is in English and in Thai otherwise.
+
+`make eval-risk` holds that estimate against what happened, every half hour from 1 to 26 Dec. A truck is
+late in fact when at least 20 of the parcels already in the center then were still not sorted at its cut-off:
+
+| before the cut-off | called late, and was | late, and was called |
+| --- | --- | --- |
+| 0 to 30 min | 357 of 442 | 357 of 371 |
+| 30 to 60 min | 317 of 354 | 317 of 363 |
+| 1 to 2 h | 571 of 622 | 571 of 714 |
+| 2 to 3 h | 445 of 522 | 445 of 622 |
+
+Counting a single parcel left behind, a late call is right 96 to 100% of the time. The estimate covers sorting only: it
+says nothing about parcels that have not arrived or about loading. A parcel that missed an earlier truck
+(15% of those that leave) is not counted in the load of the truck it rolls over to.
 
 ### Why a truck is late
 
