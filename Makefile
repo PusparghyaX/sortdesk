@@ -71,7 +71,7 @@ lint: web-check
 test: web
 	$(RUN) pytest -q
 
-eval: db       ## the 36 questions against the real model (on make data-demo; needs .env, uses quota)
+eval: db       ## the 39 questions against the real model (on make data-demo; needs .env, uses quota)
 	docker compose run --rm eval python evals/run.py
 
 eval-causes: db ## the causes the desk names against the answer key (all 28 days, no model)
