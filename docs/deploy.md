@@ -26,7 +26,8 @@ Visitors share one Gemini key, so the demo sets four limits (in `render.yaml`):
 - `SORTDESK_MODEL_ASKS_PER_DAY=300`: questions all visitors may send in a Bangkok day
 - `SORTDESK_REQUESTS_PER_MINUTE=240`: API requests one visitor may make in a minute; more get a 429
 - `SORTDESK_OUTBOX_KEEP_MINUTES=30`: a confirmed message, and the move in it, is removed after
-  30 minutes, so one visitor's moves do not stay on the floor for the next
+  30 minutes, so one visitor's moves do not stay on the floor for the next. A move
+  confirmed at an earlier moment of the shift replaces the later ones, since every visit starts at 20:40
 
 A visitor is an IP address, read from the header `SORTDESK_CLIENT_IP_HEADER` names. The image sets
 `CF-Connecting-IP`, which Cloudflare writes in front of Render. The first entry of `X-Forwarded-For` would be

@@ -6,7 +6,7 @@
 import { ArrowRight, Check, X } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@/components/Button"
-import { api, type Moves } from "@/lib/api"
+import { api, ApiError, type Moves } from "@/lib/api"
 import { hhmm, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
 import { cx, focusRing } from "@/lib/utils"
@@ -22,9 +22,9 @@ export function MovePlan({
   onAgain,
 }: {
   plan: Moves
-  decided?: string // "confirmed" or "cancelled"; sessions saved before 24 Dec 2026 hold the sentence itself
-  onDecided: (decision: "confirmed" | "cancelled") => void
-  /** the clock has moved on since it was worked out */
+  decided?: string // "confirmed", "cancelled" or "refused"; sessions saved before 24 Dec 2026 hold the sentence itself
+  onDecided: (decision: "confirmed" | "cancelled" | "refused") => void
+  /** the clock has moved on since it was worked out, or a newer plan was asked for */
   stale: boolean
   onAgain: () => void
 }) {
@@ -41,8 +41,10 @@ export function MovePlan({
       await api.decide(plan.thread_id, approve)
       onDecided(approve ? "confirmed" : "cancelled")
     } catch (e) {
-      // still open: a lost connection can be tried again, and a plan the server dropped can be worked out anew
-      setError(why(e, t))
+      // the server no longer has it, or people were moved since: it can never be confirmed, so it is closed
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) onDecided(approve ? "refused" : "cancelled")
+      // still open: a lost connection can be tried again
+      else setError(why(e, t))
     } finally {
       setBusy(false)
     }
@@ -75,7 +77,7 @@ export function MovePlan({
               <span>{stage(m.from_role)}</span>
               <ArrowRight className="size-3.5 text-faint" aria-hidden="true" />
               <span className="font-medium">{stage(m.to_role)}</span>
-              <span className="ml-auto text-mute">{t("people", { n: m.people })}</span>
+              <span className="ml-auto text-mute">{m.people === 1 ? t("person_one") : t("people", { n: m.people })}</span>
             </li>
           ))}
         </ul>
@@ -132,7 +134,12 @@ export function MovePlan({
         )}
       </div>
 
-      {decided ? (
+      {decided === "refused" ? (
+        <div role="alert" className="flex items-center gap-3 rounded-xl bg-grid px-3.5 py-2.5 text-[13px] leading-5 text-ink">
+          <p className="min-w-0 flex-1">{t("refused_msg")}</p>
+          <Button onClick={onAgain}>{t("plan_again")}</Button>
+        </div>
+      ) : decided ? (
         <p className="flex items-start gap-2 rounded-xl bg-grid px-3.5 py-2.5 text-[13px] leading-5 text-ink">
           {decided === "confirmed" ? <Check className="mt-0.5 size-4 shrink-0 text-good" aria-hidden="true" /> : <X className="mt-0.5 size-4 shrink-0 text-faint" aria-hidden="true" />}
           {decided === "confirmed" || decided === "cancelled" ? t(`${decided}_msg`) : decided}

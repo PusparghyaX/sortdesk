@@ -434,3 +434,67 @@ def test_a_station_and_a_truck_open_and_close_from_the_keyboard(page):
     page.keyboard.press("Escape")
     expect(page.locator("#station")).to_be_hidden()
     expect(station).to_be_focused()
+
+
+def test_a_refused_plan_is_closed_and_a_new_one_is_offered(page, outbox):
+    ask(page, MOVES)
+    approval = page.locator("#ask-approval")
+    expect(approval).to_be_visible(timeout=20_000)
+    page.route("**/api/approvals/*", lambda route: route.fulfill(status=409, json={"detail": "stale"}))
+    approval.get_by_role("button", name="ยืนยัน", exact=True).click()
+    expect(chat(page)).to_contain_text("แผนนี้ยืนยันไม่ได้แล้ว")
+    expect(approval).to_be_hidden()
+    expect(page.get_by_role("group", name="สายคัดแยก")).not_to_contain_text("→")  # nobody is shown as moved
+    assert outbox.queued() == 0
+
+
+def test_the_clock_waits_for_a_plan_and_goes_on_after_it(page, outbox):
+    slider = page.get_by_role("slider")
+    page.get_by_role("button", name="ให้เวลาเดิน").click()
+    ask(page, MOVES)
+    approval = page.locator("#ask-approval")
+    expect(approval).to_be_visible(timeout=20_000)
+    page.wait_for_timeout(1000)  # figures of the last minute may still come in
+    waits = slider.get_attribute("aria-valuetext")
+    page.wait_for_timeout(3500)
+    assert slider.get_attribute("aria-valuetext") == waits
+    approval.get_by_role("button", name="ยกเลิก", exact=True).click()
+    expect(slider).not_to_have_attribute("aria-valuetext", waits, timeout=20_000)
+    page.get_by_role("button", name="หยุดเวลา").click()
+
+
+def test_a_truck_on_the_floor_says_which_one_it_is(page):
+    canvas = page.locator("canvas")
+    try:
+        expect(canvas).to_be_visible(timeout=20_000)
+    except AssertionError:
+        pytest.skip("no 3D model in this browser")
+    page.wait_for_timeout(1000)
+    box, tip = canvas.bounding_box(), page.locator("#floor-tip")
+
+    def point(words: str, xs: range):
+        for x in xs:
+            for y in range(20, 80, 5):
+                at = box["x"] + box["width"] * x / 100, box["y"] + box["height"] * y / 100
+                page.mouse.move(*at)
+                page.wait_for_timeout(30)
+                if tip.count() and words in (text := tip.inner_text()):
+                    return text.split("\n")[0], at
+        raise AssertionError(f"no truck with {words}")
+
+    _, arriving = point("รถเข้าจาก", range(3, 20))
+    leaving, _ = point("ออก 20:4", range(97, 75, -1))
+    row = page.locator("#trips").get_by_role("button", name=re.compile(f"^{leaving},"))
+    expect(row).to_have_attribute("data-lit", "true")
+    page.mouse.down()
+    page.mouse.up()
+    expect(page.get_by_role("dialog", name=leaving)).to_contain_text("คัดแล้ว")
+    # the next press opens the next truck, without closing the first one by hand, and turns the board
+    page.mouse.click(*arriving)
+    expect(page.get_by_role("dialog", name=re.compile("^จาก "))).to_be_visible()
+    expect(page.get_by_role("button", name="รถเข้า", exact=True)).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Escape")
+    # and a row lights its truck
+    page.get_by_role("button", name="รถออก", exact=True).click()
+    row.hover()
+    expect(tip).to_contain_text(leaving)

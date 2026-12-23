@@ -73,10 +73,20 @@ def add(thread_id: str, message: str, effect: Effect | None = None, channel: str
         moves, since, until = None, None, None
         if effect:
             moves, since, until = Jsonb(effect["moves"]), effect["since"], effect["until"]
-            count = conn.execute("select count(*) as n from app.outbox where moves_until = %s", (until,)).fetchone()
+            shift = "from app.outbox where moves_until = %s"
+            if keep_minutes() is not None:
+                # on the demo every visitor starts the same evening over: what was decided for a later moment
+                # gives way to this decision, or the same people would be moved twice
+                shift += " and moves_from <= %s"
+                args: tuple[str, ...] = (until, since)
+            else:
+                args = (until,)
+            count = conn.execute(f"select count(*) as n {shift}", args).fetchone()
             assert count is not None
             if count["n"] != effect["seen"]:
                 raise Stale
+            if keep_minutes() is not None:
+                conn.execute("delete from app.outbox where moves_until = %s and moves_from > %s", (until, since))
         row = conn.execute(
             "insert into app.outbox (thread_id, channel, message, moves, moves_from, moves_until) "
             "values (%s, %s, %s, %s, %s, %s) returning outbox_id",

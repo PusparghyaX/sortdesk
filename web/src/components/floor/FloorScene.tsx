@@ -11,10 +11,13 @@ import { useTheme } from "next-themes"
 import type { Move, Overview } from "@/lib/api"
 import { hhmm, num } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
+import { unlit, useLitTruck } from "@/lib/truck"
 import { cx, focusRing } from "@/lib/utils"
 import type { Anchor, FloorEngine } from "./engine"
-import { STATIONS, type Role, type Station } from "./layout"
-import { floorState, headsAfter } from "./model"
+import { STATIONS, type Box, type Hit, type Role, type Station } from "./layout"
+import { floorState, headsAfter, type Doors, type FloorState } from "./model"
+import { Tip } from "./Tip"
+import { TruckPanel } from "./TruckPanel"
 
 export type { Station } from "./layout"
 
@@ -23,6 +26,9 @@ type Props = {
   playing: boolean
   selected: Station | null
   onSelect: (s: Station | null) => void
+  /** a truck was opened here, so the board can turn to its side */
+  onTruck: (side: "in" | "out") => void
+  onAsk: (question: string) => void
   preview: Move[] | null
   className?: string
 }
@@ -48,7 +54,12 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
 
 function useLabels(data: Overview, preview: Move[] | null) {
   const { t } = useI18n()
-  const state = useMemo(() => floorState(data, preview), [data, preview])
+  const doors = useRef<Doors>(new Map())
+  const { state, doors: now } = useMemo(() => floorState(data, preview, doors.current), [data, preview])
+  // a truck keeps its door from one reading to the next
+  useEffect(() => {
+    doors.current = now
+  }, [now])
   const labels = useMemo<Label[]>(() => {
     const after = headsAfter(state)
     return STATIONS.map((id) => {
@@ -107,7 +118,7 @@ function leader(a: Anchor, x: number, top: number): string {
   return x1 === x0 ? `M${x0} ${y0}V${top}` : `M${x0} ${y0}V${Math.max(y0, top - 18)}L${x1} ${top - 4}V${top}`
 }
 
-export function FloorScene({ data, playing, selected, onSelect, preview, className }: Props) {
+export function FloorScene({ data, playing, selected, onSelect, onTruck, onAsk, preview, className }: Props) {
   const { t, lang } = useI18n()
   const { resolvedTheme } = useTheme()
   const { state, labels } = useLabels(data, preview)
@@ -119,15 +130,45 @@ export function FloorScene({ data, playing, selected, onSelect, preview, classNa
   const [anchors, setAnchors] = useState<Record<Station, Anchor> | null>(null)
   const [lefts, setLefts] = useState<number[] | null>(null)
   const [widths, setWidths] = useState<number[]>([])
-  const [hover, setHover] = useState<Station | null>(null)
+  const { lit, setLit, pinned } = useLitTruck()
+  const [point, setPoint] = useState<{ hit: Hit; at: Box } | null>(null)
+  const [label, setLabel] = useState<Station | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
+  const mine = useRef("")
+  const hover = label ?? (point && point.hit.kind !== "truck" ? point.hit.station : null)
   const [mode, setMode] = useState<"wait" | "live" | "plain">("wait")
   const pick = useRef(onSelect)
+  const turn = useRef(onTruck)
   const picked = useRef(selected)
   useEffect(() => {
     pick.current = onSelect
+    turn.current = onTruck
     picked.current = selected
   })
   const toggle = useCallback((s: Station | null) => pick.current(s === picked.current ? null : s), [])
+
+  const onHover = useCallback(
+    (hit: Hit | null, at: Box | null) => {
+      setPoint(hit && at ? { hit, at } : null)
+      // a row on the board may have been lit just before the pointer is told to have left
+      const last = mine.current
+      mine.current = hit?.kind === "truck" ? hit.key : ""
+      setLit(mine.current || unlit(last))
+    },
+    [setLit],
+  )
+  const onPress = useCallback(
+    (hit: Hit | null) => {
+      if (hit?.kind !== "truck") {
+        setOpen(null)
+        return toggle(hit?.station ?? null)
+      }
+      pick.current(null)
+      setOpen((now) => (now === hit.key ? null : hit.key))
+      turn.current(hit.key.startsWith("in") ? "in" : "out")
+    },
+    [toggle],
+  )
 
   const compact = size.w > 0 && size.w < COMPACT
 
@@ -160,7 +201,7 @@ export function FloorScene({ data, playing, selected, onSelect, preview, classNa
       .then(({ FloorEngine }) => {
         if (dead) return
         const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        made = new FloorEngine(canvas, { onHover: setHover, onSelect: toggle, onLost: () => setMode("plain"), reduced })
+        made = new FloorEngine(canvas, { onHover, onSelect: onPress, onLost: () => setMode("plain"), reduced })
         host.appendChild(canvas)
         engine.current = made
         seen.observe(host)
@@ -176,7 +217,7 @@ export function FloorScene({ data, playing, selected, onSelect, preview, classNa
       made?.dispose()
       canvas.remove()
     }
-  }, [toggle])
+  }, [onHover, onPress])
 
   // the engine is told what changed, in the order it needs it
   useEffect(() => {
@@ -187,15 +228,38 @@ export function FloorScene({ data, playing, selected, onSelect, preview, classNa
     engine.current?.setSize(size.w, size.h, { top: 0, bottom: RAIL })
     setAnchors(engine.current?.anchors() ?? null)
   }, [mode, size])
+  // where the trucks stand is known only once the engine has the new state or size
+  const [placed, setPlaced] = useState(0)
   useEffect(() => {
-    if (mode === "live") engine.current?.setState(state)
-  }, [mode, state])
+    if (mode !== "live") return
+    engine.current?.setState(state)
+    setPlaced((n) => n + 1)
+  }, [mode, state, anchors])
   useEffect(() => {
     if (mode === "live") engine.current?.setPlaying(playing)
   }, [mode, playing])
   useEffect(() => {
     if (mode === "live") engine.current?.setFocus(hover ?? selected)
   }, [mode, hover, selected])
+
+  useEffect(() => {
+    if (mode === "live") engine.current?.setLit(lit ?? open ?? pinned)
+  }, [mode, lit, open, pinned])
+
+  // a row pointed at on the board gets the same label over its truck, when the truck is in the picture
+  const tip = useMemo(() => {
+    if (mode !== "live" || open || pinned) return null
+    if (point && point.hit.kind !== "truck") return point.hit.station === selected ? null : point
+    const at = lit && engine.current?.truckAt(lit)
+    return lit && at ? { hit: { kind: "truck", key: lit } as Hit, at } : null
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new state may have moved the truck
+  }, [mode, open, pinned, point, selected, lit, placed])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the same
+  const panel = useMemo(() => (mode === "live" && open ? (engine.current?.truckAt(open) ?? null) : null), [mode, open, placed])
+  // the clock went on and the truck has left
+  useEffect(() => {
+    if (open && !panel) setOpen(null)
+  }, [open, panel])
 
   useEffect(() => {
     if (process.env.NODE_ENV === "production") return
@@ -224,50 +288,54 @@ export function FloorScene({ data, playing, selected, onSelect, preview, classNa
   )
 
   return (
-    <div ref={root} role="group" aria-label={t("plan_title")} className={cx("relative h-full w-full select-none overflow-hidden", className)}>
-      {words}
-      {mode === "plain" ? (
-        <Plain labels={labels} state={state} compact={compact} selected={selected} toggle={toggle} />
-      ) : (
-        <>
-          <div ref={stage} className={cx("absolute inset-0 transition-opacity duration-500", mode === "live" && anchors ? "opacity-100" : "opacity-0")} />
-          {mode === "wait" && <p className="absolute inset-0 grid place-items-center text-xs text-faint">{t("scene_loading")}</p>}
-          {anchors &&
-            labels.map((l, i) => {
-              const a = anchors[l.id]
-              const on = (hover ?? selected) === l.id
-              const top = size.h - RAIL + 2
-              return (
-                <div key={l.id} className={cx("transition-opacity duration-200", lefts ? "opacity-100" : "opacity-0")}>
-                  <svg aria-hidden="true" className={cx("pointer-events-none absolute inset-0 h-full w-full transition-colors duration-[120ms]", l.stuck ? "text-crit" : on ? "text-mute" : "text-line")}>
-                    <path d={leader(a, (lefts?.[i] ?? 0) + (widths[i] ?? 0) / 2, top)} fill="none" stroke="currentColor" strokeOpacity={l.stuck ? 0.65 : 1} />
-                  </svg>
-                  <button
-                    ref={(el) => {
-                      buttons.current[l.id] = el
-                    }}
-                    type="button"
-                    aria-pressed={selected === l.id}
-                    aria-label={l.words}
-                    onClick={() => toggle(l.id)}
-                    onPointerEnter={(e) => e.pointerType !== "touch" && setHover(l.id)}
-                    onPointerLeave={() => setHover(null)}
-                    className={cx(
-                      "absolute flex h-11 flex-col items-center justify-center whitespace-nowrap rounded-[10px] transition-colors duration-[120ms]",
-                      compact ? "min-w-11 px-1.5" : "px-2.5",
-                      on && "bg-hover",
-                      focusRing,
-                      "-outline-offset-2",
-                    )}
-                    style={{ left: lefts?.[i] ?? 0, top }}
-                  >
-                    <LabelText l={l} compact={compact} />
-                  </button>
-                </div>
-              )
-            })}
-        </>
-      )}
+    <div className={cx("relative", className)}>
+      <div ref={root} role="group" aria-label={t("plan_title")} className="relative h-full w-full select-none overflow-hidden">
+        {words}
+        {mode === "plain" ? (
+          <Plain labels={labels} state={state} compact={compact} selected={selected} toggle={toggle} />
+        ) : (
+          <>
+            <div ref={stage} className={cx("absolute inset-0 transition-opacity duration-500", mode === "live" && anchors ? "opacity-100" : "opacity-0")} />
+            {mode === "wait" && <p className="absolute inset-0 grid place-items-center text-xs text-faint">{t("scene_loading")}</p>}
+            {anchors &&
+              labels.map((l, i) => {
+                const a = anchors[l.id]
+                const on = (hover ?? selected) === l.id
+                const top = size.h - RAIL + 2
+                return (
+                  <div key={l.id} className={cx("transition-opacity duration-200", lefts ? "opacity-100" : "opacity-0")}>
+                    <svg aria-hidden="true" className={cx("pointer-events-none absolute inset-0 h-full w-full transition-colors duration-[120ms]", l.stuck ? "text-crit" : on ? "text-mute" : "text-line")}>
+                      <path d={leader(a, (lefts?.[i] ?? 0) + (widths[i] ?? 0) / 2, top)} fill="none" stroke="currentColor" strokeOpacity={l.stuck ? 0.65 : 1} />
+                    </svg>
+                    <button
+                      ref={(el) => {
+                        buttons.current[l.id] = el
+                      }}
+                      type="button"
+                      aria-pressed={selected === l.id}
+                      aria-label={l.words}
+                      onClick={() => toggle(l.id)}
+                      onPointerEnter={(e) => e.pointerType !== "touch" && setLabel(l.id)}
+                      onPointerLeave={() => setLabel(null)}
+                      className={cx(
+                        "absolute flex h-11 flex-col items-center justify-center whitespace-nowrap rounded-[10px] transition-colors duration-[120ms]",
+                        compact ? "min-w-11 px-1.5" : "px-2.5",
+                        on && "bg-hover",
+                        focusRing,
+                        "-outline-offset-2",
+                      )}
+                      style={{ left: lefts?.[i] ?? 0, top }}
+                    >
+                      <LabelText l={l} compact={compact} />
+                    </button>
+                  </div>
+                )
+              })}
+          </>
+        )}
+      </div>
+      {tip && <Tip data={data} hit={tip.hit} at={tip.at} width={size.w} />}
+      {open && panel && <TruckPanel data={data} id={open} at={panel} onClose={() => setOpen(null)} onAsk={onAsk} />}
     </div>
   )
 }
@@ -289,7 +357,7 @@ function LabelText({ l, compact }: { l: Label; compact: boolean }) {
 }
 
 /** The five stations without the model. */
-function Plain({ labels, state, compact, selected, toggle }: { labels: Label[]; state: ReturnType<typeof floorState>; compact: boolean; selected: Station | null; toggle: (s: Station) => void }) {
+function Plain({ labels, state, compact, selected, toggle }: { labels: Label[]; state: FloorState; compact: boolean; selected: Station | null; toggle: (s: Station) => void }) {
   const { t } = useI18n()
   const most = Math.max(1, ...Object.values(state.waiting))
   return (

@@ -3,15 +3,15 @@
 import type { InboundTruck, Overview } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
+import { truckKey } from "@/lib/truck"
 import { Columns, type Group } from "./Columns"
 import { InboundDetail } from "./Detail"
 import { Folds, type Fold } from "./Phone"
-import { Mark, span, trucks, weigh, type RowData } from "./shared"
+import { doorName, doorNo, Mark, span, trucks, weigh, type RowData } from "./shared"
 
 /** a truck waiting this long at a door for its unload to start is worth a look */
 const LONG_WAIT = 40
 const DOORS = [1, 2, 3, 4, 5, 6, 7, 8]
-const doorNo = (dock: string | null) => Number(dock?.replace(/\D/g, "")) || 0
 
 export function Arriving({ data, phone }: { data: Overview; phone: boolean }) {
   const { t } = useI18n()
@@ -21,13 +21,12 @@ export function Arriving({ data, phone }: { data: Overview; phone: boolean }) {
   const coming = data.inbound.filter((x) => !x.arrived_at).sort((a, b) => Date.parse(a.planned_arrival) - Date.parse(b.planned_arrival))
   const longest = here.filter((x) => !x.unload_start && waited(x) >= LONG_WAIT).sort((a, b) => waited(b) - waited(a))
   const rank = new Map(longest.map((x, i) => [x.trip_id, i]))
-  const doorName = (n: number) => (n ? t("in_door", { n }) : t("board_no_door"))
 
   const row = (x: InboundTruck): RowData => {
-    const door = doorName(doorNo(x.dock))
+    const door = doorName(t, doorNo(x.dock))
     const pct = Math.round((x.unloaded / Math.max(1, x.parcel_count)) * 100)
     const due = minutesBetween(asOf, x.planned_arrival)
-    const base = { id: `i${x.trip_id}`, name: x.origin_code, share: 0, shape: null, weight: "calm" as const, detail: <InboundDetail truck={x} asOf={asOf} door={door} /> }
+    const base = { id: `i${x.trip_id}`, truck: truckKey("in", x.trip_id), name: x.origin_code, share: 0, shape: null, weight: "calm" as const, detail: <InboundDetail truck={x} asOf={asOf} door={door} /> }
     const count = t("in_count", { n: num(x.parcel_count) })
     if (x.unload_start)
       return { ...base, figure: `${pct}%`, share: pct / 100, working: true, said: t("board_off", { p: pct }), label: `${x.origin_code}, ${door}, ${t("in_unloading")}, ${t("board_off", { p: pct })}`, sub: `${t("in_unloading")} · ${count}` }
@@ -66,13 +65,13 @@ export function Arriving({ data, phone }: { data: Overview; phone: boolean }) {
       .map(({ n, list }) => {
         const wait = list.filter((x) => !x.unload_start).length
         const pct = list[0].unload_start ? Math.round((list[0].unloaded / Math.max(1, list[0].parcel_count)) * 100) : null
-        return { id: `d${n}`, title: doorName(n), note: pct === null ? undefined : t("board_off", { p: pct }), sum: wait ? t("board_in_wait", { n: wait }) : "", rows: list.map(row) }
+        return { id: `d${n}`, title: doorName(t, n), note: pct === null ? undefined : t("board_off", { p: pct }), sum: wait ? t("board_in_wait", { n: wait }) : "", rows: list.map(row) }
       })
     if (coming.length) folds.push({ id: "way", title: t("board_way"), note: t("board_way_note"), sum: trucks(t, coming.length), rows: coming.map(row) })
     return <Folds first={{ title: t("board_first"), rows: longest.slice(0, 3).map(row) }} folds={folds} />
   }
 
-  const groups: Group[] = [...DOORS, ...extra].map((n) => ({ id: `d${n}`, title: doorName(n), label: doorName(n), rows: at(n).map(row), empty: t("board_free") }))
+  const groups: Group[] = [...DOORS, ...extra].map((n) => ({ id: `d${n}`, title: doorName(t, n), label: doorName(t, n), rows: at(n).map(row), empty: t("board_free") }))
   groups.push({
     id: "way",
     title: t("board_way"),

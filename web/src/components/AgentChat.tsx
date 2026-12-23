@@ -18,6 +18,8 @@ import { useAsOf } from "@/lib/as-of"
 import { useDeskUi } from "@/lib/desk-ui"
 import { clockMinutes, hhmm, localInput, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
+import { useLayout, useWide } from "@/lib/layout"
+import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
 type Kind = "ask" | "moves" | "summary"
@@ -42,18 +44,25 @@ type Agent = {
   newSession: () => void
   close: (id: string) => void
   ask: (text: string) => void
-  act: (kind: "moves" | "summary") => void
-  decide: (turnId: string, decision: "confirmed" | "cancelled") => void
+  /** `at` is the moment to ask about, when it is not the one on the clock */
+  act: (kind: "moves" | "summary", at?: string) => void
+  decide: (turnId: string, decision: "confirmed" | "cancelled" | "refused") => void
 }
 const AgentContext = createContext<Agent | null>(null)
 
 const intent = (q: string): Kind =>
   /ย้าย|โยก|\bmove/i.test(q) ? "moves" : /สรุป|summar|sum up/i.test(q) ? "summary" : "ask"
+/** a plan asked for with a number of people or a station of its own */
+const OWN_WISH = /\d+\s*(คน|people|person)|(ไป|จาก)\s*(ขนลง|ป้อน|คัดมือ|ขึ้นรถ)|\b(to|from) (unload|induct|manual|load)/i
 const STORE = "sortdesk.sessions"
 const uid = () => Math.random().toString(36).slice(2, 10)
 
 export function AgentProvider({ children }: { children: React.ReactNode }) {
-  const { asOf, setPlaying } = useAsOf()
+  const { asOf, setHold } = useAsOf()
+  const { data } = useOverview()
+  const { setSettled } = useDeskUi()
+  const { chat, sheet } = useLayout()
+  const wide = useWide()
   const { t, lang } = useI18n()
   const [sessions, setSessions] = useState<Session[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -80,11 +89,19 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
     setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, turns: s.turns.map((x) => (x.id === tid ? { ...x, ...change } : x)) })))
   }, [])
 
+  // The clock waits while the lead reads a plan asked for in this visit: played on, the plan would be too old
+  // to confirm in seconds. Once it is decided, dropped or out of sight, the shift goes on.
+  const asked = useRef(new Set<string>())
+  const open = lastPlan(active)
+  const reading = wide ? chat === "open" : sheet === "chat"
+  const waits =
+    reading && open?.kind === "moves" && asked.current.has(open.id) && (open.status === "loading" || (!!open.moves?.draft && !open.decided && !isOld(open.moves, asOf))) ? open.id : null
+  useEffect(() => setHold(!!waits), [waits, setHold])
+
   const start = useCallback(
-    (kind: Kind, q: string, title: string) => {
+    (kind: Kind, q: string, title: string, at = asOf) => {
       const tid = uid()
-      // the clock waits while the lead reads a plan: played on, the plan would be too old to confirm in seconds
-      if (kind === "moves") setPlaying(false)
+      asked.current.add(tid)
       const turn: Turn = { id: tid, kind, q, status: "loading" }
       let sid = activeId
       if (!sid || !sessions.some((s) => s.id === sid)) {
@@ -96,12 +113,12 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         // an empty session takes its name from its first question
         setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, title: s.turns.length ? s.title : title, turns: [...s.turns, turn] })))
       }
-      const run = kind === "ask" ? api.ask(q, asOf) : kind === "moves" ? api.moves(asOf, lang) : api.summary(asOf, lang)
+      const run = kind === "ask" ? api.ask(q, at) : kind === "moves" ? api.moves(at, lang) : api.summary(at, lang)
       run
         .then((data) => patch(sid!, tid, { status: "done", [kind === "ask" ? "answer" : kind]: data }))
         .catch((e: Error) => patch(sid!, tid, { status: "error", error: why(e, t) }))
     },
-    [activeId, sessions, asOf, setPlaying, patch, lang, t],
+    [activeId, sessions, asOf, patch, lang, t],
   )
 
   const value: Agent = {
@@ -115,14 +132,17 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
     },
     // the composer has no buttons for the two actions: asking in words is enough
     ask: (text) => start(intent(text), text, text.length > 24 ? `${text.slice(0, 23)}…` : text),
-    act: (kind) =>
+    act: (kind, at = asOf) =>
       start(
         kind,
         t(kind === "moves" ? "act_moves_q" : "act_summary_q"),
-        t(kind === "moves" ? "title_moves" : "title_summary", { at: asOf.slice(11, 16) }),
+        t(kind === "moves" ? "title_moves" : "title_summary", { at: at.slice(11, 16) }),
+        at,
       ),
     decide: (turnId, decision) => {
       if (active) patch(active.id, turnId, { decided: decision })
+      const moves = active?.turns.find((x) => x.id === turnId)?.moves?.moves
+      if (decision === "confirmed" && moves) setSettled({ moves, on: data })
       window.dispatchEvent(new Event(OUTBOX_CHANGED))
     },
   }
@@ -276,7 +296,7 @@ function SummaryReport({ s }: { s: Summary }) {
             <ul className="mt-1 text-mute">
               {s.moves.map((m, i) => (
                 <li key={i}>
-                  {role(m.from_role)} → {role(m.to_role)} · <span className="num">{t("people", { n: m.people })}</span>
+                  {role(m.from_role)} → {role(m.to_role)} · <span className="num">{m.people === 1 ? t("person_one") : t("people", { n: m.people })}</span>
                 </li>
               ))}
             </ul>
@@ -296,12 +316,14 @@ function SummaryReport({ s }: { s: Summary }) {
 
 /** A plan older than this many minutes is worked out again before anyone acts on it. */
 const PLAN_FRESH = 10
+/** Only the newest plan of a session can be decided. */
+const lastPlan = (s: Session | null) => s?.turns.filter((x) => x.kind === "moves").at(-1)
 const isOld = (m: Moves, asOf: string) => !!asOf && Math.abs(clockMinutes(asOf) - clockMinutes(localInput(m.as_of))) > PLAN_FRESH
 
 function TurnView({ turn }: { turn: Turn }) {
   const { t } = useI18n()
   const { asOf } = useAsOf()
-  const { act, ask, decide } = useAgent()
+  const { act, ask, decide, active } = useAgent()
   const a = turn.answer
   const m = turn.moves
   return (
@@ -327,13 +349,16 @@ function TurnView({ turn }: { turn: Turn }) {
       ) : a ? (
         <p className={cx("num whitespace-pre-line text-sm leading-6", a.kind === "answer" ? "text-ink" : "text-mute")}>{a.text}</p>
       ) : m ? (
-        <MovePlan
-          plan={m}
-          decided={turn.decided}
-          onDecided={(decision) => decide(turn.id, decision)}
-          stale={isOld(m, asOf) && !turn.decided}
-          onAgain={() => act("moves")}
-        />
+        <>
+          {OWN_WISH.test(turn.q) && m.moves.length > 0 && <p className="text-[13px] leading-5 text-mute">{t("mp_own")}</p>}
+          <MovePlan
+            plan={m}
+            decided={turn.decided}
+            onDecided={(decision) => decide(turn.id, decision)}
+            stale={!turn.decided && (isOld(m, asOf) || lastPlan(active) !== turn)}
+            onAgain={() => act("moves")}
+          />
+        </>
       ) : turn.summary ? (
         <SummaryReport s={turn.summary} />
       ) : null}
@@ -348,7 +373,7 @@ export function AgentChat() {
   const end = useRef<HTMLDivElement>(null)
   const count = active?.turns.length ?? 0
   const { setPreview } = useDeskUi()
-  const waiting = active?.turns.at(-1)
+  const waiting = lastPlan(active)
   const { asOf } = useAsOf()
   // the floor acts out the plan on screen until it is decided or too old
   const shown = waiting?.moves?.draft && !waiting.decided && !isOld(waiting.moves, asOf) ? waiting.moves.moves : null

@@ -2,9 +2,9 @@
 // layout, moves people and parcels, and renders only while something changes.
 import * as THREE from "three"
 import { Crowd, blend, checking, ease, inducting, lookOf, newPose, P, pushing, sorting, stand, turnTo, unloading, walk, type Held, type Look, type Pose } from "./figures"
-import { BELT_Y, block, building, CAGE_AT, cageGeometry, CHUTE, parcelGeometry, place, TRACK_Y, truckGeometry, vacantGeometry, type Mat } from "./geometry"
-import { CAP, makeLayout, onLoop, ROLES, route, STATIONS, variantFor, type Layout, type Rect, type Role, type Spot, type Station } from "./layout"
-import { headsAfter, shown, type FloorState, type FloorTruck } from "./model"
+import { BELT_Y, block, building, CAGE_AT, cageGeometry, CHUTE, parcelGeometry, GAUGE, gaugeGeometry, place, TRACK_Y, truckGeometry, vacantGeometry, type Mat } from "./geometry"
+import { CAP, makeLayout, onLoop, ROLES, route, STATIONS, variantFor, type Box, type Hit, type Layout, type Rect, type Role, type Spot, type Station } from "./layout"
+import { headsAfter, shown, yardFor, type FloorState, type FloorTruck } from "./model"
 import { PALETTE, type Palette, type Theme } from "./palette"
 
 export type Anchor = { x: number; y: number }
@@ -18,7 +18,7 @@ function rendererName(gl: WebGLRenderingContext | WebGL2RenderingContext): strin
   return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
 }
 
-type Options = { onHover: (s: Station | null) => void; onSelect: (s: Station | null) => void; onLost: () => void; reduced: boolean }
+type Options = { onHover: (h: Hit | null, at: Box | null) => void; onSelect: (h: Hit | null, at: Box | null) => void; onLost: () => void; reduced: boolean }
 
 /** one drawn parcel or cage stands for this many real ones */
 const PER_BOX = 250
@@ -29,7 +29,11 @@ const SORT_S = 4.2
 const LOAD_S = 8.4
 const BELT_V = 0.95
 const LOOP_V = 1.5
+/** from the back wall to the rear of the trucks in the yard */
+const YARD = 0.5
 const CARRIER = 0.98
+/** the most trucks drawn, some of them driving off while others drive in */
+const TRUCKS = 72
 
 const hash = (a: number, b = 0) => {
   let h = (a * 374761393 + b * 668265263) | 0
@@ -59,7 +63,11 @@ type Figure = {
   size: number
   leaving: boolean
 }
-type Vehicle = { id: number; key: string; x: number; z: number; flip: boolean; off: number; to: number; tint: number; marker: "none" | "plain" | "worst" }
+/** `key` is the truck; `at` the place it stands at. Its rear is at x, z and it drives off towards `yaw`. */
+type Vehicle = { key: string; at: string; x: number; z: number; tx: number; yaw: number; station: Station; off: number; to: number; tint: number; fill: number; full: number | null; lit: number; marker: FloorTruck["marker"] }
+const LEFT = 0
+const RIGHT = Math.PI
+const BACK = -Math.PI / 2
 
 /** Soft round-cornered pools of light or shade lying on the floor, all in one draw call. */
 class Pools {
@@ -178,6 +186,7 @@ export class FloorEngine {
   private tinted: THREE.MeshStandardMaterial
   private flat: THREE.MeshBasicMaterial
   private lampMat: THREE.MeshBasicMaterial
+  private gaugeMat: THREE.MeshBasicMaterial
   private shade = new Pools(260)
   private glow = new Pools(12)
   private crowd: Crowd
@@ -192,6 +201,7 @@ export class FloorEngine {
   private truckLamp: Batch
   private vacant: Batch
   private pins: Batch
+  private gauges: Batch
   private lampBulb: THREE.Mesh
   private mast: THREE.Mesh
 
@@ -199,9 +209,14 @@ export class FloorEngine {
   private figures: Figure[] = []
   private nextId = 1
   private vehicles: Vehicle[] = []
+  /** the empty places and cages as drawn, so they can be pointed at */
+  private gaps: { x: number; z: number; role: Role }[] = []
+  private stagedCages = 0
   private playing = false
   private onScreen = true
   private focus: Station | null = null
+  private lit: string | null = null
+  private over = ""
   private dim: Record<Station, number> = { unload: 0, induct: 0, sorter: 0, manual_sort: 0, load: 0 }
   private lift: Record<Station, number> = { unload: 0, induct: 0, sorter: 0, manual_sort: 0, load: 0 }
   private stuckGlow: Record<Station, number> = { unload: 0, induct: 0, sorter: 0, manual_sort: 0, load: 0 }
@@ -218,11 +233,15 @@ export class FloorEngine {
   /** frames in a row that came late, and what has been given up for speed: 1 the double resolution, 2 the motion */
   private late = 0
   private saving = 0
+  private rest?: ReturnType<typeof setTimeout>
+  private restFor = 10_000
   private stale = true
   private dead = false
   private fade = new THREE.Color()
   private held: Held = { x: 0, y: 0, z: 0, yaw: 0, on: 0 }
   private tmp = newPose()
+  private mouse: { clientX: number; clientY: number } | null = null
+  private driving = false
   private down: { x: number; y: number } | null = null
 
   constructor(private canvas: HTMLCanvasElement, private opt: Options) {
@@ -240,6 +259,7 @@ export class FloorEngine {
     this.tinted = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, vertexColors: true })
     this.flat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false })
     this.lampMat = new THREE.MeshBasicMaterial()
+    this.gaugeMat = new THREE.MeshBasicMaterial()
 
     this.crowd = new Crowd(4 * CAP + 6, this.inst)
     const parcel = parcelGeometry()
@@ -250,10 +270,11 @@ export class FloorEngine {
     this.loads = new Batch(cage.load, this.tinted, 80, true)
     this.carriers = new Batch(place(block(0.84, 0.08, 0.8, 0.03), 0, -0.035, 0), this.inst, 64)
     const truck = truckGeometry()
-    this.truckBox = new Batch(truck.box, this.inst, 24, true)
-    this.truckCab = new Batch(truck.cab, this.inst, 24, true)
-    this.truckDark = new Batch(truck.dark, this.inst, 24, true)
-    this.truckLamp = new Batch(truck.lamp, this.inst, 24)
+    this.truckBox = new Batch(truck.box, this.inst, TRUCKS, true)
+    this.truckCab = new Batch(truck.cab, this.inst, TRUCKS, true)
+    this.truckDark = new Batch(truck.dark, this.inst, TRUCKS, true)
+    this.truckLamp = new Batch(truck.lamp, this.inst, TRUCKS)
+    this.gauges = new Batch(gaugeGeometry(), this.gaugeMat, 2 * TRUCKS)
     this.vacant = new Batch(vacantGeometry(), this.flat, 40)
     this.pins = new Batch(new THREE.OctahedronGeometry(0.17, 0), new THREE.MeshBasicMaterial(), 12)
     this.mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.7, 10), this.inst)
@@ -280,7 +301,7 @@ export class FloorEngine {
   }
 
   private batches() {
-    return [this.piles, this.moving, this.cages, this.loads, this.carriers, this.truckBox, this.truckCab, this.truckDark, this.truckLamp, this.vacant, this.pins]
+    return [this.piles, this.moving, this.cages, this.loads, this.carriers, this.truckBox, this.truckCab, this.truckDark, this.truckLamp, this.vacant, this.pins, this.gauges]
   }
 
   // --- what React tells it ---------------------------------------------------------------------------
@@ -323,6 +344,7 @@ export class FloorEngine {
     const first = !this.state
     this.state = s
     if (this.built) this.place(first)
+    this.repick()
     this.wake()
   }
 
@@ -335,6 +357,19 @@ export class FloorEngine {
     if (s === this.focus) return
     this.focus = s
     this.wake()
+  }
+
+  /** The truck pointed at, here or on the board. */
+  setLit(key: string | null) {
+    if (key === this.lit) return
+    this.lit = key
+    this.wake()
+  }
+
+  /** Where a truck stands on the page, or is on its way to, or null when it is not in the picture. */
+  truckAt(key: string): Box | null {
+    const v = this.vehicles.find((o) => o.key === key && o.to === 0)
+    return v ? this.frame(this.truckBounds({ ...v, x: v.tx })) : null
   }
 
   setVisible(v: boolean) {
@@ -362,6 +397,7 @@ export class FloorEngine {
 
   dispose() {
     this.dead = true
+    clearTimeout(this.rest)
     this.sleep()
     const { canvas } = this
     canvas.removeEventListener("webglcontextlost", this.lost)
@@ -380,7 +416,7 @@ export class FloorEngine {
     ;(this.pins.mesh.material as THREE.Material).dispose()
     this.mast.geometry.dispose()
     this.lampBulb.geometry.dispose()
-    for (const m of [this.inst, this.tinted, this.flat, this.lampMat]) m.dispose()
+    for (const m of [this.inst, this.tinted, this.flat, this.lampMat, this.gaugeMat]) m.dispose()
     this.sun.shadow.dispose()
     this.gl.dispose()
   }
@@ -393,32 +429,95 @@ export class FloorEngine {
   }
   private move = (e: PointerEvent) => {
     if (e.pointerType === "touch") return
-    const s = this.pick(e)
-    this.canvas.style.cursor = s ? "pointer" : ""
-    this.opt.onHover(s)
+    this.mouse = { clientX: e.clientX, clientY: e.clientY }
+    this.repick()
   }
-  private leave = () => this.opt.onHover(null)
+  /** What is under the pointer now: it may lie still while trucks come and go. */
+  private repick() {
+    if (!this.mouse) return
+    const hit = this.pick(this.mouse)
+    const over = hit ? (hit.h.kind === "truck" ? hit.h.key : `${hit.h.kind} ${hit.h.station}`) : ""
+    // the label stays where it is while the pointer moves about on one thing
+    if (over === this.over) return
+    this.over = over
+    this.canvas.style.cursor = hit ? "pointer" : ""
+    this.opt.onHover(hit?.h ?? null, hit?.at ?? null)
+  }
+  private leave = () => {
+    this.mouse = null
+    this.over = ""
+    this.opt.onHover(null, null)
+  }
   private press = (e: PointerEvent) => (this.down = { x: e.clientX, y: e.clientY })
   private click = (e: MouseEvent) => {
     // a drag that ends here is a scroll or a selection, not a press
     if (this.down && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 8) return
-    this.opt.onSelect(this.pick(e))
+    const hit = this.pick(e)
+    this.opt.onSelect(hit?.h ?? null, hit?.at ?? null)
   }
-  private pick(e: { clientX: number; clientY: number }): Station | null {
+
+  private truckBounds(v: Vehicle): THREE.Box3 {
+    const box = new THREE.Box3(new THREE.Vector3(v.x - 0.87, -0.5, v.z - 0.87), new THREE.Vector3(v.x + 0.87, 2.13, v.z + 0.87))
+    if (v.yaw === LEFT) return (box.min.x = v.x - 4.05), (box.max.x = v.x), box
+    if (v.yaw === RIGHT) return (box.min.x = v.x), (box.max.x = v.x + 4.05), box
+    return (box.min.z = v.z - 4.05), (box.max.z = v.z), box
+  }
+
+  /** The space a box takes up on the page. */
+  private frame(b: THREE.Box3): Box {
+    let top = Infinity, bottom = -Infinity, x0 = Infinity, x1 = -Infinity
+    for (const x of [b.min.x, b.max.x])
+      for (const y of [b.min.y, b.max.y])
+        for (const z of [b.min.z, b.max.z]) {
+          const p = this.pixel(x, y, z)
+          top = Math.min(top, p.y); bottom = Math.max(bottom, p.y); x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x)
+        }
+    return { x: (x0 + x1) / 2, top, bottom }
+  }
+
+  /** Everything that can be pointed at, as boxes in the room. */
+  private things(): { h: Hit; box: THREE.Box3 }[] {
+    const l = this.layout
+    const s = this.state!
+    const out: { h: Hit; box: THREE.Box3 }[] = []
+    const add = (h: Hit, x: number, z: number, hw: number, hd: number, height: number) =>
+      out.push({ h, box: new THREE.Box3(new THREE.Vector3(x - hw, 0, z - hd), new THREE.Vector3(x + hw, height, z + hd)) })
+    for (const v of this.vehicles) if (v.to === 0 && v.off < 1) out.push({ h: { kind: "truck", key: v.key }, box: this.truckBounds(v) })
+    for (const f of this.figures) if (!f.leaving) add({ kind: "people", station: f.role }, f.pose[P.X], f.pose[P.Z], 0.34 * l.figure, 0.3 * l.figure, 1.8 * l.figure)
+    for (const p of this.gaps) add({ kind: "gap", station: p.role }, p.x, p.z, 0.45, 0.45, 0.1)
+    if (s.waiting.unload > 0) for (const p of l.pallets) add({ kind: "queue", station: "unload" }, p.x, p.z, 0.62, 0.62, 1.4)
+    if (s.waiting.induct > 0) for (const p of l.piles.slice(0, 5)) add({ kind: "queue", station: "induct" }, p.x, p.z, 0.62, 0.62, 1.4)
+    for (const p of l.staged.slice(0, this.stagedCages)) add({ kind: "queue", station: "load" }, p.x, p.z, 0.5, 0.42, 1.65)
+    add({ kind: "queue", station: "manual_sort" }, l.table.x, l.table.z, l.table.w / 2, l.table.d / 2, 1.2)
+    const { cx0, cx1, cz, r } = l.loop
+    add({ kind: "machine", station: "sorter" }, (cx0 + cx1) / 2, cz, (cx1 - cx0) / 2 + r + 0.6, r + 2.4, 1.2)
+    return out
+  }
+
+  private pick(e: { clientX: number; clientY: number }): { h: Hit; at: Box } | null {
+    if (!this.state || !this.built) return null
     const b = this.canvas.getBoundingClientRect()
-    const ray = new THREE.Raycaster()
-    ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2), this.cam)
-    const o = ray.ray.origin
-    const d = ray.ray.direction
-    const { zones, slab } = this.layout
-    // people and machines stand up from the floor, so a point on them is taken a little above it
-    const k = (0.6 - o.y) / d.y
-    const x = o.x + d.x * k
-    const z = o.z + d.z * k
-    if (z < slab.z0 - 0.6 || z > slab.z1 + 0.4 || x < slab.x0 - 4.5 || x > slab.x1 + 4.5) return null
-    if (x < slab.x0) return "unload"
-    if (x > slab.x1) return "load"
-    return STATIONS.find((s) => x >= zones[s].x0 && x <= zones[s].x1 && z >= zones[s].z0 - 0.6 && z <= zones[s].z1 + 0.4) ?? null
+    const caster = new THREE.Raycaster()
+    caster.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2), this.cam)
+    const { ray } = caster
+    const point = new THREE.Vector3()
+    let best: { h: Hit; box: THREE.Box3 } | null = null
+    let far = Infinity
+    for (const o of this.things()) {
+      if (!ray.intersectBox(o.box, point)) continue
+      const d = ray.origin.distanceTo(point)
+      if (d < far) {
+        far = d
+        best = o
+      }
+    }
+    if (best) return { h: best.h, at: this.frame(best.box) }
+    const { zones } = this.layout
+    const k = -ray.origin.y / ray.direction.y
+    const x = ray.origin.x + ray.direction.x * k
+    const z = ray.origin.z + ray.direction.z * k
+    const station = STATIONS.find((s) => x >= zones[s].x0 && x <= zones[s].x1 && z >= zones[s].z0 && z <= zones[s].z1)
+    return station ? { h: { kind: "floor", station }, at: { x: e.clientX - b.left, top: e.clientY - b.top - 10, bottom: e.clientY - b.top + 10 } } : null
   }
 
   // --- building --------------------------------------------------------------------------------------
@@ -450,7 +549,7 @@ export class FloorEngine {
     const sh = this.sun.shadow.camera
     sh.left = -half
     sh.right = half
-    sh.top = 15
+    sh.top = 18
     sh.bottom = -14
     sh.near = 1
     sh.far = 60
@@ -477,6 +576,9 @@ export class FloorEngine {
           v.set(x, y, z).applyMatrix4(inv)
           x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y)
         }
+    // the trucks in the yard behind
+    for (const x of [this.layout.yard[0] - 0.9, this.layout.yard[this.layout.yard.length - 1] + 0.9])
+      for (const y of [-0.5, 2.12]) y1 = Math.max(y1, v.set(x, y, slab.z0 - YARD - 4.05).applyMatrix4(inv).y)
     for (const x of [slab.x0, slab.x1])
       for (const z of [slab.z0, slab.z1])
         for (const y of [-0.5, z > 0 ? 0 : 2.55]) {
@@ -521,7 +623,7 @@ export class FloorEngine {
   /** Brings people and trucks in line with the state. `now` puts them there without walking. */
   private place(now: boolean) {
     const s = this.state!
-    const jump = now || this.opt.reduced
+    const jump = now || this.quiet
     this.stale = true
     // who works where, by the real figures
     const here = this.figures.filter((f) => !f.leaving)
@@ -687,20 +789,28 @@ export class FloorEngine {
 
   private park(jump: boolean) {
     const s = this.state!
-    const { slab, docks } = this.layout
+    const { slab, docks, yard } = this.layout
     const next: Vehicle[] = []
-    const add = (t: FloorTruck, key: string, x: number, z: number, flip: boolean) => {
-      const old = this.vehicles.find((v) => v.key === key && v.id === t.id)
-      const v: Vehicle = old ?? { id: t.id, key, x, z, flip, off: jump ? 0 : 7, to: 0, tint: t.id, marker: "none" }
-      v.x = x
+    const add = (t: FloorTruck, at: string, x: number, z: number, yaw: number, station: Station) => {
+      const old = this.vehicles.find((v) => v.key === t.key && v.at === at)
+      const v: Vehicle = old ?? { key: t.key, at, x, z, tx: x, yaw, station, off: jump ? 0 : 7, to: 0, tint: t.id, fill: t.fill ?? 0, full: t.fill, lit: 0, marker: "none" }
+      v.tx = x
       v.z = z
+      if (jump) {
+        v.x = x
+        v.fill = t.fill ?? 0
+      }
       v.to = 0
-      v.marker = !t.behind ? "none" : t.id === s.worst ? "worst" : "plain"
+      v.full = t.fill
+      v.marker = t.marker
       next.push(v)
     }
-    s.inbound.forEach((t, i) => t && add(t, `in${i}`, slab.x0 - 0.04, docks[i], false))
-    s.queued.forEach((t, i) => add(t, `q${i}`, slab.x0 + 0.4 + i * 4.5, slab.z0 - 1.75, false))
-    s.outbound.forEach((t, i) => t && add(t, `out${i}`, slab.x1 + 0.04, docks[i], true))
+    s.inbound.forEach((t, i) => t && add(t, `in${i}`, slab.x0 - 0.04, docks[i], LEFT, "unload"))
+    s.outbound.forEach((t, i) => t && add(t, `out${i}`, slab.x1 + 0.04, docks[i], RIGHT, "load"))
+    // one place for the whole yard, so a truck moves up in it instead of leaving and coming back
+    const back = yardFor(s, yard.length)
+    back.queued.forEach((t, i) => add(t, "yard", yard[i], slab.z0 - YARD, BACK, "unload"))
+    back.next.forEach((t, i) => add(t, "yard", yard[yard.length - back.next.length + i], slab.z0 - YARD, BACK, "load"))
     if (!jump) for (const v of this.vehicles) if (!next.includes(v)) next.push({ ...v, to: 9, marker: "none" })
     this.vehicles = next
   }
@@ -749,12 +859,14 @@ export class FloorEngine {
       cage(ch.x, l.loop.cz + ch.side * (l.loop.r + CAGE_AT), Math.PI / 2, s.waiting.load > 0 ? 0.35 + hash(i, 21) * 0.6 : 0, this.dim.sorter, i + 40)
     })
     const n = s.waiting.load > 0 ? Math.min(l.staged.length, Math.max(1, Math.round(s.waiting.load / PER_CAGE))) : 0
+    this.stagedCages = n
     for (let i = 0; i < n; i++) cage(l.staged[i].x, l.staged[i].z, 0, 0.8 + hash(i, 5) * 0.2, this.dim.load, i + 80)
     // the rest of the batch is for the cages being pushed
     cages.keep()
     loads.keep()
 
     vacant.begin()
+    this.gaps = []
     const after = headsAfter(s)
     for (const r of ROLES) {
       const taken = new Set(this.figures.filter((f) => f.role === r && !f.leaving).map((f) => this.at(f)))
@@ -763,6 +875,7 @@ export class FloorEngine {
         if (free <= 0) break
         if (taken.has(p)) continue
         free--
+        this.gaps.push({ x: p.x, z: p.z, role: r })
         vacant.add(p.x, 0.05, p.z, p.yaw, l.figure, 1, l.figure, c.vacant, fade, this.dim[r])
       }
     }
@@ -801,7 +914,7 @@ export class FloorEngine {
     }
 
     // the two clocks
-    const still = this.opt.reduced || !this.playing
+    const still = this.quiet || !this.playing
     const pace = Math.min(1.35, Math.max(0.55, s.perMin / 130)) * (s.sorter === "slow" ? 0.45 : 1)
     const target = still || s.sorter === "down" ? 0 : pace
     this.lineV = still ? 0 : near(this.lineV, target, 2.2)
@@ -815,28 +928,52 @@ export class FloorEngine {
     this.shade.add(0, -0.505, 0.35, l.slab.x1 + 0.1, l.slab.z1 + 0.1, 1.1, 0.5, dark, k * 0.8)
 
     // trucks
-    const { truckBox, truckCab, truckDark, truckLamp, pins } = this
-    for (const b of [truckBox, truckCab, truckDark, truckLamp, pins]) b.begin()
+    const { truckBox, truckCab, truckDark, truckLamp, pins, gauges } = this
+    for (const b of [truckBox, truckCab, truckDark, truckLamp, pins, gauges]) b.begin()
     let parked = false
+    const accent = new THREE.Color(c.accent)
+    const paint = new THREE.Color()
     for (const v of this.vehicles) {
       const off = near(v.off, v.to, 2.6)
-      if (off !== v.off) parked = true
+      const along = near(v.x, v.tx, 3)
+      if (off !== v.off || along !== v.x) parked = true
       v.off = off
-      const x = v.x + (v.flip ? off : -off)
+      v.x = along
+      v.fill = near(v.fill, v.full ?? 0, 3)
+      v.lit = near(v.lit, v.key === this.lit ? 1 : 0, 14)
+      // the way it points, away from its door
+      const dx = -Math.cos(v.yaw)
+      const dz = Math.sin(v.yaw)
+      const x = v.x + dx * off
+      const z = v.z + dz * off
       const size = 1 - ease((off - 4) / 4)
       if (size <= 0.01) continue
-      const yaw = v.flip ? Math.PI : 0
-      const dim = this.dim[v.flip ? "load" : "unload"]
-      truckBox.add(x, 0, v.z, yaw, size, size, size, c.box[v.tint % c.box.length], fade, dim)
-      truckCab.add(x, 0, v.z, yaw, size, size, size, c.cab[(v.tint * 7) % c.cab.length], fade, dim)
-      truckDark.add(x, 0, v.z, yaw, size, size, size, c.tyre, fade, dim)
-      truckLamp.add(x, 0, v.z, yaw, size, size, size, c.lamp, fade, dim)
-      const mid = x + (v.flip ? 2 : -2)
-      this.shade.add(mid, -0.495, v.z, 1.95 * size, 0.8, 0.5, 0.2, dark, k * size)
-      if (v.marker !== "none") pins.add(x + (v.flip ? 1.4 : -1.4), 2.6, v.z, 0.6, 1, 1.25, 1, v.marker === "worst" ? c.red : c.marker, fade, dim)
+      const { yaw } = v
+      const dim = Math.max(this.dim[v.station], this.lit ? 0.4 * (1 - v.lit) : 0)
+      const put = (b: Batch, color: THREE.ColorRepresentation) => b.add(x, 0, z, yaw, size, size, size, color, fade, dim)
+      // the truck pointed at takes the accent
+      put(truckBox, paint.set(c.box[v.tint % c.box.length]).lerp(accent, 0.8 * v.lit))
+      put(truckCab, paint.set(c.cab[(v.tint * 7) % c.cab.length]).lerp(accent, 0.6 * v.lit))
+      put(truckDark, c.tyre)
+      put(truckLamp, c.lamp)
+      if (v.full !== null) {
+        const at = GAUGE.from * size
+        const color = v.marker === "worst" ? c.red : c.gauge
+        gauges.add(x - dx * at, GAUGE.y * size, z - dz * at, yaw, GAUGE.length * size, 1, size, c.room, fade, dim)
+        if (v.fill > 0.01) gauges.add(x - dx * at, GAUGE.y * size + 0.012, z - dz * at, yaw, GAUGE.length * v.fill * size, 1, size, color, fade, dim)
+      }
+      const mid = 2 * size
+      const across = v.yaw === BACK
+      this.shade.add(x + dx * mid, -0.495, z + dz * mid, across ? 0.8 : 1.95 * size, across ? 1.95 * size : 0.8, 0.5, 0.2, dark, k * size)
+      // over the cab, or over the rear in the yard, where the cab is out of the picture
+      const [out, up] = across ? [0.1, 2.5] : [3.4, 2.35]
+      if (v.marker !== "none") pins.add(x + dx * out, up, z + dz * out, 0.6, 1, 1.25, 1, v.marker === "worst" ? c.red : c.marker, fade, dim)
     }
-    for (const b of [truckBox, truckCab, truckDark, truckLamp, pins]) b.end()
+    for (const b of [truckBox, truckCab, truckDark, truckLamp, pins, gauges]) b.end()
     if (parked) this.gl.shadowMap.needsUpdate = true
+    // the last truck has just come to a stop
+    if (this.driving && !parked) this.repick()
+    this.driving = parked
     this.vehicles = this.vehicles.filter((v) => !(v.to > 0 && v.off >= v.to))
 
     // soft contact shade under the equipment
@@ -933,7 +1070,7 @@ export class FloorEngine {
         }
       } else {
         const active = this.working(f)
-        if (active !== f.active && f.role === "unload" && !this.opt.reduced) this.send(f)
+        if (active !== f.active && f.role === "unload" && !this.quiet) this.send(f)
         else if (active !== f.active) {
           f.active = active
           f.from.set(f.pose)
@@ -1029,13 +1166,17 @@ export class FloorEngine {
     }
   }
 
+  /** No motion: asked for less of it, or the machine can't keep up. */
+  private get quiet() {
+    return this.opt.reduced || this.saving > 1
+  }
+
   private sharpness() {
     return this.saving ? 1 : Math.min(2, window.devicePixelRatio || 1)
   }
   private save(level: number) {
     this.saving = level
     this.late = 0
-    if (level > 1) this.opt = { ...this.opt, reduced: true }
     this.gl.setPixelRatio(this.sharpness())
     if (this.w) this.gl.setSize(this.w, this.h, false)
   }
@@ -1062,7 +1203,17 @@ export class FloorEngine {
       return
     }
     this.late = this.last && now - this.last > LATE_MS ? this.late + 1 : 0
-    if (this.late > LATE_FRAMES && this.saving < 2) this.save(this.saving + 1)
+    if (this.late > LATE_FRAMES && this.saving < 2) {
+      this.save(this.saving + 1)
+      // a covered window or a busy moment looks the same as a slow machine, so motion is tried again later
+      if (this.saving > 1) {
+        this.rest = setTimeout(() => {
+          this.save(1)
+          this.wake()
+        }, this.restFor)
+        this.restFor *= 3
+      }
+    }
     const dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 0.016
     this.last = now
     const t0 = performance.now()

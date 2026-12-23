@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, useEffect, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { api } from "@/lib/api"
 
 type Ctx = {
@@ -11,6 +11,12 @@ type Ctx = {
   /** whether the clock runs forward on its own, a minute at a time */
   playing: boolean
   setPlaying: (v: boolean) => void
+  /** waits while a plan is read, and goes on by itself after it */
+  setHold: (v: boolean) => void
+  /** the play and pause button */
+  press: (play: boolean) => void
+  /** paused with the button: only then does the picture stand still too */
+  paused: boolean
 }
 const AsOf = createContext<Ctx | null>(null)
 
@@ -19,7 +25,15 @@ export function AsOfProvider({ children }: { children: React.ReactNode }) {
   const [asOf, setAsOf] = useState("")
   const [range, setRange] = useState<Ctx["range"]>(null)
   const [dbError, setDbError] = useState<string | null>(null)
-  const [playing, setPlaying] = useState(false)
+  const [running, setPlaying] = useState(false)
+  const [hold, setHold] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const playing = running && !hold
+  const press = useCallback((play: boolean) => {
+    setPlaying(play)
+    setPaused(!play)
+    if (play) setHold(false)
+  }, [])
 
   useEffect(() => {
     api
@@ -41,7 +55,7 @@ export function AsOfProvider({ children }: { children: React.ReactNode }) {
       .catch((e: Error) => setDbError(e.message))
   }, [])
 
-  return <AsOf.Provider value={{ asOf, setAsOf, range, dbError, playing, setPlaying }}>{children}</AsOf.Provider>
+  return <AsOf.Provider value={{ asOf, setAsOf, range, dbError, playing, setPlaying, setHold, press, paused }}>{children}</AsOf.Provider>
 }
 
 export function useAsOf(): Ctx {

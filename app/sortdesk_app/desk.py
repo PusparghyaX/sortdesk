@@ -11,8 +11,10 @@ from typing_extensions import TypedDict
 
 # A truck stays at its door between the cut-off and leaving. One that has not left an hour after its plan was
 # cancelled, or its parcels would have been scanned out (the same rule as tools.SAME_HUBS_SQL).
+# The capacity is read as JSON so a demo database copied before kpi.truck had one gives null, not an error.
 LOADING_SQL = """
-select t.trip_id, t.hub_en, t.hub_th, t.cutoff, t.planned_departure, n.promised, n.unsorted
+select t.trip_id, t.hub_en, t.hub_th, t.cutoff, t.planned_departure,
+    (to_jsonb(t) ->> 'capacity')::int as capacity, n.promised, n.unsorted
 from kpi.truck t
 cross join lateral (
     select count(*)::int as promised,
@@ -48,6 +50,7 @@ class LoadingTruck(TypedDict):
     hub_th: str
     cutoff: datetime
     planned_departure: datetime
+    capacity: int | None
     promised: int
     unsorted: int  # of the parcels promised to it, not sorted yet: they miss this truck
 

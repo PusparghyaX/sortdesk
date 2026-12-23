@@ -40,7 +40,7 @@ const step = cx(
 
 export function Transport({ summary }: { summary?: Summary }) {
   const { t } = useI18n()
-  const { asOf, setAsOf, range, playing, setPlaying } = useAsOf()
+  const { asOf, setAsOf, range, playing, setPlaying, press } = useAsOf()
   const { loading, error } = useOverview()
   const ready = asOf.length === 16
   const visible = useVisible()
@@ -73,7 +73,7 @@ export function Transport({ summary }: { summary?: Summary }) {
         title={label}
         aria-pressed={playing}
         disabled={!ready || (atEnd && !playing)}
-        onClick={() => setPlaying(!playing)}
+        onClick={() => press(!playing)}
       >
         {playing ? <Pause className="size-4 fill-current" aria-hidden="true" /> : <Play className="size-4 fill-current" aria-hidden="true" />}
       </button>
