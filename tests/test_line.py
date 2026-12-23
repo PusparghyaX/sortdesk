@@ -7,13 +7,12 @@ import json
 import os
 import uuid
 from datetime import datetime, timedelta
-from pathlib import Path
 
 import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from sortdesk_app import api, line, line_menu, line_webhook, outbox, tools
+from sortdesk_app import api, line, line_menu, line_ui, line_webhook, outbox, tools
 from sortdesk_app.agent import BANGKOK
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -281,7 +280,7 @@ def test_the_queue_card_points_to_the_moves_only_when_there_are_some():
 
 def test_the_queue_card_adds_up_to_what_the_shift_card_says_is_in_the_hub():
     card = str(line.queue_message(FLOOR, WAITS, PLAN, AS_OF, BOARD)["contents"]["body"])
-    assert "127,769 ชิ้น" in card and "บนสายพาน" in card and "172 ชิ้น" in card and "89,132 ชิ้น" in card
+    assert "127,769" in card and "บนสายพาน" in card and "172 ชิ้น" in card and "89,132 ชิ้น" in card
     assert 31365 + 7096 + 172 + 4 + 89132 == 127769
     nothing_on_it = {**WAITS, "to_sort": sum(FLOOR["queues"].values())}
     assert "บนสายพาน" not in str(line.queue_message(FLOOR, nothing_on_it, PLAN, AS_OF, BOARD))
@@ -310,23 +309,41 @@ def every_card():
 
 def test_every_card_is_one_line_accepts():
     """The rules that make LINE refuse a whole message; its own check needs a key."""
-    public = Path(__file__).parent.parent / "web/public"
     for card in every_card():
         assert len(json.dumps(card["contents"]).encode()) < 30_000 and 0 < len(card["altText"]) <= 400
         for n in nodes(card["contents"]):
             if n.get("type") == "text":
                 assert n["text"], n
-            if n.get("type") == "image":
-                name = n["url"].removeprefix(f"{BOARD}/")
-                assert (public / name).stat().st_size < 1_000_000, name
             if action := n.get("action"):
                 assert 0 < len(action["label"]) <= 20 and len(action.get("text", "")) <= 300
             assert isinstance(n.get("flex", 0), int)
 
 
-def test_a_card_has_pictures_only_when_line_can_fetch_them():
-    for board in (None, "http://localhost:8000"):
-        assert not [n for n in nodes(line.risk_message([LATE], AS_OF, board)) if n.get("type") == "image"]
+def test_every_text_reads_well_on_a_phone_in_a_bright_building():
+    def light(color):
+        parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    grounds = [light(line_ui.CARD), light(line_ui.RAISED)]
+    for color in (line_ui.INK, line_ui.MUTE, line_ui.RED, line_ui.AMBER, line_ui.GREEN):
+        assert min((light(color) + 0.05) / (ground + 0.05) for ground in grounds) >= 7, color
+    assert (light(line_ui.ORANGE) + 0.05) / (light(line_ui.ON_ORANGE) + 0.05) >= 6
+    sizes = {n["size"] for card in every_card() for n in nodes(card["contents"]) if n.get("type") == "text"}
+    assert "xxs" not in sizes
+
+
+def test_red_means_a_truck_or_the_line_is_failing_now():
+    calm = {**PLAN, "moves": [], "missed_before": 0, "missed_after": 0}
+    fine = {**REPORT, "as_of": AS_OF, "queues": FLOOR["queues"]}  # trucks left late, but none is at risk now
+    for card in (
+        line.risk_message([FINE, {**FINE, "on_time": "tight"}], AS_OF, BOARD),
+        line.moves_message(calm, FLOOR, AS_OF, BOARD),
+        line.queue_message(FLOOR, WAITS, PLAN, AS_OF, BOARD),
+        line.report_message(fine, BOARD, {"to_sort": 38637, "at_risk": 0}),
+    ):
+        assert line_ui.RED not in str(card)
+    assert line_ui.RED in str(line.risk_message([LATE], AS_OF, BOARD))
 
 
 def test_cards_stay_within_line_limits():
@@ -534,7 +551,7 @@ REPORT = {
 def test_the_shift_report_is_one_card_within_lines_limits():
     card = line.report_message(REPORT, BOARD)
     body = str(card["contents"]["body"])
-    assert "กะบ่าย" in body and "15:00–23:00 จบกะแล้ว" in body and "+70,123" in body and "7 เที่ยว" in body
+    assert "กะบ่าย 15:00–23:00 จบแล้ว" in body and "+70,123" in body and "7 เที่ยว" in body
     assert "คัดมือ → ป้อนสายพาน 1 คน" in body
     assert "ปลายทาง4" in body and "ปลายทาง5" not in body and "อีก 2 คัน" in body
     assert "ข้อมูลที่มีไม่ได้บอกสาเหตุ" in body  # a late truck without a cause says so

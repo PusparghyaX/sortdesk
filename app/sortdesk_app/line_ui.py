@@ -1,5 +1,7 @@
-"""The building blocks of the LINE cards: one look for every card, in the colours of the page's dark theme.
+"""The building blocks of the LINE cards: a work tool to read at arm's length in a bright building.
 
+Every card opens with its two figures that matter, the second often a deadline. Red is only for a truck or a
+line that is failing now, amber for something to keep an eye on, and orange for the one thing to do next.
 Only the look lives here; what a card says is in line.py. A card is a Flex Message bubble:
 https://developers.line.biz/en/docs/messaging-api/flex-message-elements/
 """
@@ -9,18 +11,16 @@ from typing import Any
 
 Node = dict[str, Any]
 
-# web/src/app/globals.css, dark theme. Orange is only for the one thing to do next.
-CARD, RAISED, GRID, TRACK = "#161615", "#201f1d", "#2b2a28", "#33312e"
-INK, MUTE, FAINT = "#f5f4f2", "#b5b3ae", "#8f8d88"
+# the page's dark theme with lighter greys: every text colour is at least 7:1 on CARD (tests/test_line.py)
+CARD, RAISED, GRID, TRACK = "#121211", "#1e1d1b", "#34322f", "#34322f"
+INK, MUTE = "#ffffff", "#c4c1ba"
 ORANGE, ON_ORANGE = "#ff6a1a", "#160a03"
-RED, AMBER, GREEN = "#f2777a", "#d9b25f", "#6dbe9b"
-# the same colours, dark enough to sit behind their own text
-BEHIND = {RED: "#3a2122", AMBER: "#352c1a", GREEN: "#1c3028", MUTE: "#2b2a28"}
+RED, AMBER, GREEN = "#ff8a8a", "#f2c14e", "#62d6a0"
 # where parcels are, from the doors to the truck: the further along, the lighter
-STEPS = ("#69645b", "#978f82", "#c3bbad", "#f3eee4")
+STEPS = ("#6f6a61", "#9d9588", "#c9c1b3", "#f6f1e8")
 
 LABEL_MAX = 20  # LINE's limit for a button's label
-PAD = "18px"
+PAD = "16px"
 
 
 def text(said: str, size: str = "sm", color: str = INK, **more: Any) -> Node:
@@ -31,6 +31,11 @@ def bold(said: str, size: str = "sm", color: str = INK, **more: Any) -> Node:
     return text(said, size, color, weight="bold", **more)
 
 
+def small(said: str, color: str = MUTE, **more: Any) -> Node:
+    """The smallest text a card uses."""
+    return text(said, "xs", color, **{"wrap": True, **more})
+
+
 def row(*contents: Node, **more: Any) -> Node:
     return {"type": "box", "layout": "horizontal", "contents": list(contents), **more}
 
@@ -39,65 +44,43 @@ def column(*contents: Node, **more: Any) -> Node:
     return {"type": "box", "layout": "vertical", "contents": list(contents), **more}
 
 
-def rule() -> Node:
-    return {"type": "separator", "color": GRID}
+def rule(**more: Any) -> Node:
+    return {"type": "separator", "color": GRID, **more}
 
 
-def pill(said: str, color: str) -> Node:
-    """A state in a word or two, as wide as the word."""
-    return row(
-        bold(said, "xxs", color, flex=0),
-        flex=0,
-        backgroundColor=BEHIND[color],
-        cornerRadius="20px",
-        paddingStart="9px",
-        paddingEnd="9px",
-        paddingTop="3px",
-        paddingBottom="3px",
-    )
-
-
-def dot(color: str, size: int = 8) -> Node:
-    return column(width=f"{size}px", height=f"{size}px", cornerRadius=f"{size}px", backgroundColor=color, flex=0)
-
-
-def bar(parts: Sequence[tuple[float, str]], height: int = 6) -> Node:
+def bar(parts: Sequence[tuple[float, str]], height: int = 8) -> Node:
     """A bar split by `parts` (amount, colour). An amount too small to see still gets a sliver of its own."""
     total = sum(n for n, _ in parts)
-    pieces = [column(flex=max(2, round(100 * n / total)), backgroundColor=color) for n, color in parts if n > 0]
-    return row(*pieces, height=f"{height}px", cornerRadius=f"{height}px", backgroundColor=TRACK)
+    pieces = [column(flex=max(1, round(100 * n / total)), backgroundColor=color) for n, color in parts if n > 0]
+    return row(*pieces, height=f"{height}px", cornerRadius="2px", backgroundColor=TRACK)
 
 
-def level(share: float, color: str, height: int = 6) -> Node:
-    """How much of something is done, 0 to 1."""
+def level(share: float, color: str, height: int = 8) -> Node:
+    """How much of something there is, 0 to 1."""
     share = min(1.0, max(0.0, share))
     return bar([(share, color), (1 - share, TRACK)], height)
 
 
-def panel(*contents: Node, **more: Any) -> Node:
-    """A raised part of the card, for the numbers that belong together."""
-    look = {"backgroundColor": RAISED, "cornerRadius": "12px", "paddingAll": "13px", "spacing": "sm"}
-    return column(*contents, **{**look, **more})
+def marked(color: str, *contents: Node, **more: Any) -> Node:
+    """A line of a list with its state as a stripe down the side."""
+    stripe = column(width="4px", backgroundColor=color, cornerRadius="2px", flex=0)
+    return row(stripe, column(*contents, flex=1, spacing="xs"), spacing="md", **more)
 
 
-def tile(value: str, label: str, color: str = INK, **more: Any) -> Node:
-    """One number with its name under it."""
-    return column(
-        bold(value, "md", color, align="center", adjustMode="shrink-to-fit"),
-        text(label, "xxs", FAINT, align="center", wrap=True),
-        **{"flex": 1, "backgroundColor": RAISED, "cornerRadius": "12px", "paddingAll": "10px", "spacing": "xs", **more},
-    )
+def figure(value: str, label: str, color: str = INK, size: str = "xxl") -> Node:
+    """A number that decides something, over what it is."""
+    return column(bold(value, size, color, adjustMode="shrink-to-fit"), small(label), flex=1)
 
 
 def button(action: Node, main: bool = False) -> Node:
     label = action["label"]
     return column(
-        bold(label, "sm", ON_ORANGE if main else INK, align="center", adjustMode="shrink-to-fit"),
+        bold(label, "md", ON_ORANGE if main else INK, align="center", adjustMode="shrink-to-fit"),
         action=action,
         flex=len(label) + 6,  # the longer label gets the wider button
-        height="44px",
+        height="46px",  # for a thumb in a glove
         justifyContent="center",
-        cornerRadius="12px",
+        cornerRadius="6px",
         backgroundColor=ORANGE if main else GRID,
         paddingStart="8px",
         paddingEnd="8px",
@@ -109,54 +92,28 @@ def says(said: str, label: str | None = None) -> Node:
     return {"type": "message", "label": (label or said)[:LABEL_MAX], "text": said}
 
 
-def head(name: str, at: str, title: str, picture: str | None, under: Sequence[Node] = ()) -> Node:
-    """The top of a card: what it is about and when, the answer in one line, and a picture to know it by."""
-    words = column(
-        text(" · ".join(part for part in (name, at) if part), "xs", FAINT),
-        bold(title, "xl", INK, wrap=True, margin="sm"),
-        *under,
-        flex=6,
-        spacing="xs",
-        justifyContent="center",
-        paddingTop=PAD,
-        paddingBottom="14px",
-    )
-    art = {
-        "type": "image",
-        "url": picture,
-        "size": "full",
-        "aspectRatio": "9:7",
-        "aspectMode": "fit",
-        "gravity": "center",
-        "flex": 5,
-    }
-    return row(
-        words,
-        *([art] if picture else []),
-        paddingStart=PAD,
-        paddingEnd="8px" if picture else PAD,
-        background={"type": "linearGradient", "angle": "115deg", "startColor": CARD, "endColor": "#2a211b"},
-    )
-
-
-def byline(name: str, at: str, picture: str | None) -> Node:
-    """The top of an answer: who says it and when. The answer itself is the headline."""
-    face = {"type": "image", "url": picture, "size": "28px", "aspectRatio": "1:1", "aspectMode": "fit", "flex": 0}
-    return row(
-        *([face] if picture else []),
-        bold(name, "sm", INK, flex=1),
-        text(at, "xs", FAINT, flex=0),
-        spacing="sm",
-        alignItems="center",
-        paddingAll=PAD,
-        paddingBottom="0px",
+def head(name: str, at: str, state: str, figures: Sequence[Node] = ()) -> Node:
+    """The top of a card: its state as a colour across the top, what it is about and when, then the figures."""
+    title = row(bold(name, "md", flex=1), text(at, "sm", MUTE, flex=0), spacing="sm")
+    return column(
+        column(height="5px", backgroundColor=state),
+        column(
+            title,
+            *([row(*figures, spacing="lg")] if figures else []),
+            spacing="md",
+            paddingAll=PAD,
+            paddingTop="13px",
+            paddingBottom="13px",
+        ),
+        backgroundColor=RAISED,
     )
 
 
 def bubble(top: Node, body: Sequence[Node], buttons: Sequence[Node]) -> Node:
-    parts = [top]
-    if body or buttons:
-        foot = [row(*buttons, spacing="sm", margin="lg")] if buttons else []
-        parts.append(column(*body, *foot, paddingAll=PAD, paddingTop="14px", spacing="md"))
-    inside = column(*parts, paddingAll="0px", backgroundColor=CARD)
-    return {"type": "bubble", "size": "mega", "body": inside}
+    foot = [row(*buttons, spacing="sm", margin="lg")] if buttons else []
+    under = column(*body, *foot, paddingAll=PAD, paddingTop="14px", spacing="md")
+    return {
+        "type": "bubble",
+        "size": "mega",
+        "body": column(top, under, paddingAll="0px", backgroundColor=CARD),
+    }

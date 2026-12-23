@@ -30,8 +30,6 @@ Cards = Callable[[Card, str], Message]  # (which, language) -> the card as it is
 
 # LINE's own limits: 5,000 characters of text, 400 of altText
 TEXT_MAX, ALT_MAX = 5000, 400
-# the pictures at the top of the cards, web/public/line; a new picture needs a new name, because LINE keeps the old
-PICTURES = "line/{0}-1.png"
 SHIFTS = {"07:00": "กะเช้า", "15:00": "กะบ่าย", "23:00": "กะดึก"}  # by when they start, as on the page
 SHOWN_TRUCKS = 5
 SHOWN_NEXT = 3
@@ -42,7 +40,10 @@ WORDS: dict[str, dict[str, str]] = {
         "sources": "ดูจาก {0}",
         "more_trucks": "อีก {0} คันอยู่บนบอร์ด",
         "open": "เปิดบอร์ด",
-        "risk_title": "รถ {0} คันมีของไม่ทันรอบ",
+        "risk_label": "ของไม่ทันรอบ",
+        "trucks": "{0} คัน",
+        "first_cutoff": "ตัดรอบ",
+        "in": "อีก {0}",
         "risk_alt": "รถ {0} คันมีของไม่ทันรอบ: {1}",
         "risk_because": "สาเหตุหลัก",
         "late": "ช้า {0}",
@@ -52,10 +53,8 @@ WORDS: dict[str, dict[str, str]] = {
         "full": "รถเต็ม",
         "left": "ขึ้นรถไม่ได้ราว {0} ชิ้น",
         "ask_why": "ทำไมรถไป{0}ไม่ทัน",
-        "tap": "แตะที่รถเพื่อถามสาเหตุ",
         "who": "ควรย้ายใคร",
         "calm_title": "รถทุกคันน่าจะทันรอบ",
-        "calm_next": "รอบถัดไป",
         "calm_free": "ไม่มีรถออกในช่วงนี้",
         "calm_none": "ไม่มีรถตัดรอบใน 3 ชั่วโมงข้างหน้า",
         "done": "คัดครบ",
@@ -64,12 +63,13 @@ WORDS: dict[str, dict[str, str]] = {
         "all_sorted": "คัดครบ {0} ชิ้น",
         "coming": "รอของเข้าอีก {0} ชิ้น",
         "moves_title": "ควรย้าย {0} คนตอนนี้",
-        "moves_into": "ย้าย {0} คนไป{1}",
+        "moves_needed": "ควรย้าย",
+        "moves_missed": "ไม่ทันรถ ถึง {0}",
         "moves_none": "ตอนนี้ยังไม่ต้องย้ายใคร",
         "moves_no_help": "ของราว {0} ชิ้นน่าจะไม่ทันรถถึง {1} แต่ย้ายคนไม่ได้ช่วยให้ทันขึ้น",
         "moves_on_time": "ของที่รอคัดน่าจะทันรถทุกคันถึง {0}",
         "moves_until": "ของที่น่าจะไม่ทันรถก่อน {0}",
-        "moves_saves": "ทันรถเพิ่ม {0} ชิ้น",
+        "moves_saves": "ทันรถเพิ่ม ก่อน {0}",
         "moves_clear": "เวลาที่{0}ใช้ทำของที่รออยู่",
         "moves_hours": "{0:.1f} ชม.",
         "moves_nobody": "ไม่มีคนทำ",
@@ -81,7 +81,8 @@ WORDS: dict[str, dict[str, str]] = {
         "moves_open": "ไปยืนยันบนบอร์ด",
         "people": "{0} คน",
         "pieces": "{0} ชิ้น",
-        "queue_here": "อยู่ในศูนย์ตอนนี้",
+        "queue_here": "ชิ้นในศูนย์ตอนนี้",
+        "queue_slowest": "คิวนานสุด: {0}",
         "queue_nobody": "{0}มีของรอ แต่ไม่มีคนทำ",
         "queue_belt": "บนสายพาน",
         "queue_ready": "คัดแล้ว รอขึ้นรถ",
@@ -115,7 +116,10 @@ WORDS: dict[str, dict[str, str]] = {
         "more_trucks": "and {0} more on the board",
         "open": "Open the board",
         "risk_because": "Main reason",
-        "risk_title": "Trucks leaving parcels behind: {0}",
+        "risk_label": "leave parcels behind",
+        "trucks": "{0}",
+        "first_cutoff": "first cut-off,",
+        "in": "in {0}",
         "risk_alt": "Trucks likely to leave parcels behind ({0}): {1}",
         "late": "{0} late",
         "sorted_by": "done about {0}",
@@ -124,10 +128,8 @@ WORDS: dict[str, dict[str, str]] = {
         "full": "full",
         "left": "about {0} will not fit",
         "ask_why": "Why will the {0} truck be late?",
-        "tap": "Tap a truck to ask why",
         "who": "Who should move?",
         "calm_title": "Every truck should make its cut-off",
-        "calm_next": "Next cut-offs",
         "calm_free": "No truck to load for now",
         "calm_none": "No truck cuts off in the next 3 hours",
         "done": "sorted",
@@ -136,12 +138,13 @@ WORDS: dict[str, dict[str, str]] = {
         "all_sorted": "all {0} sorted",
         "coming": "{0} still to arrive",
         "moves_title": "People to move now: {0}",
-        "moves_into": "Move {0} to {1}",
+        "moves_needed": "people to move",
+        "moves_missed": "miss a truck by {0}",
         "moves_none": "Nobody needs to move right now",
         "moves_no_help": "About {0} parcels look likely to miss a truck by {1}, but moving people would not help",
         "moves_on_time": "Waiting parcels should make every truck up to {0}",
         "moves_until": "Parcels likely to miss a truck by {0}",
-        "moves_saves": "{0} more make it",
+        "moves_saves": "more make it by {0}",
         "moves_clear": "Time to clear {0}",
         "moves_hours": "{0:.1f} h",
         "moves_nobody": "nobody there",
@@ -153,7 +156,8 @@ WORDS: dict[str, dict[str, str]] = {
         "moves_open": "Confirm on the board",
         "people": "{0}",
         "pieces": "{0}",
-        "queue_here": "parcels in the hub now",
+        "queue_here": "parcels in the hub",
+        "queue_slowest": "longest queue: {0}",
         "queue_nobody": "Nobody is working {0}, and parcels wait there",
         "queue_belt": "on the belt",
         "queue_ready": "sorted, waiting to load",
@@ -265,13 +269,6 @@ def _to_board(board_url: str | None, label: str, main: bool = False) -> list[ui.
     return [ui.button({"type": "uri", "label": label[: ui.LABEL_MAX], "uri": board_url}, main)] if board_url else []
 
 
-def _picture(name: str, board_url: str | None) -> str | None:
-    """LINE fetches pictures over https only, so a card made without such an address has none."""
-    if not board_url or not board_url.startswith("https://"):
-        return None
-    return f"{board_url.rstrip('/')}/{PICTURES.format(name)}"
-
-
 def _flex(bubble: ui.Node, alt: str, lang: str) -> Message:
     return {"type": "flex", "altText": alt[:ALT_MAX], "contents": bubble, "quickReply": _quick(lang)}
 
@@ -293,8 +290,8 @@ def answer_message(answer: dict[str, Any], board_url: str | None) -> Message:
     text = answer["text"]
     body = [ui.text(text[:2000], "md", wrap=True, lineSpacing="5px")]
     if places := _read_from(answer.get("numbers") or [], lang):
-        body += [ui.rule(), ui.text(WORDS[lang]["sources"].format(places), "xxs", ui.FAINT, wrap=True)]
-    top = ui.byline("sortdesk", _at(answer.get("as_of"), lang), _picture("face", board_url))
+        body += [ui.rule(), ui.small(WORDS[lang]["sources"].format(places))]
+    top = ui.head("sortdesk", _at(answer.get("as_of"), lang), ui.GRID)
     return _flex(ui.bubble(top, body, _to_board(board_url, WORDS[lang]["open"])), text, lang)
 
 
@@ -306,53 +303,44 @@ def at_risk(trips: list[TripRisk]) -> list[TripRisk]:
 STATE = {"late": ui.RED, "stopped": ui.RED, "full": ui.RED, "tight": ui.AMBER, "ok": ui.GREEN, "done": ui.GREEN}
 
 
-def _state(trip: TripRisk, lang: str) -> ui.Node:
-    """How this truck stands, in a word: "ช้า 1 ชม. 14 นาที", "รถเต็ม", "เฉียดรอบ", "คัดครบ"."""
-    how, by = trip.get("on_time") or "ok", trip.get("sorted_by")
-    said = WORDS[lang][how]
-    if how == "late":
-        late = max(1, round((by - trip["cutoff"]).total_seconds() / 60)) if by else 1
-        said = said.format(_span(late, lang))
-    return ui.pill(said, STATE[how])
+def _until(cutoff: datetime, as_of: datetime, words: Mapping[str, str], lang: str) -> str:
+    left = round((cutoff - as_of).total_seconds() / 60)
+    return words["in"].format(_span(max(0, left), lang))
+
+
+def _first(trips: list[TripRisk], as_of: datetime, words: Mapping[str, str], lang: str) -> ui.Node:
+    """The deadline that comes first, as a figure."""
+    cutoff = min(t["cutoff"] for t in trips)
+    return ui.figure(_hhmm(cutoff), f"{words['first_cutoff']} {_until(cutoff, as_of, words, lang)}")
 
 
 def _truck(trip: TripRisk, lang: str, why: list[str] | None = None) -> ui.Node:
-    """One truck: when it leaves and for where, how it stands, and how much of its load is sorted."""
+    """One truck: when it leaves and for where, how it stands, and what is left to do."""
     words, how, by = WORDS[lang], trip.get("on_time") or "ok", trip.get("sorted_by")
     hub = trip["hub_en"] if lang == "en" else trip["hub_th"]
-    color, end = STATE[how], ""
+    state, end = words[how], ""
+    if how == "late":
+        late = max(1, round((by - trip["cutoff"]).total_seconds() / 60)) if by else 1
+        state = state.format(_span(late, lang))
+        end = words["sorted_by"].format(_hhmm(by.astimezone(BANGKOK))) if by else ""
     if how == "full":
-        over = trip["left_behind"]
-        load = ui.bar([(trip.get("capacity") or trip["promised"], ui.STEPS[1]), (over, color)])
-        said = words["left"].format(f"{over:,}")
+        said = words["left"].format(f"{trip['left_behind']:,}")
+    elif trip["waiting_sort"]:
+        said = words["unsorted"].format(f"{trip['waiting_sort']:,}", f"{trip['promised']:,}")
+    elif trip["not_arrived"]:
+        said = words["coming"].format(f"{trip['not_arrived']:,}")
     else:
-        # what is sorted stays quiet on a truck at risk, so the colour marks what may be left behind
-        done, left = (ui.STEPS[1], color) if how in ("late", "stopped", "tight") else (color, ui.TRACK)
-        load = ui.bar([(trip["sorted"], done), (trip["waiting_sort"], left), (trip["not_arrived"], ui.TRACK)])
-        if trip["waiting_sort"]:
-            said = words["unsorted"].format(f"{trip['waiting_sort']:,}", f"{trip['promised']:,}")
-        elif trip["not_arrived"]:
-            said = words["coming"].format(f"{trip['not_arrived']:,}")
-        else:
-            said = words["all_sorted"].format(f"{trip['promised']:,}")
-        if how == "late" and by:
-            end = words["sorted_by"].format(_hhmm(by.astimezone(BANGKOK)))
-    return ui.column(
+        said = words["all_sorted"].format(f"{trip['promised']:,}")
+    return ui.marked(
+        STATE[how],
         ui.row(
             ui.bold(_hhmm(trip["cutoff"]), "md", flex=0),
             ui.bold(hub, "md", flex=1, adjustMode="shrink-to-fit"),
-            _state(trip, lang),
+            ui.bold(state, "sm", STATE[how], flex=0, gravity="center"),
             spacing="md",
-            alignItems="center",
         ),
-        load,
-        ui.row(
-            ui.text(said, "xs", ui.MUTE, flex=1, wrap=True),
-            *([ui.text(end, "xs", ui.FAINT, flex=0)] if end else []),
-            spacing="sm",
-        ),
-        *(ui.text(w, "xs", ui.FAINT, wrap=True) for w in why or []),
-        spacing="sm",
+        ui.row(ui.small(said, flex=1), *([ui.small(end, flex=0)] if end else []), spacing="sm"),
+        *(ui.small(w) for w in why or []),
         action=ui.says(words["ask_why"].format(hub), hub),
     )
 
@@ -381,16 +369,19 @@ def alert_message(
     )
     body: list[ui.Node] = []
     if shared:
-        because = ui.text(words["risk_because"], "xxs", ui.FAINT)
-        body.append(ui.panel(because, ui.text(reasons[0], "sm", ui.INK, wrap=True), spacing="xs"))
+        body.append(ui.column(ui.small(words["risk_because"]), ui.bold(reasons[0], wrap=True), spacing="xs"))
     for i, (trip, reason) in enumerate(zip(trips[:SHOWN_TRUCKS], why, strict=False)):
-        body += [*([ui.rule()] if i else []), _truck(trip, lang, [] if shared else reason)]
+        body += [*([ui.rule()] if i or shared else []), _truck(trip, lang, [] if shared else reason)]
+    if more:
+        body += [ui.rule(), ui.small(more[0])]
     if moves:
-        who = ui.text(words["who"], "xxs", ui.FAINT)
-        body.append(ui.panel(who, ui.bold(list_moves(moves, lang), wrap=True), spacing="xs"))
-    body.append(ui.text(" · ".join([*more, words["tap"]]), "xxs", ui.FAINT, wrap=True))
-    title = words["risk_title"].format(len(trips))
-    top = ui.head(ASKS[lang]["risk"], _at(as_of, lang), title, _picture("risk", board_url))
+        who = ui.bold(list_moves(moves, lang), wrap=True)
+        body += [ui.rule(), ui.column(ui.small(words["who"]), who, spacing="xs")]
+    figures = [
+        ui.figure(words["trucks"].format(len(trips)), words["risk_label"], ui.RED),
+        _first(trips, as_of, words, lang),
+    ]
+    top = ui.head(ASKS[lang]["risk"], _at(as_of, lang), ui.RED, figures)
     buttons = [ui.button(ui.says(ASKS[lang]["moves"], words["who"]), main=True), *_to_board(board_url, words["open"])]
     alt = " ".join([words["risk_alt"].format(len(trips), names), *more])
     return _flex(ui.bubble(top, body, buttons), alt, lang)
@@ -400,36 +391,28 @@ def stop_message(since: datetime, as_of: datetime, waiting: int, board_url: str 
     """Pushed when the sorter has stopped. Thai only, like the shift report."""
     span = _span(round((as_of - since).total_seconds() / 60), "th")
     began = _hhmm(since.astimezone(BANGKOK))
-    said = ui.bold(f"หยุดมาแล้ว {span}", "sm", ui.RED, wrap=True)
-    top = ui.head("แจ้งเตือน", _at(as_of, "th"), "สายพานหยุด", _picture("stop", board_url), [said])
-    body = [
-        ui.row(
-            ui.tile(f"{began} น.", "หยุดตั้งแต่"),
-            ui.tile(f"{waiting} คัน" if waiting else "ไม่มี", "รถใน 3 ชม.ที่ยังรอคัด"),
-            spacing="sm",
-        )
+    figures = [
+        ui.figure(span, f"หยุดตั้งแต่ {began}", ui.RED),
+        ui.figure(f"{waiting} คัน", "ยังรอคัด ใน 3 ชม.นี้"),
     ]
+    top = ui.head("สายพานหยุด", _at(as_of, "th"), ui.RED, figures)
     see = ui.button(ui.says(ASKS["th"]["risk"], "ดูรถเสี่ยง"), main=True)
     buttons = [see, *_to_board(board_url, WORDS["th"]["open"])]
-    return _flex(ui.bubble(top, body, buttons), f"สายพานหยุดตั้งแต่ {began} ผ่านมา {span}", "th")
+    return _flex(ui.bubble(top, [], buttons), f"สายพานหยุดตั้งแต่ {began} ผ่านมา {span}", "th")
 
 
 def back_message(since: datetime, ended: datetime, as_of: datetime, risky: int, board_url: str | None) -> Message:
     """Pushed when the sorter runs again after a stop the chat was told about."""
     span = _span(round((ended - since).total_seconds() / 60), "th")
     period = f"{_hhmm(since.astimezone(BANGKOK))}–{_hhmm(ended.astimezone(BANGKOK))}"
-    said = ui.bold(f"หยุดไป {span}", "sm", ui.GREEN, wrap=True)
-    top = ui.head("แจ้งเตือน", _at(as_of, "th"), "สายพานเดินแล้ว", _picture("back", board_url), [said])
-    body = [
-        ui.row(
-            ui.tile(period, "ช่วงที่หยุด"),
-            ui.tile(f"{risky} คัน" if risky else "ไม่มี", "รถใน 3 ชม.ที่ไม่ทันรอบ", ui.RED if risky else ui.GREEN),
-            spacing="sm",
-        )
+    figures = [
+        ui.figure(f"{risky} คัน", "ไม่ทันรอบ ใน 3 ชม.นี้", ui.RED if risky else ui.GREEN),
+        ui.figure(span, f"หยุดไป {period}"),
     ]
+    top = ui.head("สายพานเดินแล้ว", _at(as_of, "th"), ui.GREEN, figures)
     see = [ui.button(ui.says(ASKS["th"]["risk"], "ดูรถเสี่ยง"), main=True)] if risky else []
     buttons = [*see, *_to_board(board_url, WORDS["th"]["open"])]
-    return _flex(ui.bubble(top, body, buttons), f"สายพานเดินแล้ว หยุดไป {span} ({period})", "th")
+    return _flex(ui.bubble(top, [], buttons), f"สายพานเดินแล้ว หยุดไป {span} ({period})", "th")
 
 
 def risk_message(trips: list[TripRisk], as_of: datetime, board_url: str | None, lang: str = "th") -> Message:
@@ -438,10 +421,16 @@ def risk_message(trips: list[TripRisk], as_of: datetime, board_url: str | None, 
     if late:
         return alert_message(late, as_of, board_url, lang)
     title = words["calm_title"] if trips else words["calm_free"]
-    body = [ui.text(words["calm_next"] if trips else words["calm_none"], "xs", ui.FAINT, wrap=True)]
-    for i, trip in enumerate(sorted(trips, key=lambda t: t["cutoff"])[:SHOWN_NEXT]):
-        body += [*([ui.rule()] if i else []), _truck(trip, lang)]
-    top = ui.head(ASKS[lang]["risk"], _at(as_of, lang), title, _picture("calm", board_url))
+    body = [ui.bold(title, "md", wrap=True)]
+    if not trips:
+        body.append(ui.small(words["calm_none"]))
+    for trip in sorted(trips, key=lambda t: t["cutoff"])[:SHOWN_NEXT]:
+        body += [ui.rule(), _truck(trip, lang)]
+    figures = [
+        ui.figure(words["trucks"].format(0), words["risk_label"], ui.GREEN),
+        *([_first(trips, as_of, words, lang)] if trips else []),
+    ]
+    top = ui.head(ASKS[lang]["risk"], _at(as_of, lang), ui.GREEN, figures)
     return _flex(ui.bubble(top, body, _to_board(board_url, words["open"])), title, lang)
 
 
@@ -452,7 +441,7 @@ def _versus(stay: float, go: float, said: tuple[str, str], words: Mapping[str, s
     return [
         ui.column(
             ui.row(ui.text(label, "sm", ui.MUTE, flex=1), ui.bold(value, "sm", flex=0)),
-            ui.level(amount / most, color, 8),
+            ui.level(amount / most, color),
             spacing="xs",
         )
         for label, amount, value, color in lines
@@ -464,43 +453,45 @@ def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | No
     words, role, until = WORDS[lang], ROLE_IN[lang], _hhmm(plan["until"].astimezone(BANGKOK))
     before, after, moves = plan["missed_before"], plan["missed_after"], plan["moves"]
     if not moves:
-        top = ui.head(ASKS[lang]["moves"], _at(as_of, lang), words["moves_none"], _picture("moves", board_url))
+        figures = [
+            ui.figure(words["people"].format(0), words["moves_needed"], ui.GREEN),
+            ui.figure(
+                words["pieces"].format(f"{before:,}"), words["moves_missed"].format(until), ui.RED if before else ui.INK
+            ),
+        ]
+        top = ui.head(ASKS[lang]["moves"], _at(as_of, lang), ui.RED if before else ui.GREEN, figures)
+        there = [ui.row(ui.text(role[r], "sm", ui.MUTE, flex=1), _people(floor, r, words)) for r in ROLES]
         body = [
-            ui.text(_no_moves(plan, words), "sm", ui.MUTE, wrap=True),
-            ui.text(words["moves_now"], "xs", ui.FAINT, margin="lg"),
-            ui.row(*(ui.tile(str(floor["heads"].get(r, 0)), role[r]) for r in ROLES), spacing="sm"),
+            ui.bold(words["moves_none"], "md", wrap=True),
+            ui.small(_no_moves(plan, words)),
+            ui.rule(),
+            ui.small(words["moves_now"]),
+            *there,
         ]
         return _flex(ui.bubble(top, body, _to_board(board_url, words["open"])), words["moves_none"], lang)
     people, into = sum(m["people"] for m in moves), {m["to_role"]: m for m in moves}
-    title = words["moves_title"].format(people)
-    if len(into) == 1:
-        title = words["moves_into"].format(people, role[next(iter(into))])
+    figures = [ui.figure(words["people"].format(people), words["moves_needed"])]
+    if after < before:
+        saved = words["pieces"].format(f"{before - after:,}")
+        figures.append(ui.figure(saved, words["moves_saves"].format(until), ui.GREEN))
     body = [
-        ui.panel(
-            ui.row(
-                ui.bold(role[m["from_role"]], flex=1, wrap=True, align="center"),
-                ui.pill(f"{words['people'].format(m['people'])} →", ui.AMBER),
-                ui.bold(role[m["to_role"]], flex=1, wrap=True, align="center"),
-                spacing="sm",
-                alignItems="center",
-            )
+        ui.row(
+            ui.bold(f"{role[m['from_role']]} → {role[m['to_role']]}", "md", flex=1, wrap=True),
+            ui.bold(words["people"].format(m["people"]), "md", flex=0),
+            spacing="md",
         )
         for m in moves
     ]
     if before != after:
-        saves = [ui.pill(words["moves_saves"].format(f"{before - after:,}"), ui.GREEN)] if after < before else []
         said = (words["pieces"].format(f"{before:,}"), words["pieces"].format(f"{after:,}"))
-        body += [
-            ui.text(words["moves_until"].format(until), "xs", ui.FAINT, wrap=True, margin="lg"),
-            *_versus(before, after, said, words),
-            *([ui.row(*saves)] if saves else []),
-        ]
+        body += [ui.rule(), ui.small(words["moves_until"].format(until)), *_versus(before, after, said, words)]
     else:  # no more parcels make their truck, so say what the moves are for
         for name, move in into.items():
             was, will = move["hours_before"], move["hours_after"]
             stay = words["moves_nobody"] if was is None else words["moves_hours"].format(was)
             body += [
-                ui.text(words["moves_clear"].format(role[name]), "xs", ui.FAINT, wrap=True, margin="lg"),
+                ui.rule(),
+                ui.small(words["moves_clear"].format(role[name])),
                 *_versus(will * 2 if was is None else was, will, (stay, words["moves_hours"].format(will)), words),
             ]
     slowest = max(ROLES, key=lambda r: _hours(floor, r))
@@ -508,12 +499,15 @@ def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | No
     # around the belt, so the reason holds only from the doors to the belt
     if after < before and slowest == "unload" and {"unload"} <= {m["from_role"] for m in moves}:
         if all(m["to_role"] == "induct" for m in moves):
-            body.append(ui.text(words["moves_why"].format(role["unload"], role["induct"]), "xs", ui.MUTE, wrap=True))
-    body.append(ui.text(words["moves_confirm"], "xxs", ui.FAINT, wrap=True))
-    top = ui.head(ASKS[lang]["moves"], _at(as_of, lang), title, _picture("moves", board_url))
-    buttons = _to_board(board_url, words["moves_open"], main=True)
+            body.append(ui.small(words["moves_why"].format(role["unload"], role["induct"])))
+    body += [ui.rule(), ui.small(words["moves_confirm"])]
+    top = ui.head(ASKS[lang]["moves"], _at(as_of, lang), ui.AMBER, figures)
     alt = f"{words['moves_title'].format(people)}: {list_moves(moves, lang)}"
-    return _flex(ui.bubble(top, body, buttons), alt, lang)
+    return _flex(ui.bubble(top, body, _to_board(board_url, words["moves_open"], main=True)), alt, lang)
+
+
+def _people(floor: Floor, role: str, words: Mapping[str, str]) -> ui.Node:
+    return ui.bold(words["people"].format(floor["heads"].get(role, 0)), "sm", flex=0)
 
 
 def _hours(floor: Floor, role: str) -> float:
@@ -537,13 +531,11 @@ def _no_moves(plan: Plan, words: Mapping[str, str]) -> str:
 
 def _stage(name: str, pieces: str, color: str, under: str = "", under_color: str = ui.MUTE) -> ui.Node:
     """One place in the hub: its colour in the bar, its name, how many parcels, and one line about it."""
-    words = ui.column(
-        ui.row(ui.text(name, flex=1, wrap=True), ui.bold(pieces, flex=0), spacing="md"),
-        *([ui.text(under, "xs", under_color, wrap=True)] if under else []),
-        flex=1,
-        spacing="xs",
+    return ui.marked(
+        color,
+        ui.row(ui.text(name, "sm", flex=1, wrap=True), ui.bold(pieces, "sm", flex=0), spacing="md"),
+        *([ui.small(under, under_color)] if under else []),
     )
-    return ui.row(ui.column(ui.dot(color), flex=0, paddingTop="6px"), words, spacing="md")
 
 
 def queue_message(
@@ -563,7 +555,7 @@ def queue_message(
     if empty:
         note = [ui.text(words["queue_nobody"].format(role[empty[0]]), "sm", ui.RED, wrap=True)]
     elif not plan["moves"]:
-        note = [ui.text(_no_moves(plan, words), "sm", ui.MUTE, wrap=True)]
+        note = [ui.small(_no_moves(plan, words))]
     rows: list[ui.Node] = []
     for r in ROLES:
         heads = floor["heads"].get(r, 0)
@@ -573,27 +565,34 @@ def queue_message(
         elif 0 < hours[r] < float("inf"):
             said = words["queue_time"].format(heads, _so_long(hours[r], words))
         n = words["pieces"].format(f"{queues.get(r, 0):,}")
-        rows.append(_stage(role[r], n, color[r], said, ui.RED if r in empty else ui.FAINT))
+        rows.append(_stage(role[r], n, color[r], said, ui.RED if r in empty else ui.MUTE))
         if r == "induct" and on_belt:
             rows.append(_stage(words["queue_belt"], words["pieces"].format(f"{on_belt:,}"), color["belt"]))
     ready = words["pieces"].format(f"{waits['to_load']:,}")
-    rows.append(_stage(words["queue_ready"], ready, color["ready"], words["queue_ready_means"], ui.FAINT))
+    rows.append(_stage(words["queue_ready"], ready, color["ready"], words["queue_ready_means"]))
     parts = [
         (queues.get("unload", 0), color["unload"]),
         (queues.get("induct", 0) + queues.get("manual_sort", 0), color["induct"]),
         (on_belt, color["belt"]),
         (waits["to_load"], color["ready"]),
     ]
-    body = [*note, ui.bar(parts, 10), *rows]
+    body = [*note, ui.bar(parts, 12), *rows]
     if any(0 < h < float("inf") for h in hours.values()):
-        body.append(ui.text(words["queue_note"], "xxs", ui.FAINT, wrap=True))
+        body.append(ui.small(words["queue_note"]))
     buttons = [
         *([ui.button(ui.says(ASKS[lang]["moves"], words["who"]), main=True)] if plan["moves"] else []),
         *_to_board(board_url, words["open"]),
     ]
-    total = words["pieces"].format(f"{sum(n for n, _ in parts):,}")
-    here = ui.text(words["queue_here"], "sm", ui.MUTE)
-    top = ui.head(ASKS[lang]["queue"], _at(as_of, lang), total, _picture("queue", board_url), [here])
+    total = f"{sum(n for n, _ in parts):,}"
+    figures = [ui.figure(total, words["queue_here"])]
+    timed = {r: h for r, h in hours.items() if 1 / 12 <= h < float("inf")}
+    if empty:
+        figures.append(ui.figure(words["people"].format(0), role[empty[0]], ui.RED))
+    elif timed:
+        slowest = max(timed, key=lambda r: timed[r])
+        figures.append(ui.figure(_so_long(timed[slowest], words), words["queue_slowest"].format(role[slowest])))
+    state = ui.RED if empty else ui.AMBER if plan["moves"] else ui.GREEN
+    top = ui.head(ASKS[lang]["queue"], _at(as_of, lang), state, figures)
     alt = ", ".join(f"{role[r]} {queues.get(r, 0):,}" for r in ROLES)
     return _flex(ui.bubble(top, body, buttons), f"{ASKS[lang]['queue']}: {alt}", lang)
 
@@ -621,20 +620,16 @@ def report_message(report: Summary, board_url: str | None, right_now: RightNow |
     late, gone, came = report["late_trucks"], report["dispatched"], report["received"]
     # what was here when the shift began, counted back so that the numbers below add up
     before = report["backlog"] + gone - came
-    here = "อยู่ในศูนย์" if ended else "อยู่ในศูนย์ตอนนี้"
     flow: list[ui.Node] = []
     if came or gone or ended:
-        flow.append(
-            ui.row(
-                *([ui.tile(f"{before:,}", "ค้างมาก่อนกะ")] if before > 0 else []),
-                ui.tile(f"+{came:,}" if came else "0", "เข้ามาในกะนี้"),
-                ui.tile(f"−{gone:,}" if gone else "0", "ออกไปกับรถ"),
-                spacing="sm",
-            )
-        )
-    else:  # the first minutes of a shift: three tiles would only say the total below again
-        flow.append(ui.text(f"ตั้งแต่ {start} ยังไม่มีของเข้าหรือออก", "sm", ui.MUTE, wrap=True))
-    hub = [ui.row(ui.text(here, "sm", ui.MUTE, flex=1), ui.bold(f"{report['backlog']:,} ชิ้น", "md", flex=0))]
+        flow = [
+            *([_line("ค้างมาก่อนกะ", f"{before:,} ชิ้น")] if before > 0 else []),
+            _line("เข้ามาในกะนี้", f"+{came:,} ชิ้น" if came else "0 ชิ้น"),
+            _line("ออกไปกับรถ", f"−{gone:,} ชิ้น" if gone else "0 ชิ้น"),
+        ]
+    else:  # the first minutes of a shift: three lines would only say the total above again
+        flow = [ui.small(f"ตั้งแต่ {start} ยังไม่มีของเข้าหรือออก")]
+    hub: list[ui.Node] = []
     if right_now:
         on_trucks = report["queues"]["unload"]
         parts = [
@@ -642,15 +637,11 @@ def report_message(report: Summary, board_url: str | None, right_now: RightNow |
             ("ขนลงแล้ว รอคัด", max(0, right_now["to_sort"] - on_trucks), ui.STEPS[1]),
             ("คัดแล้ว รอขึ้นรถ", max(0, report["backlog"] - right_now["to_sort"]), ui.STEPS[3]),
         ]
-        hub.append(ui.bar([(n, color) for _, n, color in parts], 10))
+        hub = [ui.rule(), ui.bar([(n, color) for _, n, color in parts], 12)]
         hub += [_stage(name, f"{n:,} ชิ้น", color) for name, n, color in parts]
-    checks = [_check("รถที่ออกช้ากว่าแผน", f"{len(late)} เที่ยว" if late else "ไม่มี", ui.RED if late else ui.GREEN)]
-    if right_now:
-        risky = right_now["at_risk"]
-        said = f"{risky} คัน" if risky else "ไม่มี"
-        checks.append(_check("รถใน 3 ชม.ที่ไม่ทันรอบ", said, ui.RED if risky else ui.GREEN))
+    checks = [_check("รถที่ออกช้ากว่าแผน", f"{len(late)} เที่ยว" if late else "ไม่มี", ui.AMBER if late else ui.GREEN)]
     if report["full_trucks"]:
-        checks.append(_check("รถเต็ม ของขึ้นไม่หมด", f"{len(report['full_trucks'])} เที่ยว", ui.RED))
+        checks.append(_check("รถเต็ม ของขึ้นไม่หมด", f"{len(report['full_trucks'])} เที่ยว", ui.AMBER))
     if report["staffing_gaps"]:
         # who was moved in since is the next row's to say
         gaps = [gap.split(" (")[0].removesuffix(" คน") for gap in report["staffing_gaps"]]
@@ -658,35 +649,34 @@ def report_message(report: Summary, board_url: str | None, right_now: RightNow |
         checks.append(_check("คนมาไม่ครบ", gaps[0] if one else "", ui.AMBER, "" if one else " · ".join(gaps)))
     if report["moves"]:
         checks.append(_check("ย้ายคนไปแล้ว", "", ui.GREEN, under=list_moves(report["moves"], "th")))
-    body = [*flow, ui.panel(*hub, spacing="md"), *checks]
+    body = [*flow, *hub, ui.rule(), *checks]
     for truck in late[:SHOWN_TRUCKS]:
         why = "; ".join(c["text"] for c in truck["causes"]) or "ข้อมูลที่มีไม่ได้บอกสาเหตุ"
         name = f"รถไป{truck['destination']} ช้า {truck['late_minutes']} นาที"
-        body += [ui.rule(), ui.column(ui.bold(name, wrap=True), ui.text(why, "xs", ui.MUTE, wrap=True), spacing="xs")]
+        body += [ui.rule(), ui.column(ui.bold(name, wrap=True), ui.small(why), spacing="xs")]
     if len(late) > SHOWN_TRUCKS:
-        body.append(ui.text(WORDS["th"]["more_trucks"].format(len(late) - SHOWN_TRUCKS), "xs", ui.FAINT))
+        body.append(ui.small(WORDS["th"]["more_trucks"].format(len(late) - SHOWN_TRUCKS)))
     alt = f"{title}: เข้า {came:,} ออก {gone:,} ค้าง {report['backlog']:,} ชิ้น รถออกช้า {len(late)} เที่ยว"
     see = [ui.button(ui.says(ASKS["th"]["risk"], "ดูรถเสี่ยง"), main=True)] if right_now and right_now["at_risk"] else []
-    when = ui.text(f"{period} {'จบกะแล้ว' if ended else 'ถึงตอนนี้'}", "sm", ui.MUTE, wrap=True)
-    top = ui.head(
-        ASKS["th"]["shift"], _at(as_of, "th"), SHIFTS.get(start, "สรุปกะ"), _picture("shift", board_url), [when]
-    )
+    risky = right_now["at_risk"] if right_now else 0
+    if right_now:
+        first = ui.figure(f"{risky} คัน", "ไม่ทันรอบ ใน 3 ชม.นี้", ui.RED if risky else ui.GREEN)
+    else:
+        first = ui.figure(f"{len(late)} เที่ยว", "ออกช้ากว่าแผน", ui.AMBER if late else ui.GREEN)
+    figures = [first, ui.figure(f"{report['backlog']:,}", "ชิ้นในศูนย์" if ended else "ชิ้นในศูนย์ตอนนี้")]
+    state = ui.RED if risky else ui.AMBER if late or report["full_trucks"] or report["staffing_gaps"] else ui.GREEN
+    name = f"{SHIFTS.get(start, 'กะ')} {period}" + (" จบแล้ว" if ended else "")
+    top = ui.head(name, _at(as_of, "th"), state, figures)
     return _flex(ui.bubble(top, body, [*see, *_to_board(board_url, WORDS["th"]["open"])]), alt, "th")
 
 
+def _line(label: str, value: str) -> ui.Node:
+    return ui.row(ui.text(label, "sm", ui.MUTE, flex=1), ui.bold(value, "sm", flex=0), spacing="md")
+
+
 def _check(label: str, value: str, color: str, under: str = "") -> ui.Node:
-    """One thing a lead checks at handover, with a dot that says whether it needs a look."""
-    said = ui.column(
-        ui.row(
-            ui.text(label, "sm", ui.MUTE, flex=1, wrap=True),
-            *([ui.bold(value, "sm", flex=0)] if value else []),
-            spacing="md",
-        ),
-        *([ui.bold(under, "sm", wrap=True)] if under else []),
-        flex=1,
-        spacing="xs",
-    )
-    return ui.row(ui.column(ui.dot(color), flex=0, paddingTop="6px"), said, spacing="md")
+    """One thing a lead checks at handover, with a stripe that says whether it needs a look."""
+    return ui.marked(color, _line(label, value or " "), *([ui.bold(under, "sm", wrap=True)] if under else []))
 
 
 def _mentioned(message: dict[str, Any]) -> bool:
