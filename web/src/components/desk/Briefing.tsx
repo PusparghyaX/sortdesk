@@ -9,7 +9,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/Button"
 import { useAgent } from "@/components/AgentChat"
 import { Sent } from "@/components/Decide"
-import { Mascot } from "@/components/Mascot"
+import { MascotFigure } from "@/components/Mascot"
 import { behind, span, stake } from "@/components/board/shared"
 import { api, type ShiftNote, type Trip } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
@@ -151,8 +151,8 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
 
   return (
     <section id={id} aria-labelledby={`${id}-title`} className={cx("flex flex-col", className)}>
-      <div className="flex items-start gap-3">
-        <Mascot className="size-11" state={calm ? (playing || b.stage ? "idle" : "sleep") : "alert"} />
+      <div className="flex items-center gap-4 pt-5">
+        <MascotFigure state={b.sorter?.state === "down" ? "stopped" : !calm ? "alert" : playing || b.stage ? "idle" : "sleep"} />
         <div className="min-w-0 flex-1">
           <h2 id={`${id}-title`} className="num text-balance text-[17px] font-semibold leading-7 text-ink">
             {headline(b, t)}

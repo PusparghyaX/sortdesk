@@ -36,6 +36,7 @@ export type Palette = {
   band: string
   cap: string[]
   shoe: string
+  robot: { shell: string; joint: string; orange: string; eyes: string }
 }
 
 const people = {
@@ -49,8 +50,8 @@ export const PALETTE: Record<Theme, Palette> = {
     parcels: ["#c4ab8a", "#b89f7e", "#cfbb9d", "#dfd9ce", "#ad9374"],
     frame: "#6d6b66",
     carrier: "#5b5954",
-    box: ["#7c7a75", "#72706b", "#86837d"],
-    cab: ["#5d5b57", "#6b6964", "#504f4b"],
+    box: ["#b7b2a8", "#aea99f", "#bfbab0"],
+    cab: ["#9b968c", "#a5a096", "#918c83"],
     tyre: "#171716",
     lamp: "#d8d2c4",
     vacant: "#8d8a83",
@@ -62,8 +63,8 @@ export const PALETTE: Record<Theme, Palette> = {
     accent: "#ff6a1a",
     beaconOff: "#5a5853",
     marker: "#e9e5dc",
-    gauge: "#efe9dc",
-    room: "#4d4b47",
+    gauge: "#2a2826",
+    room: "#8d887f",
     sky: "#fff8ee",
     ground: "#3a3632",
     ambient: 1.35,
@@ -72,10 +73,11 @@ export const PALETTE: Record<Theme, Palette> = {
     ...people,
     shirt: ["#4a4c50", "#575a5e", "#5e5850", "#41454c", "#6a6660"],
     trousers: ["#33363d", "#3d3b38", "#2c2e33", "#494540"],
-    vest: ["#d9d4c8", "#cfcabd", "#e2ddd2"],
+    vest: ["#ece7dc", "#e2ddd1", "#f3eee4"],
     band: "#8f8b80",
-    cap: ["#e8e4da", "#3a3c41", "#c9c4b8", "#55524c"],
+    cap: ["#f4efe6", "#ece6da", "#f4efe6", "#3a3c41"],
     shoe: "#1d1c1b",
+    robot: { shell: "#c4beb3", joint: "#24211f", orange: "#ee5a06", eyes: "#ff9440" },
   },
   light: {
     mats: { slab: "#e9e7e2", zone: "#fbfaf7", mark: "#c4c1b9", body: "#dddbd5", steel: "#b9b7b0", dark: "#7d7b75", belt: "#6b6964", light: "#ffffff", kraft: "#cdb18a", glass: "#4a4c50" },
@@ -107,7 +109,8 @@ export const PALETTE: Record<Theme, Palette> = {
     trousers: ["#3f444d", "#504c47", "#383b42", "#5d5750"],
     vest: ["#fbf8f0", "#f1ede2", "#ffffff"],
     band: "#a9a598",
-    cap: ["#ffffff", "#474b52", "#e4e0d6", "#6c6861"],
+    cap: ["#ffffff", "#fbf8f1", "#ffffff", "#474b52"],
     shoe: "#2c2b29",
+    robot: { shell: "#d8d4cb", joint: "#33302d", orange: "#ee5a06", eyes: "#ff8a30" },
   },
 }

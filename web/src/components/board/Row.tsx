@@ -41,6 +41,7 @@ function usePoint(row: RowData) {
   const { lit, setLit } = useLitTruck()
   return {
     "data-lit": lit === row.truck,
+    "data-truck": row.truck,
     onPointerEnter: (e: React.PointerEvent) => e.pointerType !== "touch" && setLit(row.truck),
     onPointerLeave: () => setLit(unlit(row.truck)),
     onFocus: (e: React.FocusEvent) => e.currentTarget.matches(":focus-visible") && setLit(row.truck),
@@ -88,7 +89,7 @@ export function More({ rows, title }: { rows: RowData[]; title: string }) {
         }
       }}
     >
-      <PopoverTrigger data-lit={rows.some((r) => r.truck === lit)} className={cx(base, "h-full text-[12px] text-mute hover:text-ink", focusRing, "-outline-offset-2")}>{t("board_more", { n: rows.length })}</PopoverTrigger>
+      <PopoverTrigger data-trucks={rows.map((r) => r.truck).join(" ")} data-lit={rows.some((r) => r.truck === lit)} className={cx(base, "h-full text-[12px] text-mute hover:text-ink", focusRing, "-outline-offset-2")}>{t("board_more", { n: rows.length })}</PopoverTrigger>
       <PopoverContent align="center" sideOffset={8} collisionPadding={12} aria-label={t("board_more_of", { head: title })} className={cx(panel, !picked && "p-2")}>
         {picked ? (
           <>

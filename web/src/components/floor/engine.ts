@@ -1,11 +1,13 @@
 // Draws the floor with three.js. React owns the labels; this owns the canvas: it builds the model once a
 // layout, moves people and parcels, and renders only while something changes.
 import * as THREE from "three"
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js"
 import { Crowd, blend, checking, ease, inducting, lookOf, newPose, P, pushing, sorting, stand, turnTo, unloading, walk, type Held, type Look, type Pose } from "./figures"
 import { BELT_Y, block, building, CAGE_AT, cageGeometry, CHUTE, parcelGeometry, GAUGE, gaugeGeometry, place, TRACK_Y, truckGeometry, vacantGeometry, type Mat } from "./geometry"
 import { CAP, makeLayout, onLoop, ROLES, route, STATIONS, variantFor, type Box, type Hit, type Layout, type Rect, type Role, type Spot, type Station } from "./layout"
 import { headsAfter, shown, yardFor, type FloorState, type FloorTruck } from "./model"
 import { PALETTE, type Palette, type Theme } from "./palette"
+import { Robot } from "./robot"
 
 export type Anchor = { x: number; y: number }
 /** Slower than this is not motion any more; this many in a row is the machine, not a moment's work on the page. */
@@ -190,6 +192,9 @@ export class FloorEngine {
   private shade = new Pools(260)
   private glow = new Pools(12)
   private crowd: Crowd
+  private robot: Robot
+  private env: THREE.WebGLRenderTarget
+  private paint: THREE.MeshStandardMaterial
   private piles: Batch
   private moving: Batch
   private cages: Batch
@@ -261,6 +266,15 @@ export class FloorEngine {
     this.lampMat = new THREE.MeshBasicMaterial()
     this.gaugeMat = new THREE.MeshBasicMaterial()
 
+    // something for the glossy surfaces to reflect
+    const pmrem = new THREE.PMREMGenerator(this.gl)
+    const room = new RoomEnvironment()
+    this.env = pmrem.fromScene(room, 0.04)
+    room.dispose()
+    pmrem.dispose()
+    this.paint = new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0, envMap: this.env.texture, envMapIntensity: 0.35 })
+    this.robot = new Robot(this.env.texture)
+
     this.crowd = new Crowd(4 * CAP + 6, this.inst)
     const parcel = parcelGeometry()
     this.piles = new Batch(parcel, this.tinted, 420, true)
@@ -270,8 +284,8 @@ export class FloorEngine {
     this.loads = new Batch(cage.load, this.tinted, 80, true)
     this.carriers = new Batch(place(block(0.84, 0.08, 0.8, 0.03), 0, -0.035, 0), this.inst, 64)
     const truck = truckGeometry()
-    this.truckBox = new Batch(truck.box, this.inst, TRUCKS, true)
-    this.truckCab = new Batch(truck.cab, this.inst, TRUCKS, true)
+    this.truckBox = new Batch(truck.box, this.paint, TRUCKS, true)
+    this.truckCab = new Batch(truck.cab, this.paint, TRUCKS, true)
     this.truckDark = new Batch(truck.dark, this.inst, TRUCKS, true)
     this.truckLamp = new Batch(truck.lamp, this.inst, TRUCKS)
     this.gauges = new Batch(gaugeGeometry(), this.gaugeMat, 2 * TRUCKS)
@@ -289,7 +303,7 @@ export class FloorEngine {
     this.sun.shadow.intensity = 0.7
     this.sun.shadow.bias = -0.0006
     this.sun.shadow.normalBias = 0.03
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.rim, this.model, this.glow.mesh, this.shade.mesh, this.mast, this.lampBulb)
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.rim, this.model, this.glow.mesh, this.shade.mesh, this.mast, this.lampBulb, this.robot.group)
     for (const b of this.batches()) this.scene.add(b.mesh)
     for (const m of Object.values(this.crowd.meshes)) this.scene.add(m)
 
@@ -407,6 +421,9 @@ export class FloorEngine {
     canvas.removeEventListener("click", this.click)
     this.clearModel()
     this.crowd.dispose()
+    this.robot.dispose()
+    this.env.dispose()
+    this.paint.dispose()
     this.shade.dispose()
     this.glow.dispose()
     for (const b of this.batches()) {
@@ -1121,6 +1138,18 @@ export class FloorEngine {
     }
     this.figures = this.figures.filter((f) => !(f.leaving && f.size <= 0.01))
     this.crowd.end()
+
+    // the assistant, at the front of the station it is talking about
+    const where = s.sorter !== "run" || !s.stuck ? "sorter" : s.stuck
+    const middle = (l.zones[where].x0 + l.zones[where].x1) / 2
+    // clear of the table that the sorter's reject lane ends at
+    const post = { x: where === "sorter" ? Math.min(middle - 1.6, l.loop.cx0 + 1.2) : middle, z: l.slab.z1 - 0.95 }
+    if (this.robot.draw({ to: post, facing: -l.yaw + 0.25, scale: l.figure, dt, t: still ? 1 : this.dockT, stopped: s.sorter === "down", jump: this.quiet, c })) {
+      busy = true
+      this.gl.shadowMap.needsUpdate = true
+    }
+    const at = this.robot.group.position
+    this.shade.add(at.x, floor + 0.004, at.z, 0.26 * l.figure, 0.2 * l.figure, 0.3, 0.16, dark, k, 0)
     moving.end()
     cages.end()
     loads.end()
