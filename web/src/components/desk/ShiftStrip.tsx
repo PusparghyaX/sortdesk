@@ -113,7 +113,7 @@ export function ShiftStrip({ data, className }: { data: Overview; className?: st
                 <g key={o.start}>
                   <rect x={X(a)} y={TOP} width={Math.max(2, X(b) - X(a))} height={Math.max(0, floor - TOP)} fill="url(#strip-stop)" />
                   {b - a >= LABEL_STOP_MIN && w > 420 && (
-                    <text x={X(a) - 6} y={TOP + 8} textAnchor="end" fontSize={12} fill="var(--mute)" className="num">
+                    <text x={X(a) - 6} y={TOP + 8} textAnchor="end" fontSize={12} fill="var(--mute)" stroke="var(--page)" strokeWidth={4} paintOrder="stroke" className="num">
                       {t(o.state === "slow" ? "fc_slow" : "fc_stop", { n: b - a })}
                     </text>
                   )}
@@ -127,7 +127,7 @@ export function ShiftStrip({ data, className }: { data: Overview; className?: st
               <line key={m} x1={X(m)} x2={X(m)} y1={floor - 5} y2={floor} stroke="var(--mute)" strokeWidth={1.5} />
             ))}
             {waves.length > 0 && w > 420 && (
-              <text x={cutLabel.x} y={TOP + 8} textAnchor={cutLabel.end ? "end" : "start"} fontSize={12} fill="var(--mute)" className="num">
+              <text x={cutLabel.x} y={TOP + 8} textAnchor={cutLabel.end ? "end" : "start"} fontSize={12} fill="var(--mute)" stroke="var(--page)" strokeWidth={4} paintOrder="stroke" className="num">
                 {t("strip_cut", { n: waves.reduce((sum, [, n]) => sum + n, 0) })}
               </text>
             )}
