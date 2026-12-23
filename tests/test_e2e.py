@@ -233,12 +233,30 @@ def test_the_desk_shows_the_shift_before_anyone_asks(page):
     expect(trips).not_to_contain_text("ประเมินจากอัตราคัด")
 
 
+def test_a_full_truck_is_shown_and_asks_for_a_truck_not_for_people(page, outbox):
+    def one_full_truck(route):
+        body = route.fetch().json()
+        full = {"on_time": "full", "sorted_by": None, "waiting_sort": 0, "capacity": 1500, "left_behind": 320}
+        body["board"]["outages"] = []
+        route.fulfill(json={**body, "trips": [{**body["trips"][0], "hub_th": "ลำปาง", **full}]})
+
+    page.route("**/api/overview?*", one_full_truck)
+    page.get_by_role("button", name="เดินหน้า 15 นาที").click()  # reads the overview again
+    alert = page.locator("#agent-alert")
+    expect(alert).to_contain_text("รถลำปาง", timeout=20_000)
+    expect(alert).to_contain_text("จุได้ 1,500 ชิ้น")
+    expect(alert).to_contain_text("320")
+    expect(page.locator("#trips")).to_contain_text("เต็ม")
+    expect(alert.get_by_role("button", name="เพราะอะไร")).to_be_visible()
+
+
 def test_the_assistant_warns_first_and_offers_the_moves(page, outbox):
     def one_truck_at_risk(route):
         body = route.fetch().json()
-        trip = {**body["trips"][0], "hub_th": "ลำปาง", "promised": 900, "waiting_sort": 400}
+        late = {"on_time": "late", "sorted_by": "2026-12-13T23:59:00+07:00", "left_behind": 0}
+        trip = {**body["trips"][0], "hub_th": "ลำปาง", "promised": 900, "waiting_sort": 400, **late}
         body["board"]["outages"] = []
-        route.fulfill(json={**body, "trips": [trip], "queue_ahead": {str(trip["trip_id"]): 10_000_000}})
+        route.fulfill(json={**body, "trips": [trip]})
 
     page.route("**/api/overview?*", one_truck_at_risk)
     page.get_by_role("button", name="เดินหน้า 15 นาที").click()  # reads the overview again

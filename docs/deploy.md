@@ -58,8 +58,10 @@ in the README's LINE section.
    truck count on both sides and writes `AGENT_DSN` and `OUTBOX_DSN` for those roles to
    `deploy/render.env` (git-ignored). Running it again replaces the data and the passwords,
    so paste the new lines into Render afterwards. A database copied before the
-   `parcel_progress` indexes existed gets them with `make demo-indexes`, which keeps the data
-   and the passwords.
+   `parcel_progress` indexes or the truck capacities existed gets them with `make demo-update`,
+   which keeps the data and the passwords. The two files it runs, `deploy/demo-indexes.sql` and
+   `deploy/demo-capacity.sql`, can also be pasted into Neon's SQL editor. Until the capacities
+   are there the app works as before, only without calling a truck full.
 
 3. **Render.** Sign up with GitHub, then New > Blueprint, pick this repository and apply
    `render.yaml`. It asks for three values: `GEMINI_API_KEY`, and the two lines from

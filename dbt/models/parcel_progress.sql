@@ -3,8 +3,9 @@
 -- sort differ when a parcel was mis-sorted and sorted again after rework.
 --
 -- Known limit: a parcel keeps the truck it was promised. One that missed it leaves on a later truck
--- (15% of the parcels that leave, over the 28 days) and is not counted in that truck's load, so a
--- truck's "promised" is what was promised to it, not everything it will carry.
+-- (9% of the parcels that leave, over the 28 days) and is not counted in that truck's "promised", which
+-- is what was promised to it, not everything it will carry. The app counts what is really there for a
+-- truck by destination (tools.SPACE_SQL).
 --
 -- The app looks parcels up by truck and by time, and the agent's role stops any query after
 -- 5 s. Without these, every lookup reads the whole table, which is slow on a cold cache.

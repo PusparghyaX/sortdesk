@@ -3,7 +3,6 @@
 import hmac
 import json
 import logging
-import math
 import os
 import threading
 import time
@@ -13,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import psycopg
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
@@ -51,11 +50,21 @@ async def limit_requests(request: Request, call_next: Callable[[Request], Awaita
 def _lookup(as_of: datetime, hours: int, limit: int) -> list[tools.TripRisk]:
     with db.connect() as conn:
         trips = tools.trips_by_risk(conn, as_of, hours=hours, limit=limit)
-        behind = [t for t in trips if t.get("on_time") in ("late", "stopped", "tight")]
+        # a full truck whose parcels are all sorted has nothing else to explain
+        behind = [t for t in trips if t.get("on_time") in ("late", "stopped", "tight") or _late_and_full(t)]
         found = causes.causes_for(conn, as_of, [t["trip_id"] for t in behind])
     for trip in behind:
         trip["causes"] = found[trip["trip_id"]]
+    for trip in trips:
+        if trip.get("on_time") == "full":
+            full = causes.truck_full(trip["capacity"], trip["left_behind"])
+            trip["causes"] = [full, *trip.get("causes", [])]
     return trips
+
+
+def _late_and_full(trip: tools.TripRisk) -> bool:
+    by = trip.get("sorted_by")
+    return trip.get("on_time") == "full" and trip["waiting_sort"] > 0 and (by is None or by > trip["cutoff"])
 
 
 def _heads(conn: psycopg.Connection[Any], as_of: datetime) -> tuple[dict[str, int], list[list[Move]]]:
@@ -81,14 +90,14 @@ def _queue(thread_id: str, message: str, effect: outbox.Effect | None) -> int:
     return outbox.add(thread_id, message, effect)
 
 
-# TODO: paused approvals live in memory, so a restart forgets them. Use a Postgres
-# checkpointer when that matters.
 def configured_model() -> tuple[str, Model] | None:
     """The model named in .env, or None to answer from fixed queries only."""
     key, name = os.environ.get("GEMINI_API_KEY"), os.environ.get("SORTDESK_MODEL")
     return (name, gemini(key, name)) if key and name else None
 
 
+# TODO: paused approvals live in memory, so a restart forgets them. Use a Postgres
+# checkpointer when that matters.
 _checkpoints = InMemorySaver()
 model = configured_model()
 graph = build_graph(_lookup, _staffing, _queue, _checkpoints, model, _outlook)
@@ -171,8 +180,12 @@ class AskResponse(BaseModel):
     draft: str | None  # waiting for approval when not null
 
 
+Lang = Literal["th", "en"]
+
+
 class MovesRequest(BaseModel):
     as_of: AsOf = Field(description="Bangkok time if no offset is given")
+    lang: Lang = "th"
 
 
 class MovesResponse(BaseModel):
@@ -278,7 +291,9 @@ def ask(req: AskRequest, request: Request) -> AskResponse:
 def moves(req: MovesRequest) -> MovesResponse:
     thread_id = uuid.uuid4().hex
     try:
-        state = graph.invoke({"kind": "moves", "as_of": _local(req.as_of).isoformat()}, _config(thread_id))
+        state = graph.invoke(
+            {"kind": "moves", "as_of": _local(req.as_of).isoformat(), "lang": req.lang}, _config(thread_id)
+        )
     except psycopg.Error as exc:
         _keep(thread_id, waits=False)
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
@@ -307,11 +322,11 @@ def decide(thread_id: str, decision: Decision) -> DecisionResponse:
 
 
 @app.get("/api/summary")
-def shift_summary(as_of: AsOf) -> dict[str, Any]:
+def shift_summary(as_of: AsOf, lang: Lang = "th") -> dict[str, Any]:
     """The end-of-shift summary at `as_of`. Reading only, nothing is sent."""
     try:
         with db.connect() as conn:
-            return dict(summary.end_of_shift(conn, _local(as_of)))
+            return dict(summary.end_of_shift(conn, _local(as_of), lang))
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 
@@ -323,23 +338,9 @@ class Overview(BaseModel):
     summary: dict[str, Any]
     trips: list[tools.TripRisk]
     inbound: list[tools.InboundTruck]
-    #: per truck id, the parcels waiting to be sorted up to and including its last one
-    queue_ahead: dict[int, int]
-    hourly: list[tools.HourPoint]
-    first_departure: datetime | None
     heads: dict[str, int]
     board: tools.Board
     simulated: bool
-
-
-@app.get("/api/hourly")
-def hourly(as_of: AsOf, hours: int = Query(12, ge=1, le=72)) -> list[tools.HourPoint]:
-    """The charts' zoom and pan: the last `hours` hours up to `as_of`."""
-    try:
-        with db.connect() as conn:
-            return tools.hourly_flow(conn, _local(as_of), hours=hours)
-    except psycopg.Error as exc:
-        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 
 
 def _in_own_connection(fn: Any, *args: Any, **kwargs: Any) -> Any:
@@ -351,15 +352,11 @@ def _in_own_connection(fn: Any, *args: Any, **kwargs: Any) -> Any:
 def overview(as_of: AsOf) -> Overview:
     at = _local(as_of)
     start, end = summary.shift_period(at)
-    # the charts cover the chosen shift, from its first hour to `as_of`
-    shift_hours = max(1, math.ceil((at - start) / timedelta(hours=1)))
     # each query reads the parcel table on its own; separate connections let them run side by side
     jobs = {
         "summary": (summary.end_of_shift, at),
-        "trips": (tools.trips_and_queue, at, 3, 8),
+        "trips": (tools.trips_by_risk, at, 3, 1000),
         "inbound": (tools.inbound_trucks, at),
-        "hourly": (tools.hourly_flow, at, shift_hours),
-        "first": (tools.first_planned_departure, start),
         "heads": (_heads, at),
         "board": (tools.shift_board, at, start, end),
     }
@@ -369,15 +366,11 @@ def overview(as_of: AsOf) -> Overview:
             got = {name: future.result() for name, future in done.items()}
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
-    trips, ahead = got["trips"]
     return Overview(
         as_of=at.isoformat(),
         summary=dict(got["summary"]),
-        trips=trips,
+        trips=got["trips"],
         inbound=got["inbound"],
-        queue_ahead=ahead,
-        hourly=got["hourly"],
-        first_departure=got["first"],
         heads=got["heads"][0],
         board=got["board"],
         simulated=True,
@@ -439,7 +432,7 @@ class LineAlerts(BaseModel):
 
 def _alerts(as_of: datetime, skip: set[int], lang: str) -> tuple[list[tools.TripRisk], line.Message | None]:
     try:
-        trips = [t for t in line.at_risk(_lookup(as_of, hours=3, limit=20)) if t["trip_id"] not in skip]
+        trips = [t for t in line.at_risk(_lookup(as_of, hours=3, limit=1000)) if t["trip_id"] not in skip]
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     return trips, (line.alert_message(trips, as_of, BOARD_URL, lang) if trips else None)

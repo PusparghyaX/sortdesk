@@ -2,21 +2,22 @@
 
 // The trucks, one line each, in two lists the header switches between.
 // Leaving: the next trucks by cut-off time. When it cuts off and how long is left, where it goes,
-// how many of its parcels still wait to be sorted, and whether they will be sorted in time, and by how
-// much not, if the line keeps its current pace and parcels go through in the order they arrived (lib/pace.ts). The header says whether any truck left late.
+// how many of its parcels still wait to be sorted, and the desk's estimate from the API: when they will be
+// sorted if the line keeps its current pace, or that the truck is full and how many will not fit. The
+// header says how many trucks will leave parcels behind, or else whether any left late.
 // Arriving: trucks at a dock with parcels still on board, then those due in the next two hours.
 // When it arrived or is due, where from and which door, how much is off it, and its state: being
 // unloaded, waiting for a door crew, due, or overdue.
 import { useState } from "react"
-import type { Board, InboundTruck, LateTruck, Trip } from "@/lib/api"
+import type { Board, InboundTruck, LateTruck, OnTime, Trip } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
-import { useI18n } from "@/lib/i18n"
-import { onTime, sortPace, type OnTime } from "@/lib/pace"
+import { useI18n, type Lang } from "@/lib/i18n"
+import { sortPace } from "@/lib/pace"
 import { cx, focusRing } from "@/lib/utils"
 
 type Tone = "red" | "amber" | "plain" | "faint"
 const DOT: Record<Tone, string> = { red: "var(--red)", amber: "var(--acc)", plain: "var(--mute)", faint: "var(--faint)" }
-const TONE: Record<OnTime, Tone> = { late: "red", stopped: "red", tight: "amber", short: "amber", ok: "plain", done: "faint" }
+const TONE: Record<OnTime, Tone> = { late: "red", stopped: "red", full: "red", tight: "amber", short: "amber", ok: "plain", done: "faint" }
 /** a truck waiting this long at a door for its unload to start is worth a look, twice this is a problem */
 const DOOR_WAIT = 20
 const ink = (x: Tone) => (x === "red" ? "text-[var(--red)]" : x === "amber" ? "text-[var(--acc-ink)]" : x === "faint" ? "text-faint" : "text-ink")
@@ -24,7 +25,6 @@ const ink = (x: Tone) => (x === "red" ? "text-[var(--red)]" : x === "amber" ? "t
 export function TruckList({
   trips,
   inbound,
-  ahead,
   late,
   board,
   asOf,
@@ -32,21 +32,18 @@ export function TruckList({
 }: {
   trips: Trip[]
   inbound: InboundTruck[]
-  ahead: Record<string, number>
   late: LateTruck[]
   board: Board
   asOf: string
   className?: string
 }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const [list, setList] = useState<"out" | "in">("out")
   const seg = "h-7 px-2.5 text-[13px] text-mute transition-colors hover:text-ink aria-pressed:bg-grid aria-pressed:font-medium aria-pressed:text-ink"
   const waitingAtDoor = inbound.filter((x) => x.arrived_at && !x.unload_start).length
-  const pace = sortPace(board)
-  const missing = trips.filter((x) => {
-    const s = onTime(x, pace, asOf, ahead[x.trip_id]).state
-    return s === "late" || s === "stopped"
-  }).length
+  const missing = trips.filter((x) => x.on_time === "late" || x.on_time === "stopped").length
+  const full = trips.filter((x) => x.on_time === "full").length
+  const trouble = [missing && t("ot_missing", { n: missing }), full && t("ot_full_n", { n: full })].filter(Boolean).join(" · ")
 
   return (
     <section id="trips" className={cx("trucks flex min-h-0 flex-col rounded-xl border border-line bg-raise p-4", className)}>
@@ -65,14 +62,14 @@ export function TruckList({
           </button>
         </div>
         {list === "out" ? (
-          <Badge on={missing > 0 || late.length > 0} title={late.map((x) => t("late_row", { hub: x.destination, n: x.late_minutes })).join("\n")}>
-            {missing ? t("ot_missing", { n: missing }) : late.length ? t("late_some", { n: late.length }) : t("ot_all_ok")}
+          <Badge on={!!trouble || late.length > 0} title={late.map((x) => lateRow(t, lang, x)).join("\n")}>
+            {trouble || (late.length ? t("late_some", { n: late.length }) : t("ot_all_ok"))}
           </Badge>
         ) : (
           <Badge on={waitingAtDoor > 0}>{waitingAtDoor ? t("in_waiting_some", { n: waitingAtDoor }) : t("in_waiting_none")}</Badge>
         )}
       </header>
-      {list === "out" ? <Leaving trips={trips} ahead={ahead} late={late} board={board} asOf={asOf} /> : <Arriving trucks={inbound} asOf={asOf} />}
+      {list === "out" ? <Leaving trips={trips} late={late} board={board} asOf={asOf} /> : <Arriving trucks={inbound} asOf={asOf} />}
     </section>
   )
 }
@@ -109,7 +106,7 @@ function Row(p: {
     <li className="truck-row max-h-14 flex-1 border-t border-line py-[3px] text-[13px] first:border-t-0 max-lg:py-1.5" title={p.title}>
       <span className="flex flex-col leading-tight">
         <span className={cx("num font-medium", ink(p.timeTone))}>{p.time}</span>
-        <span className={cx("num text-[11px]", ink(p.noteTone))}>{p.note}</span>
+        <span className={cx("num whitespace-nowrap text-[11px]", ink(p.noteTone))}>{p.note}</span>
       </span>
       <span className="flex min-w-0 flex-col leading-tight">
         <span className="truncate text-ink">{p.name}</span>
@@ -141,20 +138,21 @@ function Row(p: {
 
 /** A length of time in words: minutes up to an hour, then hours and minutes. */
 export const duration = (t: ReturnType<typeof useI18n>["t"], n: number) =>
-  n < 60 ? t("dur_m", { m: n }) : t("dur_h", { h: Math.floor(n / 60), m: n % 60 })
+  n < 60 ? t("dur_m", { m: n }) : n % 60 === 0 ? t("hours", { n: n / 60 }) : t("dur_h", { h: Math.floor(n / 60), m: n % 60 })
 
 const left = (t: ReturnType<typeof useI18n>["t"], n: number) =>
-  n < 60 ? t("truck_left", { n }) : t("truck_left_h", { h: Math.floor(n / 60), m: n % 60 })
+  t("truck_left", { d: duration(t, n) })
+
+const lateRow = (t: ReturnType<typeof useI18n>["t"], lang: Lang, x: LateTruck) =>
+  t("late_row", { hub: lang === "th" ? x.destination : x.destination_en, n: x.late_minutes })
 
 function Leaving({
   trips,
-  ahead,
   late,
   board,
   asOf,
 }: {
   trips: Trip[]
-  ahead: Record<string, number>
   late: LateTruck[]
   board: Board
   asOf: string
@@ -169,15 +167,15 @@ function Leaving({
     done: t("ot_done"),
     short: t("ot_short"),
     stopped: t("ot_stopped"),
+    full: t("ot_full"),
   }
-  const at = (ms: number) => hhmm(new Date(ms).toISOString())
 
   return (
     <>
       {late.length > 0 && (
         <ul className="mt-2 flex flex-col gap-1 text-xs text-[var(--red)]">
           {late.slice(0, 3).map((x) => (
-            <li key={x.trip_id}>{t("late_row", { hub: x.destination, n: x.late_minutes })}</li>
+            <li key={x.trip_id}>{lateRow(t, lang, x)}</li>
           ))}
         </ul>
       )}
@@ -185,10 +183,10 @@ function Leaving({
         <p className="py-6 text-[13px] text-mute">{t("no_truck")}</p>
       ) : (
         <>
-          <ul tabIndex={0} aria-label={t("trucks_next")} className={cx("fade-end mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded", focusRing)}>
+          <ul tabIndex={0} aria-label={t("trucks_next")} className={cx("fade-end mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded max-lg:max-h-[27rem]", focusRing)}>
             {rows.map((x) => {
-              const est = onTime(x, pace, asOf, ahead[x.trip_id])
-              const tone = TONE[est.state]
+              const isFull = x.on_time === "full"
+              const tone = TONE[x.on_time]
               const hub = lang === "th" ? x.hub_th : x.hub_en
               const mins = minutesBetween(asOf, x.cutoff)
               return (
@@ -208,9 +206,15 @@ function Leaving({
                   share={x.promised ? x.sorted / x.promised : 0}
                   barLabel={hub}
                   tone={tone}
-                  state={label[est.state]}
-                  sub={est.finish != null ? t("ot_finish", { at: at(est.finish) }) : undefined}
-                  title={est.finish != null && tone === "red" ? t("ot_behind", { d: duration(t, minutesBetween(x.cutoff, new Date(est.finish).toISOString())) }) : undefined}
+                  state={label[x.on_time]}
+                  sub={isFull ? t("ot_left", { n: num(x.left_behind ?? 0) }) : x.sorted_by ? t("ot_finish", { at: hhmm(x.sorted_by) }) : undefined}
+                  title={
+                    isFull
+                      ? t("ot_full_how", { cap: num(x.capacity ?? 0), n: num(x.left_behind ?? 0) })
+                      : x.sorted_by && tone === "red"
+                        ? t("ot_behind", { d: duration(t, minutesBetween(x.cutoff, x.sorted_by)) })
+                        : undefined
+                  }
                 />
               )
             })}

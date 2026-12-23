@@ -134,7 +134,7 @@ def test_help_answers_in_the_language_asked():
 def test_alerts_on_demand_show_the_card_or_say_nothing_is_late():
     bot = Recorder()
     [card] = bot.reply(text_event("แจ้งเตือน"))
-    assert card["altText"] == "รถเสี่ยงไม่ทันตัดรอบ: เชียงใหม่ 21:05"
+    assert card["altText"] == "รถที่พัสดุน่าจะตกรอบ: เชียงใหม่ 21:05"
     bot.alerts = lambda lang: None
     [none] = bot.reply(text_event("alerts"))
     assert none["text"] == line.WORDS["en"]["no_alert"]
@@ -165,7 +165,7 @@ def test_one_alert_card_lists_every_truck():
     body = str(card["contents"]["body"])
     assert "เชียงใหม่" in body and "ตัดรอบ 21:05" in body and "คาดว่าคัดเสร็จ 22:19" in body
     assert "รอคัด 1,259 ชิ้น" in body and "สายพานหยุด" in body
-    assert card["altText"] == "รถเสี่ยงไม่ทันตัดรอบ: เชียงใหม่ 21:05, ขอนแก่น 21:05"
+    assert card["altText"] == "รถที่พัสดุน่าจะตกรอบ: เชียงใหม่ 21:05, ขอนแก่น 21:05"
     en = line.alert_message([LATE], AS_OF, None, "en")
     assert "Chiang Mai" in str(en["contents"]["body"]) and "footer" not in en["contents"]
 
@@ -375,6 +375,7 @@ REPORT = {
         }
         for i in range(7)
     ],
+    "full_trucks": [],
     "moves": [{"from_role": "manual_sort", "to_role": "induct", "people": 1}],
 }
 

@@ -268,6 +268,7 @@ FACTS = {
     "over_plan": {"since": "14:00", "received": 5368, "forecast": 3366},
     "late_inbound": {"trucks": 2, "minutes": 71},
     "rework": {},
+    "truck_full": {"capacity": 4000, "left_behind": 90},
 }
 EVERY_CAUSE = [{"code": c, "parcels": 90, "facts": f, "source": "kpi.x"} for c, f in FACTS.items()]
 

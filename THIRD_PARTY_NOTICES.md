@@ -36,7 +36,7 @@ SOFTWARE.
 
 <https://github.com/tremorlabs/template-dashboard>, commit `ac673531b124244b75fef5c750df1fa9ee783d4a`, MIT (demo: dashboard.tremor.so).
 
-The page in `web/` is built from this template. Copied, with the licence header kept: `web/src/components/` Badge, Button, Card, Divider, Drawer, Input, Label, ProgressBar, Table, Tooltip (Tremor Raw); `web/src/lib/utils.ts`, `useOnWindowResize.tsx`; `web/tailwind.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `.eslintrc.json`, `src/app/globals.css`, `favicon.ico`. Adapted: the mobile drawer. The template's sidebar shell, KPI card, `LineChart` and `chartUtils.ts` were used in earlier versions and have since been replaced by sortdesk's own title bar, cards and chart. The Select component was dropped. The sortdesk components (`AppShell`, `desk/`, `AgentChat`, ...) are written on top of the rest. The licence is also in `web/LICENSE.md`.
+The page in `web/` is built from this template. Copied, with the licence header kept: `web/src/components/` Button, Drawer, Tooltip (Tremor Raw); `web/src/lib/utils.ts`; `web/tailwind.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `.eslintrc.json`, `src/app/globals.css`, `favicon.ico`. Adapted: the mobile drawer. The template's sidebar shell, KPI card, `LineChart` and `chartUtils.ts` were used in earlier versions and have since been replaced by sortdesk's own title bar, cards and chart. The components the page stopped using were removed. The sortdesk components (`AppShell`, `desk/`, `AgentChat`, ...) are written on top of the rest. The licence is also in `web/LICENSE.md`.
 
 ```
 The MIT License (MIT)

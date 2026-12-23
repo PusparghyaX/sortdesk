@@ -1,4 +1,4 @@
-"""End-of-shift summary: parcels in and out, backlog, late trucks with causes, confirmed moves.
+"""End-of-shift summary: parcels in and out, backlog, late and full trucks with causes, confirmed moves.
 
 Every number is read from a `kpi` table with the same `as_of` rule as the agent tools, and
 the text is built from those numbers without a model, so a number cannot drift from its table.
@@ -11,12 +11,15 @@ import psycopg
 from typing_extensions import TypedDict
 
 from . import tools
-from .agent import BANGKOK, ROLE_TH
+from .agent import BANGKOK, ROLE_EN, ROLE_TH, list_moves
 from .planner import Move, shift_end
+from .tools import LATE_AFTER_MIN
 
-LATE_AFTER_MIN = 10  # a truck leaving later than this after its planned time is late
 CAUSE_WINDOW_H = 3  # the sorter is checked this long before the truck's cut-off (as in the 3 h look-ahead)
 ROLES_TH = ROLE_TH | {"load": "ขึ้นรถ"}
+ROLES = {"th": ROLES_TH, "en": ROLE_EN | {"load": "loading"}}
+NEARLY_FULL = 0.9  # from this share of its capacity on, loading takes long enough to hold a truck up
+SHOWN_FULL = 5  # full trucks named in the text, the ones that left most behind
 
 FLOW_SQL = """
 select
@@ -33,7 +36,7 @@ from kpi.parcel_progress
 # Same sorted / waiting rule as tools.TRIPS_AT_RISK_SQL, taken at each truck's own cut-off.
 LATE_SQL = """
 select
-    t.trip_id, t.hub_th, t.cutoff, t.planned_departure,
+    t.trip_id, t.hub_th, t.hub_en, t.cutoff, t.planned_departure,
     case when t.departed_at <= %(as_of)s then t.departed_at end as departed_at,
     floor(extract(epoch from
         coalesce(case when t.departed_at <= %(as_of)s then t.departed_at end, %(as_of)s) - t.planned_departure
@@ -72,6 +75,39 @@ where t.planned_departure > %(start)s and t.planned_departure <= %(as_of)s
 order by t.planned_departure
 """
 
+LOADS_SQL = """
+select t.trip_id, count(*)::int as loaded, t.capacity
+from kpi.truck t
+join kpi.parcel_progress pp on pp.departed_trip_id = t.trip_id
+where t.departed_at > %(start)s and pp.departed_at > %(start)s and pp.departed_at <= %(as_of)s
+group by t.trip_id, t.capacity
+"""
+
+# Trucks that left in the shift while sorted parcels for the same place stayed on the floor. A truck
+# counts from FULL_LEAST parcels on, as on the desk; fewer are stragglers.
+FULL_SQL = """
+with gone as (
+    select trip_id, hub_id, hub_th, hub_en, cutoff, departed_at, capacity
+    from kpi.truck
+    where departed_at > %(start)s and departed_at <= %(as_of)s
+), here as (
+    select dest_hub_id as hub_id, departed_trip_id, departed_at,
+        case when exception_at is null or exception_at > %(as_of)s then first_sorted_at
+             when sorted_at > exception_at then sorted_at end as sorted_at
+    from kpi.parcel_progress
+    where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
+      and (departed_at is null or departed_at > %(start)s)
+)
+select g.hub_th as destination, g.hub_en as destination_en, g.departed_at, g.capacity, count(*)::int as left_behind
+from gone g
+join here on here.hub_id = g.hub_id and here.sorted_at <= g.cutoff
+    and here.departed_trip_id is distinct from g.trip_id
+    and (here.departed_at is null or here.departed_at > g.departed_at)
+group by 1, 2, 3, 4
+having count(*) >= %(least)s
+order by 5 desc, 3
+"""
+
 STAFF_GAP_SQL = """
 select p.role, p.planned_heads, count(s.role)::int as present
 from kpi.planned_staff p
@@ -89,10 +125,19 @@ class Cause(TypedDict):
 class LateTruck(TypedDict):
     trip_id: int
     destination: str
+    destination_en: str
     planned_departure: datetime
     departed_at: datetime | None
     late_minutes: int
     causes: list[Cause]
+
+
+class FullTruck(TypedDict):
+    destination: str
+    destination_en: str
+    departed_at: datetime
+    capacity: int
+    left_behind: int
 
 
 class Summary(TypedDict):
@@ -105,6 +150,7 @@ class Summary(TypedDict):
     queues: dict[str, int]
     staffing_gaps: list[str]
     late_trucks: list[LateTruck]
+    full_trucks: list[FullTruck]  # left with sorted parcels still on the floor, the most left behind first
     moves: list[Move]
     confirmations: int
     text: str
@@ -118,59 +164,150 @@ def shift_period(as_of: datetime) -> tuple[datetime, datetime]:
     return end - timedelta(hours=8), end
 
 
-def _causes(row: dict[str, Any]) -> list[Cause]:
+def _causes(row: dict[str, Any], load: tuple[int, int] | None, lang: str) -> list[Cause]:
     causes: list[Cause] = []
-    if row["down_minutes"] or row["slow_minutes"]:
-        parts = [f"หยุด {row['down_minutes']} นาที" if row["down_minutes"] else ""]
-        parts.append(f"ช้า {row['slow_minutes']} นาที" if row["slow_minutes"] else "")
-        text = f"ซอร์เตอร์{' และ '.join(p for p in parts if p)}ใน {CAUSE_WINDOW_H} ชม.ก่อนตัดรอบ"
+    if load and load[0] >= NEARLY_FULL * load[1]:
+        took, holds = f"{load[0]:,}", f"{load[1]:,}"
+        text = f"Packed with {took} of the {holds} parcels it holds, so loading took longer"
+        causes.append(
+            {
+                "text": text if lang == "en" else f"รถแน่น ขึ้นของ {took} จากที่จุได้ {holds} ชิ้น จึงใช้เวลาขึ้นของนาน",
+                "source": "kpi.truck, kpi.parcel_progress",
+            }
+        )
+    en, down, slow = lang == "en", row["down_minutes"], row["slow_minutes"]
+    if down or slow:
+        if en:
+            parts = [f"stopped for {down} min" if down else "", f"ran slow for {slow} min" if slow else ""]
+            text = f"The sorter {' and '.join(p for p in parts if p)} in the {CAUSE_WINDOW_H} h before the cut-off"
+        else:
+            parts = [f"หยุด {down} นาที" if down else "", f"ช้า {slow} นาที" if slow else ""]
+            text = f"ซอร์เตอร์{' และ '.join(p for p in parts if p)}ใน {CAUSE_WINDOW_H} ชม.ก่อนตัดรอบ"
         causes.append({"text": text, "source": "kpi.sorter_outage"})
-    if row["waiting_sort"]:
-        text = f"ตอนตัดรอบยังมีพัสดุรอคัด {row['waiting_sort']:,} ชิ้น"
+    if n := row["waiting_sort"]:
+        text = f"{n:,} parcels still to sort at the cut-off" if en else f"ตอนตัดรอบยังมีพัสดุรอคัด {n:,} ชิ้น"
         causes.append({"text": text, "source": "kpi.parcel_progress"})
-    if row["not_arrived"]:
-        text = f"พัสดุที่รับปากไว้ยังมาไม่ถึงตอนตัดรอบ {row['not_arrived']:,} ชิ้น"
-        causes.append({"text": text, "source": "kpi.parcel_progress"})
+    if n := row["not_arrived"]:
+        text = f"{n:,} promised parcels had not arrived by the cut-off"
+        causes.append(
+            {
+                "text": text if en else f"พัสดุที่รับปากไว้ยังมาไม่ถึงตอนตัดรอบ {n:,} ชิ้น",
+                "source": "kpi.parcel_progress",
+            }
+        )
     return causes
 
 
-def _staff_gaps(conn: psycopg.Connection[Any], end: datetime, as_of: datetime) -> list[str]:
+def _staff_gaps(conn: psycopg.Connection[Any], end: datetime, as_of: datetime, lang: str) -> list[str]:
     with conn.cursor() as cur:
         cur.execute(STAFF_GAP_SQL, {"as_of": as_of, "end": end})
         rows: list[Any] = cur.fetchall()
     return [
-        f"{ROLES_TH[r['role']]} {r['present']}/{r['planned_heads']} คน"
+        f"{ROLES[lang][r['role']]} {r['present']}/{r['planned_heads']}{'' if lang == 'en' else ' คน'}"
         for r in rows
         if r["present"] < r["planned_heads"]
     ]
 
 
-def _late_trucks(conn: psycopg.Connection[Any], start: datetime, as_of: datetime) -> list[LateTruck]:
+def _late_trucks(conn: psycopg.Connection[Any], start: datetime, as_of: datetime, lang: str) -> list[LateTruck]:
     params = {"start": start, "as_of": as_of, "late_after": LATE_AFTER_MIN, "window": CAUSE_WINDOW_H}
     with conn.cursor() as cur:
         cur.execute(LATE_SQL, params)
         rows: list[Any] = cur.fetchall()
+    loads = _loads(conn, start, as_of) if rows else {}
     return [
         {
             "trip_id": r["trip_id"],
             "destination": r["hub_th"],
+            "destination_en": r["hub_en"],
             "planned_departure": r["planned_departure"],
             "departed_at": r["departed_at"],
             "late_minutes": r["late_minutes"],
-            "causes": _causes(r),
+            "causes": _causes(r, loads.get(r["trip_id"]), lang),
         }
         for r in rows
     ]
+
+
+def _loads(conn: psycopg.Connection[Any], start: datetime, as_of: datetime) -> dict[int, tuple[int, int]]:
+    """(parcels it took, parcels it holds) of each truck that left in the shift."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute(LOADS_SQL, {"start": start, "as_of": as_of})
+            rows: list[Any] = cur.fetchall()
+    except psycopg.errors.UndefinedColumn:  # a demo database from before kpi.truck had a capacity
+        conn.rollback()
+        return {}
+    return {r["trip_id"]: (r["loaded"], r["capacity"]) for r in rows}
+
+
+def _full_trucks(conn: psycopg.Connection[Any], start: datetime, as_of: datetime) -> list[FullTruck]:
+    try:
+        with conn.cursor() as cur:
+            cur.execute(FULL_SQL, {"start": start, "as_of": as_of, "least": tools.FULL_LEAST})
+            return list(cur.fetchall())  # type: ignore[arg-type]
+    except psycopg.errors.UndefinedColumn:  # a demo database from before kpi.truck had a capacity
+        conn.rollback()
+        return []
 
 
 def _hhmm(ts: datetime) -> str:
     return ts.astimezone(BANGKOK).strftime("%H:%M")
 
 
-def _truck_line(t: LateTruck) -> str:
-    went = f"ออก {_hhmm(t['departed_at'])}" if t["departed_at"] else "ยังไม่ออก"
-    why = "; ".join(c["text"] for c in t["causes"]) or "ข้อมูลที่มีไม่ได้บอกสาเหตุ"
-    return f"- รถไป{t['destination']} ตามแผน {_hhmm(t['planned_departure'])} {went} ช้า {t['late_minutes']} นาที: {why}"
+def _truck_line(t: LateTruck, lang: str) -> str:
+    planned, left = _hhmm(t["planned_departure"]), t["departed_at"] and _hhmm(t["departed_at"])
+    why = "; ".join(c["text"] for c in t["causes"])
+    if lang == "en":
+        went = f"left {left}" if left else "not left yet"
+        why = why or "the data gives no cause"
+        return f"- {t['destination_en']}, planned {planned}, {went}, {t['late_minutes']} min late: {why}"
+    went, why = f"ออก {left}" if left else "ยังไม่ออก", why or "ข้อมูลที่มีไม่ได้บอกสาเหตุ"
+    return f"- รถไป{t['destination']} ตามแผน {planned} {went} ช้า {t['late_minutes']} นาที: {why}"
+
+
+def _full_lines(trucks: list[FullTruck], lang: str) -> list[str]:
+    if not trucks:
+        return []
+    en, more = lang == "en", len(trucks) - SHOWN_FULL
+    lines = [
+        f"Trucks that left full, with parcels still here: {len(trucks)}"
+        if en
+        else f"รถเต็ม {len(trucks)} เที่ยว ของขึ้นไม่หมด"
+    ]
+    for t in trucks[:SHOWN_FULL]:
+        at, holds, left = _hhmm(t["departed_at"]), f"{t['capacity']:,}", f"{t['left_behind']:,}"
+        lines.append(
+            f"- {t['destination_en']}, left {at}, holds {holds}: {left} sorted parcels left behind"
+            if en
+            else f"- รถไป{t['destination']} ออก {at} จุ {holds} ชิ้น ของที่คัดแล้วตกค้าง {left} ชิ้น"
+        )
+    if more > 0:
+        lines.append(f"- and {more} more" if en else f"- และอีก {more} เที่ยว")
+    return lines
+
+
+def _text_en(s: Summary, partial: bool) -> str:
+    q = s["queues"]
+    lines = [
+        f"Shift {_hhmm(s['shift_start'])}–{_hhmm(s['shift_end'])}"
+        + (f" (up to {_hhmm(s['as_of'])}, the shift is not over)" if partial else ""),
+        f"In {s['received']:,}, out {s['dispatched']:,}, still in the center {s['backlog']:,}"
+        f" (to unload {q['unload']:,}, to induct {q['induct']:,}, to sort by hand {q['manual_sort']:,})",
+    ]
+    if s["late_trucks"]:
+        lines.append(f"Trucks more than {LATE_AFTER_MIN} minutes late: {len(s['late_trucks'])}")
+        lines += [_truck_line(t, "en") for t in s["late_trucks"]]
+    else:
+        lines.append("No truck left late")
+    lines += _full_lines(s["full_trucks"], "en")
+    if s["staffing_gaps"]:
+        lines.append(f"Fewer people than planned: {', '.join(s['staffing_gaps'])}")
+    if s["moves"]:
+        lines.append(f"Moves confirmed ({s['confirmations']}): {list_moves(s['moves'], 'en')}")
+    else:
+        lines.append("No moves were confirmed this shift")
+    return "\n".join(lines)
 
 
 def _text(s: Summary, partial: bool) -> str:
@@ -183,23 +320,24 @@ def _text(s: Summary, partial: bool) -> str:
     ]
     if s["late_trucks"]:
         lines.append(f"รถออกช้าเกิน {LATE_AFTER_MIN} นาที {len(s['late_trucks'])} เที่ยว")
-        lines += [_truck_line(t) for t in s["late_trucks"]]
+        lines += [_truck_line(t, "th") for t in s["late_trucks"]]
     else:
         lines.append("ไม่มีรถออกช้า")
+    lines += _full_lines(s["full_trucks"], "th")
     if s["staffing_gaps"]:
         lines.append(f"คนน้อยกว่าแผนในกะนี้: {', '.join(s['staffing_gaps'])}")
     if s["moves"]:
-        moves = " และ ".join(
-            f"{ROLES_TH[m['from_role']]} → {ROLES_TH[m['to_role']]} {m['people']} คน" for m in s["moves"]
-        )
-        lines.append(f"ย้ายคนที่ยืนยันแล้ว {s['confirmations']} ครั้ง: {moves}")
+        lines.append(f"ย้ายคนที่ยืนยันแล้ว {s['confirmations']} ครั้ง: {list_moves(s['moves'], 'th')}")
     else:
         lines.append("ไม่มีการยืนยันย้ายคนในกะนี้")
     return "\n".join(lines)
 
 
-def end_of_shift(conn: psycopg.Connection[Any], as_of: datetime) -> Summary:
-    """The summary of the shift ending at, or running at, `as_of` (timezone-aware). Reads nothing after it."""
+def end_of_shift(conn: psycopg.Connection[Any], as_of: datetime, lang: str = "th") -> Summary:
+    """The summary of the shift ending at, or running at, `as_of` (timezone-aware). Reads nothing after it.
+
+    `lang` is the language of its sentences: `text`, the causes and the staffing gaps.
+    """
     start, end = shift_period(as_of)
     with conn.cursor() as cur:
         cur.execute(FLOW_SQL, {"start": start, "as_of": as_of})
@@ -207,7 +345,7 @@ def end_of_shift(conn: psycopg.Connection[Any], as_of: datetime) -> Summary:
     queues = tools.queues(conn, as_of)
     # one list per confirmation; the first instant of the next shift must not count its confirmations
     counted = tools.confirmed_moves(conn, as_of - timedelta(microseconds=1))
-    gaps = _staff_gaps(conn, end, as_of)
+    gaps = _staff_gaps(conn, end, as_of, lang)
     summary: Summary = {
         "shift_start": start,
         "shift_end": end,
@@ -217,7 +355,8 @@ def end_of_shift(conn: psycopg.Connection[Any], as_of: datetime) -> Summary:
         "backlog": flow["backlog"],
         "queues": queues,
         "staffing_gaps": gaps,
-        "late_trucks": _late_trucks(conn, start, as_of),
+        "late_trucks": _late_trucks(conn, start, as_of, lang),
+        "full_trucks": _full_trucks(conn, start, as_of),
         "moves": [m for moves in counted for m in moves],
         "confirmations": len(counted),
         "text": "",
@@ -231,5 +370,5 @@ def end_of_shift(conn: psycopg.Connection[Any], as_of: datetime) -> Summary:
         ],
         "simulated": True,
     }
-    summary["text"] = _text(summary, partial=as_of < end)
+    summary["text"] = (_text_en if lang == "en" else _text)(summary, partial=as_of < end)
     return summary

@@ -4,7 +4,7 @@ DEMO_DAYS ?= 14
 
 WEB = docker compose run --rm web
 
-.PHONY: web web-check build db data data-small data-demo kpi app demo demo-db demo-indexes down lint test check eval eval-causes eval-risk eval-planner
+.PHONY: web web-check build db data data-small data-demo kpi app demo demo-db demo-update down lint test check eval eval-causes eval-risk eval-planner
 
 build:         ## the image with all Python dependencies
 	docker compose build dev
@@ -40,9 +40,8 @@ demo: build data-demo kpi web  ## everything from nothing, then leave the page r
 demo-db: db    ## copy the KPI data to the online demo's database (docs/deploy.md)
 	sh deploy/load-demo-db.sh
 
-
-demo-indexes: db  ## add the lookup indexes to a demo database copied before they existed
-	sh deploy/add-demo-indexes.sh
+demo-update: db  ## add newer indexes and columns to a demo database without copying it again
+	sh deploy/update-demo-db.sh
 
 line: db web   ## the app, n8n and a tunnel for LINE (needs the LINE values in .env)
 	docker compose exec -T db psql -U postgres -d sortdesk -v ON_ERROR_STOP=1 -q < db/init/02_roles.sql
@@ -56,10 +55,9 @@ lint: web-check
 	$(RUN) sh -c "ruff check . && mypy app"
 
 test: web
-
 	$(RUN) pytest -q
 
-eval: db       ## the 34 questions against the real model (on make data-demo; needs .env, uses quota)
+eval: db       ## the 36 questions against the real model (on make data-demo; needs .env, uses quota)
 	docker compose run --rm eval python evals/run.py
 
 eval-causes: db ## the causes the desk names against the answer key (all 28 days, no model)

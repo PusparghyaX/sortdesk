@@ -15,6 +15,7 @@ import { MovesDiagram } from "@/components/MovesDiagram"
 import { OUTBOX_CHANGED } from "@/components/Outbox"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/Popover"
 import { api, type Answer, type Moves, type Summary } from "@/lib/api"
+import { why } from "@/lib/why"
 import { useAsOf } from "@/lib/as-of"
 import { duration } from "@/components/desk/TruckList"
 import { hhmm, minutesBetween, num } from "@/lib/format"
@@ -57,7 +58,7 @@ const uid = () => Math.random().toString(36).slice(2, 10)
 
 export function AgentProvider({ children }: { children: React.ReactNode }) {
   const { asOf } = useAsOf()
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const [sessions, setSessions] = useState<Session[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const loaded = useRef(false)
@@ -97,12 +98,12 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         // an empty session takes its name from its first question
         setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, title: s.turns.length ? s.title : title, turns: [...s.turns, turn] })))
       }
-      const run = kind === "ask" ? api.ask(q, asOf) : kind === "moves" ? api.moves(asOf) : api.summary(asOf)
+      const run = kind === "ask" ? api.ask(q, asOf) : kind === "moves" ? api.moves(asOf, lang) : api.summary(asOf, lang)
       run
         .then((data) => patch(sid!, tid, { status: "done", [kind === "ask" ? "answer" : kind]: data }))
-        .catch((e: Error) => patch(sid!, tid, { status: "error", error: e.message }))
+        .catch((e: Error) => patch(sid!, tid, { status: "error", error: why(e, t) }))
     },
-    [activeId, sessions, asOf, patch],
+    [activeId, sessions, asOf, patch, lang, t],
   )
 
   const value: Agent = {
@@ -194,7 +195,8 @@ function Draft({ turn, threadId, draft }: { turn: Turn; threadId: string; draft:
 }
 
 function SummaryReport({ s }: { s: Summary }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  const place = (x: { destination: string; destination_en: string }) => (lang === "th" ? x.destination : x.destination_en)
   const role = (r: string) => t(`stage_${r}` as Key)
   const figures: [string, number, boolean][] = [
     [t("k_in"), s.received, false],
@@ -223,7 +225,7 @@ function SummaryReport({ s }: { s: Summary }) {
           <ul className="mt-1 flex flex-col gap-1.5 text-[13px]">
             {s.late_trucks.map((l) => (
               <li key={l.trip_id}>
-                <span className="text-ink">{l.destination}</span>{" "}
+                <span className="text-ink">{place(l)}</span>{" "}
                 <span className="num text-[var(--red)]">{t("minutes_short", { n: `+${num(l.late_minutes)}` })}</span>
                 <span className="num text-faint">
                   {" "}
@@ -235,6 +237,23 @@ function SummaryReport({ s }: { s: Summary }) {
           </ul>
         )}
       </div>
+      {(s.full_trucks ?? []).length > 0 && (
+        <div className="border-t border-line pt-2">
+          <h4 className="text-xs font-medium text-ink">{t("sum_full", { n: s.full_trucks.length })}</h4>
+          <ul className="mt-1 flex flex-col gap-1 text-[13px]">
+            {s.full_trucks.slice(0, 5).map((x) => (
+              <li key={`${x.destination_en}${x.departed_at}`}>
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="text-ink">{place(x)}</span>
+                  <span className="num shrink-0 text-[var(--red)]">{t("sum_full_left", { n: num(x.left_behind) })}</span>
+                </span>
+                <span className="num block text-xs text-mute">{t("sum_full_row", { at: hhmm(x.departed_at), cap: num(x.capacity) })}</span>
+              </li>
+            ))}
+          </ul>
+          {s.full_trucks.length > 5 && <p className="mt-1 text-xs text-faint">{t("sum_full_more", { n: s.full_trucks.length - 5 })}</p>}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 border-t border-line pt-2 text-[13px]">
         <div className="min-w-0">
           <h4 className="text-xs font-medium text-ink">{t("sum_gaps")}</h4>
@@ -322,11 +341,15 @@ function Opening() {
       </div>
     )
   }
-  const { trip, finish } = risky[0]
+  const trip = risky[0]
+  const isFull = trip.on_time === "full"
+  const others = risky.slice(1)
+  const late = others.filter((x) => x.on_time !== "full")
+  const full = others.length - late.length
   const slow = bottleneck(data)
   const have = slow ? (data.heads[slow] ?? 0) : 0
   const need = slow ? (data.board.planned_heads[slow] ?? 0) : 0
-  const done = finish === null ? null : new Date(finish).toISOString()
+  const done = trip.sorted_by
   const n = num(trip.waiting_sort)
   const all = num(trip.promised)
   return (
@@ -338,20 +361,26 @@ function Opening() {
           {t("al_tag")}
         </p>
         <h3 id="agent-alert-title" className="num mt-1 text-[15px] font-medium leading-6 text-ink">
-          {t("al_title", { hub: lang === "th" ? trip.hub_th : trip.hub_en, at: hhmm(trip.cutoff) })}
+          {t(isFull ? "al_title_full" : "al_title", { hub: lang === "th" ? trip.hub_th : trip.hub_en, at: hhmm(trip.cutoff) })}
         </h3>
         <p className="num mt-1 text-[13px] leading-5 text-mute">
-          {done ? t("al_body", { n, all, finish: hhmm(done), late: duration(t, Math.max(1, minutesBetween(trip.cutoff, done))) }) : t("al_body_down", { n, all })}
+          {isFull
+            ? t("al_body_full", { cap: num(trip.capacity ?? 0), left: num(trip.left_behind ?? 0) })
+            : done
+              ? t("al_body", { n, all, finish: hhmm(done), late: duration(t, Math.max(1, minutesBetween(trip.cutoff, done))) })
+              : t("al_body_down", { n, all })}
         </p>
         <ul className="num mt-2 flex list-disc flex-col gap-0.5 pl-4 text-[13px] text-mute marker:text-faint">
-          {risky.length > 1 && <li>{t("al_others", { n: risky.length - 1, parcels: num(risky.slice(1).reduce((sum, x) => sum + x.trip.waiting_sort, 0)) })}</li>}
+          {late.length > 0 && <li>{t("al_others", { n: late.length, parcels: num(late.reduce((sum, x) => sum + x.waiting_sort, 0)) })}</li>}
+          {full > 0 && <li>{t(isFull ? "al_others_full" : "al_full_too", { n: full })}</li>}
           {slow && <li>{t(have < need ? "al_stage" : "al_stage_full", { stage: t(`stage_${slow}`), have, need })}</li>}
         </ul>
         <div className="mt-3 flex gap-2">
-          <Button className="flex-1" onClick={() => act("moves")}>
+          {/* moving people does nothing for a full truck, so then the reason comes first */}
+          <Button className={cx("flex-1", isFull && "order-2")} variant={isFull ? "secondary" : "primary"} onClick={() => act("moves")}>
             {t("al_move")}
           </Button>
-          <Button className="flex-1" variant="secondary" onClick={() => ask(t("question_default"))}>
+          <Button className="flex-1" variant={isFull ? "primary" : "secondary"} onClick={() => ask(t("question_default"))}>
             {t("al_why")}
           </Button>
         </div>

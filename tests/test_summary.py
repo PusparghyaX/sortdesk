@@ -40,12 +40,14 @@ def test_a_late_truck_without_a_cause_in_the_data_says_so():
             {
                 "trip_id": 1,
                 "destination": "ตรัง",
+                "destination_en": "Trang",
                 "planned_departure": when,
                 "departed_at": None,
                 "late_minutes": 20,
                 "causes": [],
             }
         ],
+        "full_trucks": [],
         "moves": [],
         "confirmations": 0,
         "text": "",
@@ -55,6 +57,15 @@ def test_a_late_truck_without_a_cause_in_the_data_says_so():
     text = summary._text(base, partial=False)
     assert "ข้อมูลจำลอง" not in text and "ยังไม่ออก" in text and "ข้อมูลที่มีไม่ได้บอกสาเหตุ" in text
     assert "ไม่มีการยืนยันย้ายคนในกะนี้" in text
+    english = summary._text_en(base, partial=False)
+    assert "Trang" in english and "not left yet" in english and "the data gives no cause" in english
+
+
+def test_a_packed_truck_is_told_as_why_it_left_late():
+    row = {"down_minutes": 0, "slow_minutes": 0, "waiting_sort": 0, "not_arrived": 0}
+    assert "ขึ้นของ 1,460 จากที่จุได้ 1,500" in summary._causes(row, (1460, 1500), "th")[0]["text"]
+    assert "1,460 of the 1,500" in summary._causes(row, (1460, 1500), "en")[0]["text"]
+    assert summary._causes(row, (1300, 1500), "th") == []
 
 
 # ---- against a loaded database ----
@@ -207,39 +218,6 @@ def test_the_page_can_ask_for_a_summary(clean_up_moves):
     assert {"kpi.truck", "kpi.confirmed_move", "kpi.parcel_progress"} <= set(got["sources"])
 
 
-RAW_HOURLY = """
-with p as (
-    select parcel_id,
-        min(ts) filter (where event = 'arrive') as arrived,
-        min(ts) filter (where event = 'depart') as departed
-    from ops.scan_event
-    where ts > %(from)s - interval '48 hours' and ts <= %(as_of)s
-    group by parcel_id
-)
-select
-    count(*) filter (where arrived > %(from)s and arrived <= %(upto)s) as received,
-    count(*) filter (where departed > %(from)s and departed <= %(upto)s) as dispatched,
-    count(*) filter (where arrived > %(upto)s - interval '48 hours' and arrived <= %(upto)s
-                       and (departed is null or departed > %(upto)s)) as backlog
-from p
-"""
-
-
-@pytest.mark.db
-def test_the_hourly_flow_matches_the_raw_scans_and_ends_at_the_shift_backlog(conn, raw):
-    points = tools.hourly_flow(conn, MID_SHIFT, hours=4)
-    assert [p["hour"] for p in points] == [MID_SHIFT.replace(hour=h, minute=0) for h in (17, 18, 19, 20)]
-    for point in points:
-        upto = min(point["hour"] + timedelta(hours=1), MID_SHIFT)
-        want = raw.execute(RAW_HOURLY, {"from": point["hour"], "upto": upto, "as_of": MID_SHIFT}).fetchone()
-        assert (point["received"], point["dispatched"], point["backlog"]) == (
-            want["received"],
-            want["dispatched"],
-            want["backlog"],
-        )
-    assert points[-1]["backlog"] == summary.end_of_shift(conn, MID_SHIFT)["backlog"]
-
-
 @pytest.mark.db
 def test_the_shift_board_steps_every_five_minutes_and_ends_at_the_summary(conn):
     start, end = summary.shift_period(MID_SHIFT)
@@ -266,10 +244,8 @@ def test_the_shift_board_steps_every_five_minutes_and_ends_at_the_summary(conn):
 def test_the_overview_carries_what_the_page_shows_on_opening():
     got = TestClient(api.app).get("/api/overview", params={"as_of": "2026-12-01T20:40"}).json()
     assert got["simulated"] is True
-    # the charts run over the chosen shift (15:00 to 20:40 is six hourly points), not a fixed 12 hours
-    assert [h["hour"][11:16] for h in got["hourly"]] == ["15:00", "16:00", "17:00", "18:00", "19:00", "20:00"]
-    assert got["first_departure"] is not None
-    assert got["summary"]["backlog"] == got["hourly"][-1]["backlog"]
+    flow = got["board"]["flow"]  # the chart runs over the chosen shift
+    assert (flow[0]["at"][11:16], flow[-1]["at"][11:16]) == ("15:00", "20:40")
     waiting = [t["waiting_sort"] for t in got["trips"]]
     assert waiting == sorted(waiting, reverse=True) and got["trips"]
     assert set(got["heads"]) == {"unload", "induct", "manual_sort", "load"}

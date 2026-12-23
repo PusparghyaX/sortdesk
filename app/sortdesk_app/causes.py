@@ -25,8 +25,8 @@ LOOK_BACK = timedelta(hours=12)
 
 
 class Cause(TypedDict):
-    code: str  # sorter_down, sorter_slow, short_staffed, over_plan, late_inbound, rework
-    parcels: int  # of this truck's parcels not sorted yet, how many it held up
+    code: str  # sorter_down, sorter_slow, short_staffed, over_plan, late_inbound, rework, truck_full
+    parcels: int  # of this truck's parcels not sorted yet, how many it held up; truck_full: how many will not fit
     facts: dict[str, Any]  # the numbers that show it, for the answer to quote
     source: str
 
@@ -187,6 +187,12 @@ def causes_for(conn: psycopg.Connection[Any], as_of: datetime, trip_ids: list[in
     return {t: _truck_causes(held[t], floor, as_of) if t in held else [] for t in trip_ids}
 
 
+def truck_full(capacity: int, left_behind: int) -> Cause:
+    """The truck holds less than what is there for its destination (tools.truck_space)."""
+    facts = {"capacity": capacity, "left_behind": left_behind}
+    return _cause("truck_full", left_behind, facts, "kpi.truck, kpi.parcel_progress")
+
+
 ROLE = {"th": {"unload": "ขนลง", "induct": "ป้อนสายพาน"}, "en": {"unload": "unloading", "induct": "induct"}}
 
 
@@ -215,6 +221,11 @@ def words(cause: Cause, lang: str) -> str:
                 return f"รถเข้า {f['trucks']} คันมาช้ากว่าแผน ช้าสุด {f['minutes']} นาที"
             inbound = "1 inbound truck" if f["trucks"] == 1 else f"{f['trucks']} inbound trucks"
             return f"{inbound} came late, by up to {f['minutes']} minutes"
+        case "truck_full":
+            holds, left = f"{f['capacity']:,}", f"{f['left_behind']:,}"
+            if th:
+                return f"รถเต็ม จุได้ {holds} ชิ้น ของที่คัดทันยังขึ้นไม่ได้อีกราว {left} ชิ้น"
+            return f"the truck is full: it holds {holds} and about {left} sorted parcels will not fit"
         case _:
             if th:
                 return f"มีของ {cause['parcels']:,} ชิ้นที่ต้องอ่านป้ายหรือคัดใหม่"
