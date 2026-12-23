@@ -391,8 +391,8 @@ def test_a_long_alert_shows_five_trucks_and_counts_the_rest():
     trucks = [{**LATE, "trip_id": i, "hub_th": f"ปลายทาง{i}"} for i in range(8)]
     card = line.alert_message(trucks, AS_OF, BOARD)
     body = str(card["contents"]["body"])
-    assert "ปลายทาง4" in body and "ปลายทาง5" not in body and "และอีก 3 คัน" in body
-    assert card["altText"].endswith("และอีก 3 คัน ดูได้บนบอร์ด")
+    assert "ปลายทาง4" in body and "ปลายทาง5" not in body and "อีก 3 คัน" in body
+    assert card["altText"].endswith("อีก 3 คันอยู่บนบอร์ด")
 
 
 def test_an_alert_gives_the_first_cause_the_data_shows():
@@ -536,7 +536,7 @@ def test_the_shift_report_is_one_card_within_lines_limits():
     body = str(card["contents"]["body"])
     assert "กะบ่าย" in body and "15:00–23:00 จบกะแล้ว" in body and "+70,123" in body and "7 เที่ยว" in body
     assert "คัดมือ → ป้อนสายพาน 1 คน" in body
-    assert "ปลายทาง4" in body and "ปลายทาง5" not in body and "และอีก 2 คัน" in body
+    assert "ปลายทาง4" in body and "ปลายทาง5" not in body and "อีก 2 คัน" in body
     assert "ข้อมูลที่มีไม่ได้บอกสาเหตุ" in body  # a late truck without a cause says so
     assert len(card["altText"]) <= 400
     filled = {**REPORT, "staffing_gaps": ["ขนลง 4/6 คน (ย้ายมาเพิ่มแล้ว 2 คน)"]}

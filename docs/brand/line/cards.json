@@ -1,1 +1,2704 @@
-{"type":"carousel","contents":[{"type":"bubble","size":"mega","body":{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"รถเสี่ยง · 20:40 น.","size":"xs","color":"#8f8d88"},{"type":"text","text":"รถ 22 คันมีของไม่ทันรอบ","size":"xl","color":"#f5f4f2","weight":"bold","wrap":true,"margin":"sm"}],"flex":6,"spacing":"xs","justifyContent":"center","paddingTop":"18px","paddingBottom":"14px"},{"type":"image","url":"https://raw.githubusercontent.com/fournarin/sortdesk/claude/project-thread-jjxkd4/web/public/line/risk-1.png","size":"full","aspectRatio":"9:7","aspectMode":"fit","gravity":"center","flex":5}],"paddingStart":"18px","paddingEnd":"8px","background":{"type":"linearGradient","angle":"115deg","startColor":"#161615","endColor":"#2a211b"}},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"21:00","size":"md","color":"#f5f4f2","weight":"bold","flex":0},{"type":"text","text":"อุตรดิตถ์","size":"md","color":"#f5f4f2","weight":"bold","flex":1,"adjustMode":"shrink-to-fit"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ช้า 55 นาที","size":"xxs","color":"#f2777a","weight":"bold","flex":0}],"flex":0,"backgroundColor":"#3a2122","cornerRadius":"20px","paddingStart":"9px","paddingEnd":"9px","paddingTop":"3px","paddingBottom":"3px"}],"spacing":"md","alignItems":"center"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[],"flex":99,"backgroundColor":"#978f82"},{"type":"box","layout":"vertical","contents":[],"flex":2,"backgroundColor":"#f2777a"}],"height":"6px","cornerRadius":"6px","backgroundColor":"#33312e"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"เหลือคัด 36 จาก 4,738 ชิ้น","size":"xs","color":"#b5b3ae","flex":1,"wrap":true},{"type":"text","text":"เสร็จราว 21:55","size":"xs","color":"#8f8d88","flex":0}],"spacing":"sm"},{"type":"text","text":"คนป้อนสายพานมา 4 จาก 6 คนตามแผน","size":"xs","color":"#8f8d88","wrap":true}],"spacing":"sm","action":{"type":"message","label":"อุตรดิตถ์","text":"ทำไมรถไปอุตรดิตถ์ไม่ทัน"}},{"type":"separator","color":"#2b2a28"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"21:05","size":"md","color":"#f5f4f2","weight":"bold","flex":0},{"type":"text","text":"เชียงใหม่","size":"md","color":"#f5f4f2","weight":"bold","flex":1,"adjustMode":"shrink-to-fit"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ช้า 1 ชม. 26 นาที","size":"xxs","color":"#f2777a","weight":"bold","flex":0}],"flex":0,"backgroundColor":"#3a2122","cornerRadius":"20px","paddingStart":"9px","paddingEnd":"9px","paddingTop":"3px","paddingBottom":"3px"}],"spacing":"md","alignItems":"center"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[],"flex":93,"backgroundColor":"#978f82"},{"type":"box","layout":"vertical","contents":[],"flex":7,"backgroundColor":"#f2777a"}],"height":"6px","cornerRadius":"6px","backgroundColor":"#33312e"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"เหลือคัด 335 จาก 4,738 ชิ้น","size":"xs","color":"#b5b3ae","flex":1,"wrap":true},{"type":"text","text":"เสร็จราว 22:31","size":"xs","color":"#8f8d88","flex":0}],"spacing":"sm"},{"type":"text","text":"คนป้อนสายพานมา 4 จาก 6 คนตามแผน","size":"xs","color":"#8f8d88","wrap":true}],"spacing":"sm","action":{"type":"message","label":"เชียงใหม่","text":"ทำไมรถไปเชียงใหม่ไม่ทัน"}},{"type":"separator","color":"#2b2a28"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"21:05","size":"md","color":"#f5f4f2","weight":"bold","flex":0},{"type":"text","text":"เชียงราย","size":"md","color":"#f5f4f2","weight":"bold","flex":1,"adjustMode":"shrink-to-fit"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ช้า 1 ชม. 20 นาที","size":"xxs","color":"#f2777a","weight":"bold","flex":0}],"flex":0,"backgroundColor":"#3a2122","cornerRadius":"20px","paddingStart":"9px","paddingEnd":"9px","paddingTop":"3px","paddingBottom":"3px"}],"spacing":"md","alignItems":"center"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[],"flex":97,"backgroundColor":"#978f82"},{"type":"box","layout":"vertical","contents":[],"flex":3,"backgroundColor":"#f2777a"}],"height":"6px","cornerRadius":"6px","backgroundColor":"#33312e"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"เหลือคัด 159 จาก 4,738 ชิ้น","size":"xs","color":"#b5b3ae","flex":1,"wrap":true},{"type":"text","text":"เสร็จราว 22:25","size":"xs","color":"#8f8d88","flex":0}],"spacing":"sm"}],"spacing":"sm","action":{"type":"message","label":"เชียงราย","text":"ทำไมรถไปเชียงรายไม่ทัน"}},{"type":"separator","color":"#2b2a28"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"21:05","size":"md","color":"#f5f4f2","weight":"bold","flex":0},{"type":"text","text":"กรุงเทพตะวันออก","size":"md","color":"#f5f4f2","weight":"bold","flex":1,"adjustMode":"shrink-to-fit"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"รถเต็ม","size":"xxs","color":"#f2777a","weight":"bold","flex":0}],"flex":0,"backgroundColor":"#3a2122","cornerRadius":"20px","paddingStart":"9px","paddingEnd":"9px","paddingTop":"3px","paddingBottom":"3px"}],"spacing":"md","alignItems":"center"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[],"flex":84,"backgroundColor":"#978f82"},{"type":"box","layout":"vertical","contents":[],"flex":16,"backgroundColor":"#f2777a"}],"height":"6px","cornerRadius":"6px","backgroundColor":"#33312e"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ขึ้นรถไม่ได้ราว 481 ชิ้น","size":"xs","color":"#b5b3ae","flex":1,"wrap":true}],"spacing":"sm"}],"spacing":"sm","action":{"type":"message","label":"กรุงเทพตะวันออก","text":"ทำไมรถไปกรุงเทพตะวันออกไม่ทัน"}},{"type":"separator","color":"#2b2a28"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"21:05","size":"md","color":"#f5f4f2","weight":"bold","flex":0},{"type":"text","text":"สุโขทัย","size":"md","color":"#f5f4f2","weight":"bold","flex":1,"adjustMode":"shrink-to-fit"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ช้า 1 ชม.","size":"xxs","color":"#f2777a","weight":"bold","flex":0}],"flex":0,"backgroundColor":"#3a2122","cornerRadius":"20px","paddingStart":"9px","paddingEnd":"9px","paddingTop":"3px","paddingBottom":"3px"}],"spacing":"md","alignItems":"center"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[],"flex":99,"backgroundColor":"#978f82"},{"type":"box","layout":"vertical","contents":[],"flex":2,"backgroundColor":"#f2777a"}],"height":"6px","cornerRadius":"6px","backgroundColor":"#33312e"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"เหลือคัด 71 จาก 4,738 ชิ้น","size":"xs","color":"#b5b3ae","flex":1,"wrap":true},{"type":"text","text":"เสร็จราว 22:05","size":"xs","color":"#8f8d88","flex":0}],"spacing":"sm"}],"spacing":"sm","action":{"type":"message","label":"สุโขทัย","text":"ทำไมรถไปสุโขทัยไม่ทัน"}},{"type":"text","text":"และอีก 17 คัน ดูได้บนบอร์ด · แตะที่รถเพื่อถามว่าเพราะอะไร","size":"xxs","color":"#8f8d88","wrap":true},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"ควรย้ายใคร","size":"sm","color":"#160a03","weight":"bold","align":"center","adjustMode":"shrink-to-fit"}],"action":{"type":"message","label":"ควรย้ายใคร","text":"ควรย้ายใคร"},"flex":16,"height":"44px","justifyContent":"center","cornerRadius":"12px","backgroundColor":"#ff6a1a","paddingStart":"8px","paddingEnd":"8px"},{"type":"box","layout":"vertical","contents":[{"type":"text","text":"เปิดบอร์ด","size":"sm","color":"#f5f4f2","weight":"bold","align":"center","adjustMode":"shrink-to-fit"}],"action":{"type":"uri","label":"เปิดบอร์ด","uri":"https://sortdesk.example"},"flex":15,"height":"44px","justifyContent":"center","cornerRadius":"12px","backgroundColor":"#2b2a28","paddingStart":"8px","paddingEnd":"8px"}],"spacing":"sm","margin":"lg"}],"paddingAll":"18px","paddingTop":"14px","spacing":"md"}],"paddingAll":"0px","backgroundColor":"#161615"}},{"type":"bubble","size":"mega","body":{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"ควรย้ายใคร · 20:40 น.","size":"xs","color":"#8f8d88"},{"type":"text","text":"ย้าย 2 คนไปป้อนสายพาน","size":"xl","color":"#f5f4f2","weight":"bold","wrap":true,"margin":"sm"}],"flex":6,"spacing":"xs","justifyContent":"center","paddingTop":"18px","paddingBottom":"14px"},{"type":"image","url":"https://raw.githubusercontent.com/fournarin/sortdesk/claude/project-thread-jjxkd4/web/public/line/moves-1.png","size":"full","aspectRatio":"9:7","aspectMode":"fit","gravity":"center","flex":5}],"paddingStart":"18px","paddingEnd":"8px","background":{"type":"linearGradient","angle":"115deg","startColor":"#161615","endColor":"#2a211b"}},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ขนลง","size":"sm","color":"#f5f4f2","weight":"bold","flex":1,"wrap":true,"align":"center"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"2 คน →","size":"xxs","color":"#d9b25f","weight":"bold","flex":0}],"flex":0,"backgroundColor":"#352c1a","cornerRadius":"20px","paddingStart":"9px","paddingEnd":"9px","paddingTop":"3px","paddingBottom":"3px"},{"type":"text","text":"ป้อนสายพาน","size":"sm","color":"#f5f4f2","weight":"bold","flex":1,"wrap":true,"align":"center"}],"spacing":"sm","alignItems":"center"}],"backgroundColor":"#201f1d","cornerRadius":"12px","paddingAll":"13px","spacing":"sm"},{"type":"text","text":"ของที่น่าจะไม่ทันรถก่อน 23:00","size":"xs","color":"#8f8d88","wrap":true,"margin":"lg"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ถ้าไม่ย้าย","size":"sm","color":"#b5b3ae","flex":1},{"type":"text","text":"2,270 ชิ้น","size":"sm","color":"#f5f4f2","weight":"bold","flex":0}]},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[],"flex":100,"backgroundColor":"#978f82"}],"height":"8px","cornerRadius":"8px","backgroundColor":"#33312e"}],"spacing":"xs"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ถ้าย้ายตามนี้","size":"sm","color":"#b5b3ae","flex":1},{"type":"text","text":"1,629 ชิ้น","size":"sm","color":"#f5f4f2","weight":"bold","flex":0}]},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[],"flex":72,"backgroundColor":"#6dbe9b"},{"type":"box","layout":"vertical","contents":[],"flex":28,"backgroundColor":"#33312e"}],"height":"8px","cornerRadius":"8px","backgroundColor":"#33312e"}],"spacing":"xs"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ทันรถเพิ่ม 641 ชิ้น","size":"xxs","color":"#6dbe9b","weight":"bold","flex":0}],"flex":0,"backgroundColor":"#1c3028","cornerRadius":"20px","paddingStart":"9px","paddingEnd":"9px","paddingTop":"3px","paddingBottom":"3px"}]},{"type":"text","text":"ขนลงมีของรอนานกว่า แต่ของต้องผ่านป้อนสายพานก่อนขึ้นรถ เติมคนตรงนี้จึงช่วยให้ทันรถมากกว่า","size":"xs","color":"#b5b3ae","wrap":true},{"type":"text","text":"ยังไม่ได้สั่งย้าย หัวหน้ากะยืนยันได้บนบอร์ด","size":"xxs","color":"#8f8d88","wrap":true},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"ไปยืนยันบนบอร์ด","size":"sm","color":"#160a03","weight":"bold","align":"center","adjustMode":"shrink-to-fit"}],"action":{"type":"uri","label":"ไปยืนยันบนบอร์ด","uri":"https://sortdesk.example"},"flex":21,"height":"44px","justifyContent":"center","cornerRadius":"12px","backgroundColor":"#ff6a1a","paddingStart":"8px","paddingEnd":"8px"}],"spacing":"sm","margin":"lg"}],"paddingAll":"18px","paddingTop":"14px","spacing":"md"}],"paddingAll":"0px","backgroundColor":"#161615"}},{"type":"bubble","size":"mega","body":{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"คิวตอนนี้ · 20:40 น.","size":"xs","color":"#8f8d88"},{"type":"text","text":"127,769 ชิ้น","size":"xl","color":"#f5f4f2","weight":"bold","wrap":true,"margin":"sm"},{"type":"text","text":"อยู่ในศูนย์ตอนนี้","size":"sm","color":"#b5b3ae"}],"flex":6,"spacing":"xs","justifyContent":"center","paddingTop":"18px","paddingBottom":"14px"},{"type":"image","url":"https://raw.githubusercontent.com/fournarin/sortdesk/claude/project-thread-jjxkd4/web/public/line/queue-1.png","size":"full","aspectRatio":"9:7","aspectMode":"fit","gravity":"center","flex":5}],"paddingStart":"18px","paddingEnd":"8px","background":{"type":"linearGradient","angle":"115deg","startColor":"#161615","endColor":"#2a211b"}},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[],"flex":25,"backgroundColor":"#69645b"},{"type":"box","layout":"vertical","contents":[],"flex":6,"backgroundColor":"#978f82"},{"type":"box","layout":"vertical","contents":[],"flex":2,"backgroundColor":"#c3bbad"},{"type":"box","layout":"vertical","contents":[],"flex":70,"backgroundColor":"#f3eee4"}],"height":"10px","cornerRadius":"10px","backgroundColor":"#33312e"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[],"width":"8px","height":"8px","cornerRadius":"8px","backgroundColor":"#69645b","flex":0}],"flex":0,"paddingTop":"6px"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ขนลง","size":"sm","color":"#f5f4f2","flex":1,"wrap":true},{"type":"text","text":"31,365 ชิ้น","size":"sm","color":"#f5f4f2","weight":"bold","flex":0}],"spacing":"md"},{"type":"text","text":"10 คน อีกราว 4.2 ชม.","size":"xs","color":"#8f8d88","wrap":true}],"flex":1,"spacing":"xs"}],"spacing":"md"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[],"width":"8px","height":"8px","cornerRadius":"8px","backgroundColor":"#978f82","flex":0}],"flex":0,"paddingTop":"6px"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ป้อนสายพาน","size":"sm","color":"#f5f4f2","flex":1,"wrap":true},{"type":"text","text":"7,096 ชิ้น","size":"sm","color":"#f5f4f2","weight":"bold","flex":0}],"spacing":"md"},{"type":"text","text":"4 คน อีกราว 1.0 ชม.","size":"xs","color":"#8f8d88","wrap":true}],"flex":1,"spacing":"xs"}],"spacing":"md"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[],"width":"8px","height":"8px","cornerRadius":"8px","backgroundColor":"#c3bbad","flex":0}],"flex":0,"paddingTop":"6px"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"บนสายพาน","size":"sm","color":"#f5f4f2","flex":1,"wrap":true},{"type":"text","text":"172 ชิ้น","size":"sm","color":"#f5f4f2","weight":"bold","flex":0}],"spacing":"md"}],"flex":1,"spacing":"xs"}],"spacing":"md"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[],"width":"8px","height":"8px","cornerRadius":"8px","backgroundColor":"#978f82","flex":0}],"flex":0,"paddingTop":"6px"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"คัดมือ","size":"sm","color":"#f5f4f2","flex":1,"wrap":true},{"type":"text","text":"4 ชิ้น","size":"sm","color":"#f5f4f2","weight":"bold","flex":0}],"spacing":"md"},{"type":"text","text":"2 คน ไม่ถึง 5 นาที","size":"xs","color":"#8f8d88","wrap":true}],"flex":1,"spacing":"xs"}],"spacing":"md"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[],"width":"8px","height":"8px","cornerRadius":"8px","backgroundColor":"#f3eee4","flex":0}],"flex":0,"paddingTop":"6px"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"คัดแล้ว รอขึ้นรถ","size":"sm","color":"#f5f4f2","flex":1,"wrap":true},{"type":"text","text":"89,132 ชิ้น","size":"sm","color":"#f5f4f2","weight":"bold","flex":0}],"spacing":"md"},{"type":"text","text":"รอรถตามรอบของตัวเอง","size":"xs","color":"#8f8d88","wrap":true}],"flex":1,"spacing":"xs"}],"spacing":"md"},{"type":"text","text":"เวลาไม่รวมของที่จะเข้ามาเพิ่ม","size":"xxs","color":"#8f8d88","wrap":true},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"ควรย้ายใคร","size":"sm","color":"#160a03","weight":"bold","align":"center","adjustMode":"shrink-to-fit"}],"action":{"type":"message","label":"ควรย้ายใคร","text":"ควรย้ายใคร"},"flex":16,"height":"44px","justifyContent":"center","cornerRadius":"12px","backgroundColor":"#ff6a1a","paddingStart":"8px","paddingEnd":"8px"},{"type":"box","layout":"vertical","contents":[{"type":"text","text":"เปิดบอร์ด","size":"sm","color":"#f5f4f2","weight":"bold","align":"center","adjustMode":"shrink-to-fit"}],"action":{"type":"uri","label":"เปิดบอร์ด","uri":"https://sortdesk.example"},"flex":15,"height":"44px","justifyContent":"center","cornerRadius":"12px","backgroundColor":"#2b2a28","paddingStart":"8px","paddingEnd":"8px"}],"spacing":"sm","margin":"lg"}],"paddingAll":"18px","paddingTop":"14px","spacing":"md"}],"paddingAll":"0px","backgroundColor":"#161615"}},{"type":"bubble","size":"mega","body":{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"สรุปกะ · 20:40 น.","size":"xs","color":"#8f8d88"},{"type":"text","text":"กะบ่าย","size":"xl","color":"#f5f4f2","weight":"bold","wrap":true,"margin":"sm"},{"type":"text","text":"15:00–23:00 ถึงตอนนี้","size":"sm","color":"#b5b3ae","wrap":true}],"flex":6,"spacing":"xs","justifyContent":"center","paddingTop":"18px","paddingBottom":"14px"},{"type":"image","url":"https://raw.githubusercontent.com/fournarin/sortdesk/claude/project-thread-jjxkd4/web/public/line/shift-1.png","size":"full","aspectRatio":"9:7","aspectMode":"fit","gravity":"center","flex":5}],"paddingStart":"18px","paddingEnd":"8px","background":{"type":"linearGradient","angle":"115deg","startColor":"#161615","endColor":"#2a211b"}},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"62,134","size":"md","color":"#f5f4f2","weight":"bold","align":"center","adjustMode":"shrink-to-fit"},{"type":"text","text":"ค้างมาก่อนกะ","size":"xxs","color":"#8f8d88","align":"center","wrap":true}],"flex":1,"backgroundColor":"#201f1d","cornerRadius":"12px","paddingAll":"10px","spacing":"xs"},{"type":"box","layout":"vertical","contents":[{"type":"text","text":"+65,635","size":"md","color":"#f5f4f2","weight":"bold","align":"center","adjustMode":"shrink-to-fit"},{"type":"text","text":"เข้ามาในกะนี้","size":"xxs","color":"#8f8d88","align":"center","wrap":true}],"flex":1,"backgroundColor":"#201f1d","cornerRadius":"12px","paddingAll":"10px","spacing":"xs"},{"type":"box","layout":"vertical","contents":[{"type":"text","text":"0","size":"md","color":"#f5f4f2","weight":"bold","align":"center","adjustMode":"shrink-to-fit"},{"type":"text","text":"ออกไปกับรถ","size":"xxs","color":"#8f8d88","align":"center","wrap":true}],"flex":1,"backgroundColor":"#201f1d","cornerRadius":"12px","paddingAll":"10px","spacing":"xs"}],"spacing":"sm"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"อยู่ในศูนย์ตอนนี้","size":"sm","color":"#b5b3ae","flex":1},{"type":"text","text":"127,769 ชิ้น","size":"md","color":"#f5f4f2","weight":"bold","flex":0}]},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[],"flex":25,"backgroundColor":"#69645b"},{"type":"box","layout":"vertical","contents":[],"flex":6,"backgroundColor":"#978f82"},{"type":"box","layout":"vertical","contents":[],"flex":70,"backgroundColor":"#f3eee4"}],"height":"10px","cornerRadius":"10px","backgroundColor":"#33312e"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[],"width":"8px","height":"8px","cornerRadius":"8px","backgroundColor":"#69645b","flex":0}],"flex":0,"paddingTop":"6px"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"บนรถเข้า รอขนลง","size":"sm","color":"#f5f4f2","flex":1,"wrap":true},{"type":"text","text":"31,365 ชิ้น","size":"sm","color":"#f5f4f2","weight":"bold","flex":0}],"spacing":"md"}],"flex":1,"spacing":"xs"}],"spacing":"md"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[],"width":"8px","height":"8px","cornerRadius":"8px","backgroundColor":"#978f82","flex":0}],"flex":0,"paddingTop":"6px"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ขนลงแล้ว รอคัด","size":"sm","color":"#f5f4f2","flex":1,"wrap":true},{"type":"text","text":"7,272 ชิ้น","size":"sm","color":"#f5f4f2","weight":"bold","flex":0}],"spacing":"md"}],"flex":1,"spacing":"xs"}],"spacing":"md"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[],"width":"8px","height":"8px","cornerRadius":"8px","backgroundColor":"#f3eee4","flex":0}],"flex":0,"paddingTop":"6px"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"คัดแล้ว รอขึ้นรถ","size":"sm","color":"#f5f4f2","flex":1,"wrap":true},{"type":"text","text":"89,132 ชิ้น","size":"sm","color":"#f5f4f2","weight":"bold","flex":0}],"spacing":"md"}],"flex":1,"spacing":"xs"}],"spacing":"md"}],"backgroundColor":"#201f1d","cornerRadius":"12px","paddingAll":"13px","spacing":"md"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[],"width":"8px","height":"8px","cornerRadius":"8px","backgroundColor":"#6dbe9b","flex":0}],"flex":0,"paddingTop":"6px"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"รถที่ออกช้ากว่าแผน","size":"sm","color":"#b5b3ae","flex":1,"wrap":true},{"type":"text","text":"ไม่มี","size":"sm","color":"#f5f4f2","weight":"bold","flex":0}],"spacing":"md"}],"flex":1,"spacing":"xs"}],"spacing":"md"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[],"width":"8px","height":"8px","cornerRadius":"8px","backgroundColor":"#f2777a","flex":0}],"flex":0,"paddingTop":"6px"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"รถใน 3 ชม.ที่ไม่ทันรอบ","size":"sm","color":"#b5b3ae","flex":1,"wrap":true},{"type":"text","text":"22 คัน","size":"sm","color":"#f5f4f2","weight":"bold","flex":0}],"spacing":"md"}],"flex":1,"spacing":"xs"}],"spacing":"md"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"vertical","contents":[],"width":"8px","height":"8px","cornerRadius":"8px","backgroundColor":"#d9b25f","flex":0}],"flex":0,"paddingTop":"6px"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"คนมาไม่ครบ","size":"sm","color":"#b5b3ae","flex":1,"wrap":true}],"spacing":"md"},{"type":"text","text":"คัดมือ 2/3 · ขนลง 10/12 · ขึ้นรถ 9/10 · ป้อนสายพาน 4/6","size":"sm","color":"#f5f4f2","weight":"bold","wrap":true}],"flex":1,"spacing":"xs"}],"spacing":"md"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"ดูรถเสี่ยง","size":"sm","color":"#160a03","weight":"bold","align":"center","adjustMode":"shrink-to-fit"}],"action":{"type":"message","label":"ดูรถเสี่ยง","text":"รถเสี่ยง"},"flex":16,"height":"44px","justifyContent":"center","cornerRadius":"12px","backgroundColor":"#ff6a1a","paddingStart":"8px","paddingEnd":"8px"},{"type":"box","layout":"vertical","contents":[{"type":"text","text":"เปิดบอร์ด","size":"sm","color":"#f5f4f2","weight":"bold","align":"center","adjustMode":"shrink-to-fit"}],"action":{"type":"uri","label":"เปิดบอร์ด","uri":"https://sortdesk.example"},"flex":15,"height":"44px","justifyContent":"center","cornerRadius":"12px","backgroundColor":"#2b2a28","paddingStart":"8px","paddingEnd":"8px"}],"spacing":"sm","margin":"lg"}],"paddingAll":"18px","paddingTop":"14px","spacing":"md"}],"paddingAll":"0px","backgroundColor":"#161615"}},{"type":"bubble","size":"mega","body":{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"รถเสี่ยง · 23:21 น.","size":"xs","color":"#8f8d88"},{"type":"text","text":"รถทุกคันน่าจะทันรอบ","size":"xl","color":"#f5f4f2","weight":"bold","wrap":true,"margin":"sm"}],"flex":6,"spacing":"xs","justifyContent":"center","paddingTop":"18px","paddingBottom":"14px"},{"type":"image","url":"https://raw.githubusercontent.com/fournarin/sortdesk/claude/project-thread-jjxkd4/web/public/line/calm-1.png","size":"full","aspectRatio":"9:7","aspectMode":"fit","gravity":"center","flex":5}],"paddingStart":"18px","paddingEnd":"8px","background":{"type":"linearGradient","angle":"115deg","startColor":"#161615","endColor":"#2a211b"}},{"type":"box","layout":"vertical","contents":[{"type":"text","text":"รอบถัดไป","size":"xs","color":"#8f8d88","wrap":true},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"23:50","size":"md","color":"#f5f4f2","weight":"bold","flex":0},{"type":"text","text":"สระแก้ว","size":"md","color":"#f5f4f2","weight":"bold","flex":1,"adjustMode":"shrink-to-fit"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"คัดครบ","size":"xxs","color":"#6dbe9b","weight":"bold","flex":0}],"flex":0,"backgroundColor":"#1c3028","cornerRadius":"20px","paddingStart":"9px","paddingEnd":"9px","paddingTop":"3px","paddingBottom":"3px"}],"spacing":"md","alignItems":"center"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[],"flex":100,"backgroundColor":"#6dbe9b"}],"height":"6px","cornerRadius":"6px","backgroundColor":"#33312e"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"คัดครบ 4,738 ชิ้น","size":"xs","color":"#b5b3ae","flex":1,"wrap":true}],"spacing":"sm"}],"spacing":"sm","action":{"type":"message","label":"สระแก้ว","text":"ทำไมรถไปสระแก้วไม่ทัน"}},{"type":"separator","color":"#2b2a28"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"23:55","size":"md","color":"#f5f4f2","weight":"bold","flex":0},{"type":"text","text":"ฉะเชิงเทรา","size":"md","color":"#f5f4f2","weight":"bold","flex":1,"adjustMode":"shrink-to-fit"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"คัดครบ","size":"xxs","color":"#6dbe9b","weight":"bold","flex":0}],"flex":0,"backgroundColor":"#1c3028","cornerRadius":"20px","paddingStart":"9px","paddingEnd":"9px","paddingTop":"3px","paddingBottom":"3px"}],"spacing":"md","alignItems":"center"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[],"flex":100,"backgroundColor":"#6dbe9b"}],"height":"6px","cornerRadius":"6px","backgroundColor":"#33312e"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"คัดครบ 4,738 ชิ้น","size":"xs","color":"#b5b3ae","flex":1,"wrap":true}],"spacing":"sm"}],"spacing":"sm","action":{"type":"message","label":"ฉะเชิงเทรา","text":"ทำไมรถไปฉะเชิงเทราไม่ทัน"}},{"type":"separator","color":"#2b2a28"},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"00:00","size":"md","color":"#f5f4f2","weight":"bold","flex":0},{"type":"text","text":"ระยอง","size":"md","color":"#f5f4f2","weight":"bold","flex":1,"adjustMode":"shrink-to-fit"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"ทันรอบ","size":"xxs","color":"#6dbe9b","weight":"bold","flex":0}],"flex":0,"backgroundColor":"#1c3028","cornerRadius":"20px","paddingStart":"9px","paddingEnd":"9px","paddingTop":"3px","paddingBottom":"3px"}],"spacing":"md","alignItems":"center"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[],"flex":100,"backgroundColor":"#6dbe9b"},{"type":"box","layout":"vertical","contents":[],"flex":2,"backgroundColor":"#33312e"}],"height":"6px","cornerRadius":"6px","backgroundColor":"#33312e"},{"type":"box","layout":"horizontal","contents":[{"type":"text","text":"เหลือคัด 7 จาก 4,738 ชิ้น","size":"xs","color":"#b5b3ae","flex":1,"wrap":true}],"spacing":"sm"}],"spacing":"sm","action":{"type":"message","label":"ระยอง","text":"ทำไมรถไประยองไม่ทัน"}},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"เปิดบอร์ด","size":"sm","color":"#f5f4f2","weight":"bold","align":"center","adjustMode":"shrink-to-fit"}],"action":{"type":"uri","label":"เปิดบอร์ด","uri":"https://sortdesk.example"},"flex":15,"height":"44px","justifyContent":"center","cornerRadius":"12px","backgroundColor":"#2b2a28","paddingStart":"8px","paddingEnd":"8px"}],"spacing":"sm","margin":"lg"}],"paddingAll":"18px","paddingTop":"14px","spacing":"md"}],"paddingAll":"0px","backgroundColor":"#161615"}},{"type":"bubble","size":"mega","body":{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"แจ้งเตือน · 20:40 น.","size":"xs","color":"#8f8d88"},{"type":"text","text":"สายพานหยุด","size":"xl","color":"#f5f4f2","weight":"bold","wrap":true,"margin":"sm"},{"type":"text","text":"หยุดมาแล้ว 45 นาที","size":"sm","color":"#f2777a","weight":"bold","wrap":true}],"flex":6,"spacing":"xs","justifyContent":"center","paddingTop":"18px","paddingBottom":"14px"},{"type":"image","url":"https://raw.githubusercontent.com/fournarin/sortdesk/claude/project-thread-jjxkd4/web/public/line/stop-1.png","size":"full","aspectRatio":"9:7","aspectMode":"fit","gravity":"center","flex":5}],"paddingStart":"18px","paddingEnd":"8px","background":{"type":"linearGradient","angle":"115deg","startColor":"#161615","endColor":"#2a211b"}},{"type":"box","layout":"vertical","contents":[{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"19:55 น.","size":"md","color":"#f5f4f2","weight":"bold","align":"center","adjustMode":"shrink-to-fit"},{"type":"text","text":"หยุดตั้งแต่","size":"xxs","color":"#8f8d88","align":"center","wrap":true}],"flex":1,"backgroundColor":"#201f1d","cornerRadius":"12px","paddingAll":"10px","spacing":"xs"},{"type":"box","layout":"vertical","contents":[{"type":"text","text":"9 คัน","size":"md","color":"#f5f4f2","weight":"bold","align":"center","adjustMode":"shrink-to-fit"},{"type":"text","text":"รถใน 3 ชม.ที่ยังรอคัด","size":"xxs","color":"#8f8d88","align":"center","wrap":true}],"flex":1,"backgroundColor":"#201f1d","cornerRadius":"12px","paddingAll":"10px","spacing":"xs"}],"spacing":"sm"},{"type":"box","layout":"horizontal","contents":[{"type":"box","layout":"vertical","contents":[{"type":"text","text":"ดูรถเสี่ยง","size":"sm","color":"#160a03","weight":"bold","align":"center","adjustMode":"shrink-to-fit"}],"action":{"type":"message","label":"ดูรถเสี่ยง","text":"รถเสี่ยง"},"flex":16,"height":"44px","justifyContent":"center","cornerRadius":"12px","backgroundColor":"#ff6a1a","paddingStart":"8px","paddingEnd":"8px"},{"type":"box","layout":"vertical","contents":[{"type":"text","text":"เปิดบอร์ด","size":"sm","color":"#f5f4f2","weight":"bold","align":"center","adjustMode":"shrink-to-fit"}],"action":{"type":"uri","label":"เปิดบอร์ด","uri":"https://sortdesk.example"},"flex":15,"height":"44px","justifyContent":"center","cornerRadius":"12px","backgroundColor":"#2b2a28","paddingStart":"8px","paddingEnd":"8px"}],"spacing":"sm","margin":"lg"}],"paddingAll":"18px","paddingTop":"14px","spacing":"md"}],"paddingAll":"0px","backgroundColor":"#161615"}}]}
+{
+ "type": "carousel",
+ "contents": [
+  {
+   "type": "bubble",
+   "size": "mega",
+   "body": {
+    "type": "box",
+    "layout": "vertical",
+    "contents": [
+     {
+      "type": "box",
+      "layout": "horizontal",
+      "contents": [
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "text",
+          "text": "รถเสี่ยง · 20:40 น.",
+          "size": "xs",
+          "color": "#8f8d88"
+         },
+         {
+          "type": "text",
+          "text": "รถ 22 คันมีของไม่ทันรอบ",
+          "size": "xl",
+          "color": "#f5f4f2",
+          "weight": "bold",
+          "wrap": true,
+          "margin": "sm"
+         }
+        ],
+        "flex": 6,
+        "spacing": "xs",
+        "justifyContent": "center",
+        "paddingTop": "18px",
+        "paddingBottom": "14px"
+       },
+       {
+        "type": "image",
+        "url": "https://raw.githubusercontent.com/fournarin/sortdesk/main/web/public/line/risk-1.png",
+        "size": "full",
+        "aspectRatio": "9:7",
+        "aspectMode": "fit",
+        "gravity": "center",
+        "flex": 5
+       }
+      ],
+      "paddingStart": "18px",
+      "paddingEnd": "8px",
+      "background": {
+       "type": "linearGradient",
+       "angle": "115deg",
+       "startColor": "#161615",
+       "endColor": "#2a211b"
+      }
+     },
+     {
+      "type": "box",
+      "layout": "vertical",
+      "contents": [
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "21:00",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 0
+           },
+           {
+            "type": "text",
+            "text": "อุตรดิตถ์",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 1,
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "ช้า 55 นาที",
+              "size": "xxs",
+              "color": "#f2777a",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "flex": 0,
+            "backgroundColor": "#3a2122",
+            "cornerRadius": "20px",
+            "paddingStart": "9px",
+            "paddingEnd": "9px",
+            "paddingTop": "3px",
+            "paddingBottom": "3px"
+           }
+          ],
+          "spacing": "md",
+          "alignItems": "center"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 99,
+            "backgroundColor": "#978f82"
+           },
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 2,
+            "backgroundColor": "#f2777a"
+           }
+          ],
+          "height": "6px",
+          "cornerRadius": "6px",
+          "backgroundColor": "#33312e"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "เหลือคัด 36 จาก 4,738 ชิ้น",
+            "size": "xs",
+            "color": "#b5b3ae",
+            "flex": 1,
+            "wrap": true
+           },
+           {
+            "type": "text",
+            "text": "เสร็จราว 21:55",
+            "size": "xs",
+            "color": "#8f8d88",
+            "flex": 0
+           }
+          ],
+          "spacing": "sm"
+         },
+         {
+          "type": "text",
+          "text": "คนป้อนสายพานมา 4 จาก 6 คนตามแผน",
+          "size": "xs",
+          "color": "#8f8d88",
+          "wrap": true
+         }
+        ],
+        "spacing": "sm",
+        "action": {
+         "type": "message",
+         "label": "อุตรดิตถ์",
+         "text": "ทำไมรถไปอุตรดิตถ์ไม่ทัน"
+        }
+       },
+       {
+        "type": "separator",
+        "color": "#2b2a28"
+       },
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "21:05",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 0
+           },
+           {
+            "type": "text",
+            "text": "เชียงใหม่",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 1,
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "ช้า 1 ชม. 26 นาที",
+              "size": "xxs",
+              "color": "#f2777a",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "flex": 0,
+            "backgroundColor": "#3a2122",
+            "cornerRadius": "20px",
+            "paddingStart": "9px",
+            "paddingEnd": "9px",
+            "paddingTop": "3px",
+            "paddingBottom": "3px"
+           }
+          ],
+          "spacing": "md",
+          "alignItems": "center"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 93,
+            "backgroundColor": "#978f82"
+           },
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 7,
+            "backgroundColor": "#f2777a"
+           }
+          ],
+          "height": "6px",
+          "cornerRadius": "6px",
+          "backgroundColor": "#33312e"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "เหลือคัด 335 จาก 4,738 ชิ้น",
+            "size": "xs",
+            "color": "#b5b3ae",
+            "flex": 1,
+            "wrap": true
+           },
+           {
+            "type": "text",
+            "text": "เสร็จราว 22:31",
+            "size": "xs",
+            "color": "#8f8d88",
+            "flex": 0
+           }
+          ],
+          "spacing": "sm"
+         },
+         {
+          "type": "text",
+          "text": "คนป้อนสายพานมา 4 จาก 6 คนตามแผน",
+          "size": "xs",
+          "color": "#8f8d88",
+          "wrap": true
+         }
+        ],
+        "spacing": "sm",
+        "action": {
+         "type": "message",
+         "label": "เชียงใหม่",
+         "text": "ทำไมรถไปเชียงใหม่ไม่ทัน"
+        }
+       },
+       {
+        "type": "separator",
+        "color": "#2b2a28"
+       },
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "21:05",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 0
+           },
+           {
+            "type": "text",
+            "text": "เชียงราย",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 1,
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "ช้า 1 ชม. 20 นาที",
+              "size": "xxs",
+              "color": "#f2777a",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "flex": 0,
+            "backgroundColor": "#3a2122",
+            "cornerRadius": "20px",
+            "paddingStart": "9px",
+            "paddingEnd": "9px",
+            "paddingTop": "3px",
+            "paddingBottom": "3px"
+           }
+          ],
+          "spacing": "md",
+          "alignItems": "center"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 97,
+            "backgroundColor": "#978f82"
+           },
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 3,
+            "backgroundColor": "#f2777a"
+           }
+          ],
+          "height": "6px",
+          "cornerRadius": "6px",
+          "backgroundColor": "#33312e"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "เหลือคัด 159 จาก 4,738 ชิ้น",
+            "size": "xs",
+            "color": "#b5b3ae",
+            "flex": 1,
+            "wrap": true
+           },
+           {
+            "type": "text",
+            "text": "เสร็จราว 22:25",
+            "size": "xs",
+            "color": "#8f8d88",
+            "flex": 0
+           }
+          ],
+          "spacing": "sm"
+         }
+        ],
+        "spacing": "sm",
+        "action": {
+         "type": "message",
+         "label": "เชียงราย",
+         "text": "ทำไมรถไปเชียงรายไม่ทัน"
+        }
+       },
+       {
+        "type": "separator",
+        "color": "#2b2a28"
+       },
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "21:05",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 0
+           },
+           {
+            "type": "text",
+            "text": "กรุงเทพตะวันออก",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 1,
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "รถเต็ม",
+              "size": "xxs",
+              "color": "#f2777a",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "flex": 0,
+            "backgroundColor": "#3a2122",
+            "cornerRadius": "20px",
+            "paddingStart": "9px",
+            "paddingEnd": "9px",
+            "paddingTop": "3px",
+            "paddingBottom": "3px"
+           }
+          ],
+          "spacing": "md",
+          "alignItems": "center"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 84,
+            "backgroundColor": "#978f82"
+           },
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 16,
+            "backgroundColor": "#f2777a"
+           }
+          ],
+          "height": "6px",
+          "cornerRadius": "6px",
+          "backgroundColor": "#33312e"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "ขึ้นรถไม่ได้ราว 481 ชิ้น",
+            "size": "xs",
+            "color": "#b5b3ae",
+            "flex": 1,
+            "wrap": true
+           }
+          ],
+          "spacing": "sm"
+         }
+        ],
+        "spacing": "sm",
+        "action": {
+         "type": "message",
+         "label": "กรุงเทพตะวันออก",
+         "text": "ทำไมรถไปกรุงเทพตะวันออกไม่ทัน"
+        }
+       },
+       {
+        "type": "separator",
+        "color": "#2b2a28"
+       },
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "21:05",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 0
+           },
+           {
+            "type": "text",
+            "text": "สุโขทัย",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 1,
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "ช้า 1 ชม.",
+              "size": "xxs",
+              "color": "#f2777a",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "flex": 0,
+            "backgroundColor": "#3a2122",
+            "cornerRadius": "20px",
+            "paddingStart": "9px",
+            "paddingEnd": "9px",
+            "paddingTop": "3px",
+            "paddingBottom": "3px"
+           }
+          ],
+          "spacing": "md",
+          "alignItems": "center"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 99,
+            "backgroundColor": "#978f82"
+           },
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 2,
+            "backgroundColor": "#f2777a"
+           }
+          ],
+          "height": "6px",
+          "cornerRadius": "6px",
+          "backgroundColor": "#33312e"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "เหลือคัด 71 จาก 4,738 ชิ้น",
+            "size": "xs",
+            "color": "#b5b3ae",
+            "flex": 1,
+            "wrap": true
+           },
+           {
+            "type": "text",
+            "text": "เสร็จราว 22:05",
+            "size": "xs",
+            "color": "#8f8d88",
+            "flex": 0
+           }
+          ],
+          "spacing": "sm"
+         }
+        ],
+        "spacing": "sm",
+        "action": {
+         "type": "message",
+         "label": "สุโขทัย",
+         "text": "ทำไมรถไปสุโขทัยไม่ทัน"
+        }
+       },
+       {
+        "type": "text",
+        "text": "อีก 17 คันอยู่บนบอร์ด · แตะที่รถเพื่อถามสาเหตุ",
+        "size": "xxs",
+        "color": "#8f8d88",
+        "wrap": true
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "ควรย้ายใคร",
+            "size": "sm",
+            "color": "#160a03",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           }
+          ],
+          "action": {
+           "type": "message",
+           "label": "ควรย้ายใคร",
+           "text": "ควรย้ายใคร"
+          },
+          "flex": 16,
+          "height": "44px",
+          "justifyContent": "center",
+          "cornerRadius": "12px",
+          "backgroundColor": "#ff6a1a",
+          "paddingStart": "8px",
+          "paddingEnd": "8px"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "เปิดบอร์ด",
+            "size": "sm",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           }
+          ],
+          "action": {
+           "type": "uri",
+           "label": "เปิดบอร์ด",
+           "uri": "https://sortdesk.example"
+          },
+          "flex": 15,
+          "height": "44px",
+          "justifyContent": "center",
+          "cornerRadius": "12px",
+          "backgroundColor": "#2b2a28",
+          "paddingStart": "8px",
+          "paddingEnd": "8px"
+         }
+        ],
+        "spacing": "sm",
+        "margin": "lg"
+       }
+      ],
+      "paddingAll": "18px",
+      "paddingTop": "14px",
+      "spacing": "md"
+     }
+    ],
+    "paddingAll": "0px",
+    "backgroundColor": "#161615"
+   }
+  },
+  {
+   "type": "bubble",
+   "size": "mega",
+   "body": {
+    "type": "box",
+    "layout": "vertical",
+    "contents": [
+     {
+      "type": "box",
+      "layout": "horizontal",
+      "contents": [
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "text",
+          "text": "ควรย้ายใคร · 20:40 น.",
+          "size": "xs",
+          "color": "#8f8d88"
+         },
+         {
+          "type": "text",
+          "text": "ย้าย 2 คนไปป้อนสายพาน",
+          "size": "xl",
+          "color": "#f5f4f2",
+          "weight": "bold",
+          "wrap": true,
+          "margin": "sm"
+         }
+        ],
+        "flex": 6,
+        "spacing": "xs",
+        "justifyContent": "center",
+        "paddingTop": "18px",
+        "paddingBottom": "14px"
+       },
+       {
+        "type": "image",
+        "url": "https://raw.githubusercontent.com/fournarin/sortdesk/main/web/public/line/moves-1.png",
+        "size": "full",
+        "aspectRatio": "9:7",
+        "aspectMode": "fit",
+        "gravity": "center",
+        "flex": 5
+       }
+      ],
+      "paddingStart": "18px",
+      "paddingEnd": "8px",
+      "background": {
+       "type": "linearGradient",
+       "angle": "115deg",
+       "startColor": "#161615",
+       "endColor": "#2a211b"
+      }
+     },
+     {
+      "type": "box",
+      "layout": "vertical",
+      "contents": [
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "ขนลง",
+            "size": "sm",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 1,
+            "wrap": true,
+            "align": "center"
+           },
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "2 คน →",
+              "size": "xxs",
+              "color": "#d9b25f",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "flex": 0,
+            "backgroundColor": "#352c1a",
+            "cornerRadius": "20px",
+            "paddingStart": "9px",
+            "paddingEnd": "9px",
+            "paddingTop": "3px",
+            "paddingBottom": "3px"
+           },
+           {
+            "type": "text",
+            "text": "ป้อนสายพาน",
+            "size": "sm",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 1,
+            "wrap": true,
+            "align": "center"
+           }
+          ],
+          "spacing": "sm",
+          "alignItems": "center"
+         }
+        ],
+        "backgroundColor": "#201f1d",
+        "cornerRadius": "12px",
+        "paddingAll": "13px",
+        "spacing": "sm"
+       },
+       {
+        "type": "text",
+        "text": "ของที่น่าจะไม่ทันรถก่อน 23:00",
+        "size": "xs",
+        "color": "#8f8d88",
+        "wrap": true,
+        "margin": "lg"
+       },
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "ถ้าไม่ย้าย",
+            "size": "sm",
+            "color": "#b5b3ae",
+            "flex": 1
+           },
+           {
+            "type": "text",
+            "text": "2,270 ชิ้น",
+            "size": "sm",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 0
+           }
+          ]
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 100,
+            "backgroundColor": "#978f82"
+           }
+          ],
+          "height": "8px",
+          "cornerRadius": "8px",
+          "backgroundColor": "#33312e"
+         }
+        ],
+        "spacing": "xs"
+       },
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "ถ้าย้ายตามนี้",
+            "size": "sm",
+            "color": "#b5b3ae",
+            "flex": 1
+           },
+           {
+            "type": "text",
+            "text": "1,629 ชิ้น",
+            "size": "sm",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 0
+           }
+          ]
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 72,
+            "backgroundColor": "#6dbe9b"
+           },
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 28,
+            "backgroundColor": "#33312e"
+           }
+          ],
+          "height": "8px",
+          "cornerRadius": "8px",
+          "backgroundColor": "#33312e"
+         }
+        ],
+        "spacing": "xs"
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "ทันรถเพิ่ม 641 ชิ้น",
+            "size": "xxs",
+            "color": "#6dbe9b",
+            "weight": "bold",
+            "flex": 0
+           }
+          ],
+          "flex": 0,
+          "backgroundColor": "#1c3028",
+          "cornerRadius": "20px",
+          "paddingStart": "9px",
+          "paddingEnd": "9px",
+          "paddingTop": "3px",
+          "paddingBottom": "3px"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": "ขนลงมีของรอนานกว่า แต่ของต้องผ่านป้อนสายพานก่อนขึ้นรถ เติมคนตรงนี้จึงช่วยให้ทันรถมากกว่า",
+        "size": "xs",
+        "color": "#b5b3ae",
+        "wrap": true
+       },
+       {
+        "type": "text",
+        "text": "ยังไม่ได้สั่งย้าย หัวหน้ากะยืนยันได้บนบอร์ด",
+        "size": "xxs",
+        "color": "#8f8d88",
+        "wrap": true
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "ไปยืนยันบนบอร์ด",
+            "size": "sm",
+            "color": "#160a03",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           }
+          ],
+          "action": {
+           "type": "uri",
+           "label": "ไปยืนยันบนบอร์ด",
+           "uri": "https://sortdesk.example"
+          },
+          "flex": 21,
+          "height": "44px",
+          "justifyContent": "center",
+          "cornerRadius": "12px",
+          "backgroundColor": "#ff6a1a",
+          "paddingStart": "8px",
+          "paddingEnd": "8px"
+         }
+        ],
+        "spacing": "sm",
+        "margin": "lg"
+       }
+      ],
+      "paddingAll": "18px",
+      "paddingTop": "14px",
+      "spacing": "md"
+     }
+    ],
+    "paddingAll": "0px",
+    "backgroundColor": "#161615"
+   }
+  },
+  {
+   "type": "bubble",
+   "size": "mega",
+   "body": {
+    "type": "box",
+    "layout": "vertical",
+    "contents": [
+     {
+      "type": "box",
+      "layout": "horizontal",
+      "contents": [
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "text",
+          "text": "คิวตอนนี้ · 20:40 น.",
+          "size": "xs",
+          "color": "#8f8d88"
+         },
+         {
+          "type": "text",
+          "text": "127,769 ชิ้น",
+          "size": "xl",
+          "color": "#f5f4f2",
+          "weight": "bold",
+          "wrap": true,
+          "margin": "sm"
+         },
+         {
+          "type": "text",
+          "text": "อยู่ในศูนย์ตอนนี้",
+          "size": "sm",
+          "color": "#b5b3ae"
+         }
+        ],
+        "flex": 6,
+        "spacing": "xs",
+        "justifyContent": "center",
+        "paddingTop": "18px",
+        "paddingBottom": "14px"
+       },
+       {
+        "type": "image",
+        "url": "https://raw.githubusercontent.com/fournarin/sortdesk/main/web/public/line/queue-1.png",
+        "size": "full",
+        "aspectRatio": "9:7",
+        "aspectMode": "fit",
+        "gravity": "center",
+        "flex": 5
+       }
+      ],
+      "paddingStart": "18px",
+      "paddingEnd": "8px",
+      "background": {
+       "type": "linearGradient",
+       "angle": "115deg",
+       "startColor": "#161615",
+       "endColor": "#2a211b"
+      }
+     },
+     {
+      "type": "box",
+      "layout": "vertical",
+      "contents": [
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [],
+          "flex": 25,
+          "backgroundColor": "#69645b"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [],
+          "flex": 6,
+          "backgroundColor": "#978f82"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [],
+          "flex": 2,
+          "backgroundColor": "#c3bbad"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [],
+          "flex": 70,
+          "backgroundColor": "#f3eee4"
+         }
+        ],
+        "height": "10px",
+        "cornerRadius": "10px",
+        "backgroundColor": "#33312e"
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "8px",
+            "height": "8px",
+            "cornerRadius": "8px",
+            "backgroundColor": "#69645b",
+            "flex": 0
+           }
+          ],
+          "flex": 0,
+          "paddingTop": "6px"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "ขนลง",
+              "size": "sm",
+              "color": "#f5f4f2",
+              "flex": 1,
+              "wrap": true
+             },
+             {
+              "type": "text",
+              "text": "31,365 ชิ้น",
+              "size": "sm",
+              "color": "#f5f4f2",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "spacing": "md"
+           },
+           {
+            "type": "text",
+            "text": "10 คน อีกราว 4.2 ชม.",
+            "size": "xs",
+            "color": "#8f8d88",
+            "wrap": true
+           }
+          ],
+          "flex": 1,
+          "spacing": "xs"
+         }
+        ],
+        "spacing": "md"
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "8px",
+            "height": "8px",
+            "cornerRadius": "8px",
+            "backgroundColor": "#978f82",
+            "flex": 0
+           }
+          ],
+          "flex": 0,
+          "paddingTop": "6px"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "ป้อนสายพาน",
+              "size": "sm",
+              "color": "#f5f4f2",
+              "flex": 1,
+              "wrap": true
+             },
+             {
+              "type": "text",
+              "text": "7,096 ชิ้น",
+              "size": "sm",
+              "color": "#f5f4f2",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "spacing": "md"
+           },
+           {
+            "type": "text",
+            "text": "4 คน อีกราว 1.0 ชม.",
+            "size": "xs",
+            "color": "#8f8d88",
+            "wrap": true
+           }
+          ],
+          "flex": 1,
+          "spacing": "xs"
+         }
+        ],
+        "spacing": "md"
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "8px",
+            "height": "8px",
+            "cornerRadius": "8px",
+            "backgroundColor": "#c3bbad",
+            "flex": 0
+           }
+          ],
+          "flex": 0,
+          "paddingTop": "6px"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "บนสายพาน",
+              "size": "sm",
+              "color": "#f5f4f2",
+              "flex": 1,
+              "wrap": true
+             },
+             {
+              "type": "text",
+              "text": "172 ชิ้น",
+              "size": "sm",
+              "color": "#f5f4f2",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "spacing": "md"
+           }
+          ],
+          "flex": 1,
+          "spacing": "xs"
+         }
+        ],
+        "spacing": "md"
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "8px",
+            "height": "8px",
+            "cornerRadius": "8px",
+            "backgroundColor": "#978f82",
+            "flex": 0
+           }
+          ],
+          "flex": 0,
+          "paddingTop": "6px"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "คัดมือ",
+              "size": "sm",
+              "color": "#f5f4f2",
+              "flex": 1,
+              "wrap": true
+             },
+             {
+              "type": "text",
+              "text": "4 ชิ้น",
+              "size": "sm",
+              "color": "#f5f4f2",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "spacing": "md"
+           },
+           {
+            "type": "text",
+            "text": "2 คน ไม่ถึง 5 นาที",
+            "size": "xs",
+            "color": "#8f8d88",
+            "wrap": true
+           }
+          ],
+          "flex": 1,
+          "spacing": "xs"
+         }
+        ],
+        "spacing": "md"
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "8px",
+            "height": "8px",
+            "cornerRadius": "8px",
+            "backgroundColor": "#f3eee4",
+            "flex": 0
+           }
+          ],
+          "flex": 0,
+          "paddingTop": "6px"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "คัดแล้ว รอขึ้นรถ",
+              "size": "sm",
+              "color": "#f5f4f2",
+              "flex": 1,
+              "wrap": true
+             },
+             {
+              "type": "text",
+              "text": "89,132 ชิ้น",
+              "size": "sm",
+              "color": "#f5f4f2",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "spacing": "md"
+           },
+           {
+            "type": "text",
+            "text": "รอรถตามรอบของตัวเอง",
+            "size": "xs",
+            "color": "#8f8d88",
+            "wrap": true
+           }
+          ],
+          "flex": 1,
+          "spacing": "xs"
+         }
+        ],
+        "spacing": "md"
+       },
+       {
+        "type": "text",
+        "text": "เวลาไม่รวมของที่จะเข้ามาเพิ่ม",
+        "size": "xxs",
+        "color": "#8f8d88",
+        "wrap": true
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "ควรย้ายใคร",
+            "size": "sm",
+            "color": "#160a03",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           }
+          ],
+          "action": {
+           "type": "message",
+           "label": "ควรย้ายใคร",
+           "text": "ควรย้ายใคร"
+          },
+          "flex": 16,
+          "height": "44px",
+          "justifyContent": "center",
+          "cornerRadius": "12px",
+          "backgroundColor": "#ff6a1a",
+          "paddingStart": "8px",
+          "paddingEnd": "8px"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "เปิดบอร์ด",
+            "size": "sm",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           }
+          ],
+          "action": {
+           "type": "uri",
+           "label": "เปิดบอร์ด",
+           "uri": "https://sortdesk.example"
+          },
+          "flex": 15,
+          "height": "44px",
+          "justifyContent": "center",
+          "cornerRadius": "12px",
+          "backgroundColor": "#2b2a28",
+          "paddingStart": "8px",
+          "paddingEnd": "8px"
+         }
+        ],
+        "spacing": "sm",
+        "margin": "lg"
+       }
+      ],
+      "paddingAll": "18px",
+      "paddingTop": "14px",
+      "spacing": "md"
+     }
+    ],
+    "paddingAll": "0px",
+    "backgroundColor": "#161615"
+   }
+  },
+  {
+   "type": "bubble",
+   "size": "mega",
+   "body": {
+    "type": "box",
+    "layout": "vertical",
+    "contents": [
+     {
+      "type": "box",
+      "layout": "horizontal",
+      "contents": [
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "text",
+          "text": "สรุปกะ · 20:40 น.",
+          "size": "xs",
+          "color": "#8f8d88"
+         },
+         {
+          "type": "text",
+          "text": "กะบ่าย",
+          "size": "xl",
+          "color": "#f5f4f2",
+          "weight": "bold",
+          "wrap": true,
+          "margin": "sm"
+         },
+         {
+          "type": "text",
+          "text": "15:00–23:00 ถึงตอนนี้",
+          "size": "sm",
+          "color": "#b5b3ae",
+          "wrap": true
+         }
+        ],
+        "flex": 6,
+        "spacing": "xs",
+        "justifyContent": "center",
+        "paddingTop": "18px",
+        "paddingBottom": "14px"
+       },
+       {
+        "type": "image",
+        "url": "https://raw.githubusercontent.com/fournarin/sortdesk/main/web/public/line/shift-1.png",
+        "size": "full",
+        "aspectRatio": "9:7",
+        "aspectMode": "fit",
+        "gravity": "center",
+        "flex": 5
+       }
+      ],
+      "paddingStart": "18px",
+      "paddingEnd": "8px",
+      "background": {
+       "type": "linearGradient",
+       "angle": "115deg",
+       "startColor": "#161615",
+       "endColor": "#2a211b"
+      }
+     },
+     {
+      "type": "box",
+      "layout": "vertical",
+      "contents": [
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "62,134",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "text",
+            "text": "ค้างมาก่อนกะ",
+            "size": "xxs",
+            "color": "#8f8d88",
+            "align": "center",
+            "wrap": true
+           }
+          ],
+          "flex": 1,
+          "backgroundColor": "#201f1d",
+          "cornerRadius": "12px",
+          "paddingAll": "10px",
+          "spacing": "xs"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "+65,635",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "text",
+            "text": "เข้ามาในกะนี้",
+            "size": "xxs",
+            "color": "#8f8d88",
+            "align": "center",
+            "wrap": true
+           }
+          ],
+          "flex": 1,
+          "backgroundColor": "#201f1d",
+          "cornerRadius": "12px",
+          "paddingAll": "10px",
+          "spacing": "xs"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "0",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "text",
+            "text": "ออกไปกับรถ",
+            "size": "xxs",
+            "color": "#8f8d88",
+            "align": "center",
+            "wrap": true
+           }
+          ],
+          "flex": 1,
+          "backgroundColor": "#201f1d",
+          "cornerRadius": "12px",
+          "paddingAll": "10px",
+          "spacing": "xs"
+         }
+        ],
+        "spacing": "sm"
+       },
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "อยู่ในศูนย์ตอนนี้",
+            "size": "sm",
+            "color": "#b5b3ae",
+            "flex": 1
+           },
+           {
+            "type": "text",
+            "text": "127,769 ชิ้น",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 0
+           }
+          ]
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 25,
+            "backgroundColor": "#69645b"
+           },
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 6,
+            "backgroundColor": "#978f82"
+           },
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 70,
+            "backgroundColor": "#f3eee4"
+           }
+          ],
+          "height": "10px",
+          "cornerRadius": "10px",
+          "backgroundColor": "#33312e"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [
+             {
+              "type": "box",
+              "layout": "vertical",
+              "contents": [],
+              "width": "8px",
+              "height": "8px",
+              "cornerRadius": "8px",
+              "backgroundColor": "#69645b",
+              "flex": 0
+             }
+            ],
+            "flex": 0,
+            "paddingTop": "6px"
+           },
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [
+             {
+              "type": "box",
+              "layout": "horizontal",
+              "contents": [
+               {
+                "type": "text",
+                "text": "บนรถเข้า รอขนลง",
+                "size": "sm",
+                "color": "#f5f4f2",
+                "flex": 1,
+                "wrap": true
+               },
+               {
+                "type": "text",
+                "text": "31,365 ชิ้น",
+                "size": "sm",
+                "color": "#f5f4f2",
+                "weight": "bold",
+                "flex": 0
+               }
+              ],
+              "spacing": "md"
+             }
+            ],
+            "flex": 1,
+            "spacing": "xs"
+           }
+          ],
+          "spacing": "md"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [
+             {
+              "type": "box",
+              "layout": "vertical",
+              "contents": [],
+              "width": "8px",
+              "height": "8px",
+              "cornerRadius": "8px",
+              "backgroundColor": "#978f82",
+              "flex": 0
+             }
+            ],
+            "flex": 0,
+            "paddingTop": "6px"
+           },
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [
+             {
+              "type": "box",
+              "layout": "horizontal",
+              "contents": [
+               {
+                "type": "text",
+                "text": "ขนลงแล้ว รอคัด",
+                "size": "sm",
+                "color": "#f5f4f2",
+                "flex": 1,
+                "wrap": true
+               },
+               {
+                "type": "text",
+                "text": "7,272 ชิ้น",
+                "size": "sm",
+                "color": "#f5f4f2",
+                "weight": "bold",
+                "flex": 0
+               }
+              ],
+              "spacing": "md"
+             }
+            ],
+            "flex": 1,
+            "spacing": "xs"
+           }
+          ],
+          "spacing": "md"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [
+             {
+              "type": "box",
+              "layout": "vertical",
+              "contents": [],
+              "width": "8px",
+              "height": "8px",
+              "cornerRadius": "8px",
+              "backgroundColor": "#f3eee4",
+              "flex": 0
+             }
+            ],
+            "flex": 0,
+            "paddingTop": "6px"
+           },
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [
+             {
+              "type": "box",
+              "layout": "horizontal",
+              "contents": [
+               {
+                "type": "text",
+                "text": "คัดแล้ว รอขึ้นรถ",
+                "size": "sm",
+                "color": "#f5f4f2",
+                "flex": 1,
+                "wrap": true
+               },
+               {
+                "type": "text",
+                "text": "89,132 ชิ้น",
+                "size": "sm",
+                "color": "#f5f4f2",
+                "weight": "bold",
+                "flex": 0
+               }
+              ],
+              "spacing": "md"
+             }
+            ],
+            "flex": 1,
+            "spacing": "xs"
+           }
+          ],
+          "spacing": "md"
+         }
+        ],
+        "backgroundColor": "#201f1d",
+        "cornerRadius": "12px",
+        "paddingAll": "13px",
+        "spacing": "md"
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "8px",
+            "height": "8px",
+            "cornerRadius": "8px",
+            "backgroundColor": "#6dbe9b",
+            "flex": 0
+           }
+          ],
+          "flex": 0,
+          "paddingTop": "6px"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "รถที่ออกช้ากว่าแผน",
+              "size": "sm",
+              "color": "#b5b3ae",
+              "flex": 1,
+              "wrap": true
+             },
+             {
+              "type": "text",
+              "text": "ไม่มี",
+              "size": "sm",
+              "color": "#f5f4f2",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "spacing": "md"
+           }
+          ],
+          "flex": 1,
+          "spacing": "xs"
+         }
+        ],
+        "spacing": "md"
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "8px",
+            "height": "8px",
+            "cornerRadius": "8px",
+            "backgroundColor": "#f2777a",
+            "flex": 0
+           }
+          ],
+          "flex": 0,
+          "paddingTop": "6px"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "รถใน 3 ชม.ที่ไม่ทันรอบ",
+              "size": "sm",
+              "color": "#b5b3ae",
+              "flex": 1,
+              "wrap": true
+             },
+             {
+              "type": "text",
+              "text": "22 คัน",
+              "size": "sm",
+              "color": "#f5f4f2",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "spacing": "md"
+           }
+          ],
+          "flex": 1,
+          "spacing": "xs"
+         }
+        ],
+        "spacing": "md"
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "8px",
+            "height": "8px",
+            "cornerRadius": "8px",
+            "backgroundColor": "#d9b25f",
+            "flex": 0
+           }
+          ],
+          "flex": 0,
+          "paddingTop": "6px"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "คนมาไม่ครบ",
+              "size": "sm",
+              "color": "#b5b3ae",
+              "flex": 1,
+              "wrap": true
+             }
+            ],
+            "spacing": "md"
+           },
+           {
+            "type": "text",
+            "text": "คัดมือ 2/3 · ขนลง 10/12 · ขึ้นรถ 9/10 · ป้อนสายพาน 4/6",
+            "size": "sm",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "wrap": true
+           }
+          ],
+          "flex": 1,
+          "spacing": "xs"
+         }
+        ],
+        "spacing": "md"
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "ดูรถเสี่ยง",
+            "size": "sm",
+            "color": "#160a03",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           }
+          ],
+          "action": {
+           "type": "message",
+           "label": "ดูรถเสี่ยง",
+           "text": "รถเสี่ยง"
+          },
+          "flex": 16,
+          "height": "44px",
+          "justifyContent": "center",
+          "cornerRadius": "12px",
+          "backgroundColor": "#ff6a1a",
+          "paddingStart": "8px",
+          "paddingEnd": "8px"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "เปิดบอร์ด",
+            "size": "sm",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           }
+          ],
+          "action": {
+           "type": "uri",
+           "label": "เปิดบอร์ด",
+           "uri": "https://sortdesk.example"
+          },
+          "flex": 15,
+          "height": "44px",
+          "justifyContent": "center",
+          "cornerRadius": "12px",
+          "backgroundColor": "#2b2a28",
+          "paddingStart": "8px",
+          "paddingEnd": "8px"
+         }
+        ],
+        "spacing": "sm",
+        "margin": "lg"
+       }
+      ],
+      "paddingAll": "18px",
+      "paddingTop": "14px",
+      "spacing": "md"
+     }
+    ],
+    "paddingAll": "0px",
+    "backgroundColor": "#161615"
+   }
+  },
+  {
+   "type": "bubble",
+   "size": "mega",
+   "body": {
+    "type": "box",
+    "layout": "vertical",
+    "contents": [
+     {
+      "type": "box",
+      "layout": "horizontal",
+      "contents": [
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "text",
+          "text": "รถเสี่ยง · 23:21 น.",
+          "size": "xs",
+          "color": "#8f8d88"
+         },
+         {
+          "type": "text",
+          "text": "รถทุกคันน่าจะทันรอบ",
+          "size": "xl",
+          "color": "#f5f4f2",
+          "weight": "bold",
+          "wrap": true,
+          "margin": "sm"
+         }
+        ],
+        "flex": 6,
+        "spacing": "xs",
+        "justifyContent": "center",
+        "paddingTop": "18px",
+        "paddingBottom": "14px"
+       },
+       {
+        "type": "image",
+        "url": "https://raw.githubusercontent.com/fournarin/sortdesk/main/web/public/line/calm-1.png",
+        "size": "full",
+        "aspectRatio": "9:7",
+        "aspectMode": "fit",
+        "gravity": "center",
+        "flex": 5
+       }
+      ],
+      "paddingStart": "18px",
+      "paddingEnd": "8px",
+      "background": {
+       "type": "linearGradient",
+       "angle": "115deg",
+       "startColor": "#161615",
+       "endColor": "#2a211b"
+      }
+     },
+     {
+      "type": "box",
+      "layout": "vertical",
+      "contents": [
+       {
+        "type": "text",
+        "text": "รอบถัดไป",
+        "size": "xs",
+        "color": "#8f8d88",
+        "wrap": true
+       },
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "23:50",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 0
+           },
+           {
+            "type": "text",
+            "text": "สระแก้ว",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 1,
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "คัดครบ",
+              "size": "xxs",
+              "color": "#6dbe9b",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "flex": 0,
+            "backgroundColor": "#1c3028",
+            "cornerRadius": "20px",
+            "paddingStart": "9px",
+            "paddingEnd": "9px",
+            "paddingTop": "3px",
+            "paddingBottom": "3px"
+           }
+          ],
+          "spacing": "md",
+          "alignItems": "center"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 100,
+            "backgroundColor": "#6dbe9b"
+           }
+          ],
+          "height": "6px",
+          "cornerRadius": "6px",
+          "backgroundColor": "#33312e"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "คัดครบ 4,738 ชิ้น",
+            "size": "xs",
+            "color": "#b5b3ae",
+            "flex": 1,
+            "wrap": true
+           }
+          ],
+          "spacing": "sm"
+         }
+        ],
+        "spacing": "sm",
+        "action": {
+         "type": "message",
+         "label": "สระแก้ว",
+         "text": "ทำไมรถไปสระแก้วไม่ทัน"
+        }
+       },
+       {
+        "type": "separator",
+        "color": "#2b2a28"
+       },
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "23:55",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 0
+           },
+           {
+            "type": "text",
+            "text": "ฉะเชิงเทรา",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 1,
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "คัดครบ",
+              "size": "xxs",
+              "color": "#6dbe9b",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "flex": 0,
+            "backgroundColor": "#1c3028",
+            "cornerRadius": "20px",
+            "paddingStart": "9px",
+            "paddingEnd": "9px",
+            "paddingTop": "3px",
+            "paddingBottom": "3px"
+           }
+          ],
+          "spacing": "md",
+          "alignItems": "center"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 100,
+            "backgroundColor": "#6dbe9b"
+           }
+          ],
+          "height": "6px",
+          "cornerRadius": "6px",
+          "backgroundColor": "#33312e"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "คัดครบ 4,738 ชิ้น",
+            "size": "xs",
+            "color": "#b5b3ae",
+            "flex": 1,
+            "wrap": true
+           }
+          ],
+          "spacing": "sm"
+         }
+        ],
+        "spacing": "sm",
+        "action": {
+         "type": "message",
+         "label": "ฉะเชิงเทรา",
+         "text": "ทำไมรถไปฉะเชิงเทราไม่ทัน"
+        }
+       },
+       {
+        "type": "separator",
+        "color": "#2b2a28"
+       },
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "00:00",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 0
+           },
+           {
+            "type": "text",
+            "text": "ระยอง",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "flex": 1,
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+             {
+              "type": "text",
+              "text": "ทันรอบ",
+              "size": "xxs",
+              "color": "#6dbe9b",
+              "weight": "bold",
+              "flex": 0
+             }
+            ],
+            "flex": 0,
+            "backgroundColor": "#1c3028",
+            "cornerRadius": "20px",
+            "paddingStart": "9px",
+            "paddingEnd": "9px",
+            "paddingTop": "3px",
+            "paddingBottom": "3px"
+           }
+          ],
+          "spacing": "md",
+          "alignItems": "center"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 100,
+            "backgroundColor": "#6dbe9b"
+           },
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "flex": 2,
+            "backgroundColor": "#33312e"
+           }
+          ],
+          "height": "6px",
+          "cornerRadius": "6px",
+          "backgroundColor": "#33312e"
+         },
+         {
+          "type": "box",
+          "layout": "horizontal",
+          "contents": [
+           {
+            "type": "text",
+            "text": "เหลือคัด 7 จาก 4,738 ชิ้น",
+            "size": "xs",
+            "color": "#b5b3ae",
+            "flex": 1,
+            "wrap": true
+           }
+          ],
+          "spacing": "sm"
+         }
+        ],
+        "spacing": "sm",
+        "action": {
+         "type": "message",
+         "label": "ระยอง",
+         "text": "ทำไมรถไประยองไม่ทัน"
+        }
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "เปิดบอร์ด",
+            "size": "sm",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           }
+          ],
+          "action": {
+           "type": "uri",
+           "label": "เปิดบอร์ด",
+           "uri": "https://sortdesk.example"
+          },
+          "flex": 15,
+          "height": "44px",
+          "justifyContent": "center",
+          "cornerRadius": "12px",
+          "backgroundColor": "#2b2a28",
+          "paddingStart": "8px",
+          "paddingEnd": "8px"
+         }
+        ],
+        "spacing": "sm",
+        "margin": "lg"
+       }
+      ],
+      "paddingAll": "18px",
+      "paddingTop": "14px",
+      "spacing": "md"
+     }
+    ],
+    "paddingAll": "0px",
+    "backgroundColor": "#161615"
+   }
+  },
+  {
+   "type": "bubble",
+   "size": "mega",
+   "body": {
+    "type": "box",
+    "layout": "vertical",
+    "contents": [
+     {
+      "type": "box",
+      "layout": "horizontal",
+      "contents": [
+       {
+        "type": "box",
+        "layout": "vertical",
+        "contents": [
+         {
+          "type": "text",
+          "text": "แจ้งเตือน · 20:40 น.",
+          "size": "xs",
+          "color": "#8f8d88"
+         },
+         {
+          "type": "text",
+          "text": "สายพานหยุด",
+          "size": "xl",
+          "color": "#f5f4f2",
+          "weight": "bold",
+          "wrap": true,
+          "margin": "sm"
+         },
+         {
+          "type": "text",
+          "text": "หยุดมาแล้ว 45 นาที",
+          "size": "sm",
+          "color": "#f2777a",
+          "weight": "bold",
+          "wrap": true
+         }
+        ],
+        "flex": 6,
+        "spacing": "xs",
+        "justifyContent": "center",
+        "paddingTop": "18px",
+        "paddingBottom": "14px"
+       },
+       {
+        "type": "image",
+        "url": "https://raw.githubusercontent.com/fournarin/sortdesk/main/web/public/line/stop-1.png",
+        "size": "full",
+        "aspectRatio": "9:7",
+        "aspectMode": "fit",
+        "gravity": "center",
+        "flex": 5
+       }
+      ],
+      "paddingStart": "18px",
+      "paddingEnd": "8px",
+      "background": {
+       "type": "linearGradient",
+       "angle": "115deg",
+       "startColor": "#161615",
+       "endColor": "#2a211b"
+      }
+     },
+     {
+      "type": "box",
+      "layout": "vertical",
+      "contents": [
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "19:55 น.",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "text",
+            "text": "หยุดตั้งแต่",
+            "size": "xxs",
+            "color": "#8f8d88",
+            "align": "center",
+            "wrap": true
+           }
+          ],
+          "flex": 1,
+          "backgroundColor": "#201f1d",
+          "cornerRadius": "12px",
+          "paddingAll": "10px",
+          "spacing": "xs"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "9 คัน",
+            "size": "md",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           },
+           {
+            "type": "text",
+            "text": "รถใน 3 ชม.ที่ยังรอคัด",
+            "size": "xxs",
+            "color": "#8f8d88",
+            "align": "center",
+            "wrap": true
+           }
+          ],
+          "flex": 1,
+          "backgroundColor": "#201f1d",
+          "cornerRadius": "12px",
+          "paddingAll": "10px",
+          "spacing": "xs"
+         }
+        ],
+        "spacing": "sm"
+       },
+       {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "ดูรถเสี่ยง",
+            "size": "sm",
+            "color": "#160a03",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           }
+          ],
+          "action": {
+           "type": "message",
+           "label": "ดูรถเสี่ยง",
+           "text": "รถเสี่ยง"
+          },
+          "flex": 16,
+          "height": "44px",
+          "justifyContent": "center",
+          "cornerRadius": "12px",
+          "backgroundColor": "#ff6a1a",
+          "paddingStart": "8px",
+          "paddingEnd": "8px"
+         },
+         {
+          "type": "box",
+          "layout": "vertical",
+          "contents": [
+           {
+            "type": "text",
+            "text": "เปิดบอร์ด",
+            "size": "sm",
+            "color": "#f5f4f2",
+            "weight": "bold",
+            "align": "center",
+            "adjustMode": "shrink-to-fit"
+           }
+          ],
+          "action": {
+           "type": "uri",
+           "label": "เปิดบอร์ด",
+           "uri": "https://sortdesk.example"
+          },
+          "flex": 15,
+          "height": "44px",
+          "justifyContent": "center",
+          "cornerRadius": "12px",
+          "backgroundColor": "#2b2a28",
+          "paddingStart": "8px",
+          "paddingEnd": "8px"
+         }
+        ],
+        "spacing": "sm",
+        "margin": "lg"
+       }
+      ],
+      "paddingAll": "18px",
+      "paddingTop": "14px",
+      "spacing": "md"
+     }
+    ],
+    "paddingAll": "0px",
+    "backgroundColor": "#161615"
+   }
+  }
+ ]
+}
