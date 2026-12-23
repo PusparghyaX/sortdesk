@@ -52,6 +52,10 @@ agrees to it.
 **A clean handover.** The next lead gets the shift on one page: what left late and why, what is
 still on the floor, who was absent and what was ordered.
 
+![The LINE chat, in Thai. On the left the card for trucks at risk: 22 trucks will leave parcels behind at 20:40, with five of them listed, how late each is and why. On the right the chat's menu: trucks at risk, who to move, the queues, the shift so far and the board.](docs/images/line.jpg)
+
+<p align="center"><sub>The same desk in LINE: the card for trucks at risk, and the chat's menu. Drawn from the app's own cards.</sub></p>
+
 ## Does it work?
 
 The simulator records which incident made which parcel late, and keeps that where the app cannot
