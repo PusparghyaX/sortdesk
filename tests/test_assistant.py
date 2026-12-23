@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from sortdesk_app.agent import BANGKOK, FIXED_REPLIES, answer, build_graph
-from sortdesk_app.assistant import CAUSES, MAX_MODEL_CALLS, ModelError, gemini, trace, trucks_result
+from sortdesk_app.assistant import CAUSES, MAX_MODEL_CALLS, SYSTEM, ModelError, gemini, trace, trucks_result
 from sortdesk_app.causes import words
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -409,3 +409,19 @@ def test_a_reply_that_is_not_accepted_is_kept_with_the_reason():
     state, _, _ = ask(reply("รอคัด 400 ชิ้น"), reply("รอคัด 401 ชิ้น"))
     assert [r["text"] for r in state["rejected"]] == ["รอคัด 400 ชิ้น", "รอคัด 401 ชิ้น"]
     assert "400" in state["rejected"][0]["why"]
+
+
+def test_the_queue_of_the_whole_center_can_be_stated():
+    floor = {**FLOOR, "queues": {"unload": 300, "induct": 40, "manual_sort": 2}}
+    state, sent, _ = ask(reply("ตอนนี้ทั้งศูนย์มีของรอ 342 ชิ้น"), question="ตอนนี้คิวรวมทั้งศูนย์มีกี่ชิ้น", floor=floor)
+    assert '"waiting_total":342' in sent[0][0]["parts"][0]["text"]
+    assert state["answer"]["model"] == "scripted"
+    assert state["answer"]["numbers"] == [{"value": "342", "source": "kpi.parcel_progress (รอคิว รวมทุกจุด)"}]
+
+
+def test_the_model_is_told_whose_records_it_reads():
+    for extra, said in (({}, "simulated"), ({"own_data": True}, "own records")):
+        _, sent, _ = ask(reply("ขนลง 31,365 ชิ้น"), floor={**FLOOR, **extra})
+        assert said in json.dumps(sent[0][0]["parts"][0]["text"])
+        assert ("simulated" in sent[0][0]["parts"][0]["text"]) == (not extra)
+    assert "simulated" not in SYSTEM

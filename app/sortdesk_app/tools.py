@@ -84,6 +84,12 @@ def trips_at_risk(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 3
         return list(cur.fetchall())  # type: ignore[arg-type]
 
 
+def own_data(conn: psycopg.Connection[Any]) -> bool:
+    """Whether the database holds a hub's own records. Loading a hub's files adds kpi.hub_setting; the simulated
+    hub has none."""
+    return conn.execute("select 1 where to_regclass('kpi.hub_setting') is not null").fetchone() is not None
+
+
 # Parcels waiting at each stage. Only parcels from the last 48 hours: anything older has left or is a data gap.
 QUEUES_SQL = """
 select

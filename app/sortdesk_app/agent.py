@@ -18,7 +18,7 @@ import re
 import time
 from collections.abc import Callable
 from datetime import datetime
-from typing import Annotated, Any, TypedDict, cast
+from typing import Annotated, Any, NotRequired, TypedDict, cast
 from zoneinfo import ZoneInfo
 
 from langchain_core.runnables import RunnableConfig
@@ -89,6 +89,7 @@ class Floor(TypedDict):
     heads: dict[str, int]  # with the confirmed moves already applied
     confirmed: list[Move]  # this shift's, in effect at as_of
     seen: int  # how many confirmations that is
+    own_data: NotRequired[bool]  # a hub's own records, not the simulated hub
 
 
 class Said(TypedDict):
@@ -497,7 +498,8 @@ def _ask_model(state: State, model: Model, lookup: Lookup, staffing: Staffing) -
     trips = lookup(as_of, state["hours"], 60)  # every destination, so any truck can be asked about
     floor = staffing(as_of)
     lang = lang_of(state["question"])
-    trucks, stages = trucks_result(trips, state["hours"], lang), floor_result(floor["queues"], floor["heads"])
+    trucks = trucks_result(trips, state["hours"], lang)
+    stages = floor_result(floor["queues"], floor["heads"], floor.get("own_data", False))
     data = [for_model(trucks), stages]
     when = as_of.astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M")
     text = (

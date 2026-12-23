@@ -290,3 +290,7 @@ def test_the_evals_answer_key_ranks_the_trucks_as_the_agent_does(conn, hhmm, mon
         pytest.skip(f"no role that reads the raw scans: {type(exc).__name__}")
     agent = tools.trips_by_risk(conn, as_of, hours=3, limit=50)
     assert [(t["trip_id"], t["on_time"]) for t in truth] == [(t["trip_id"], t["on_time"]) for t in agent]
+
+
+def test_the_simulated_hub_is_not_taken_for_a_hubs_own_records(conn):
+    assert tools.own_data(conn) is False

@@ -66,6 +66,8 @@ QUEUE_TRUTH = """
 with s as (
     select p.size_class,
         min(e.ts) filter (where e.event = 'arrive') as arrived,
+        (array_agg(e.event::text order by e.ts desc)
+            filter (where e.event in ('sort', 'noread', 'missort') and e.ts <= %(as_of)s))[1] as last,
         bool_or(e.event = 'unload' and e.ts <= %(as_of)s) as unloaded,
         bool_or(e.event = 'induct' and e.ts <= %(as_of)s) as inducted
     from ops.scan_event e join ops.parcel p using (parcel_id)
@@ -74,6 +76,9 @@ with s as (
 )
 select
     count(*) filter (where not unloaded) as unload,
+    -- every parcel waiting somewhere; one on the belt between two stages is in no queue
+    count(*) filter (where not unloaded or last in ('noread', 'missort')
+        or last is null and (size_class = 'L' or not inducted)) as total,
     count(*) filter (where unloaded and not inducted and size_class <> 'L') as induct
 from s where arrived <= %(as_of)s and arrived > %(as_of)s - interval '48 hours'
 """
@@ -267,7 +272,9 @@ def states(answer: dict, field: str, value: object, names: list[str]) -> bool:
     """Whether the reply gives this value and traces it to the right column and truck."""
     markers = []  # sources are labelled in the question's language
     for lang, name in zip(("th", "en"), names or ("", ""), strict=True):
-        if field.startswith("queue."):
+        if field == "queue.total":
+            markers.append(LABELS[lang]["all_queues"])
+        elif field.startswith("queue."):
             markers.append(LABELS[lang]["queue"].format(field.removeprefix("queue.")))
         elif field.startswith("heads."):
             markers.append(LABELS[lang]["people"].format(field.removeprefix("heads.")))
