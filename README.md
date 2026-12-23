@@ -158,6 +158,17 @@ was confirmed can no longer be confirmed. Loading data again ends the effect of 
 move; restart the app afterwards so that no older suggestion is still waiting. A database
 created before confirmed moves existed needs one `make data-demo && make kpi`.
 
+### Orders for one truck
+
+A truck that will leave parcels behind can be opened on the board, or named in the chat, and given an
+order: sort its parcels first, hold it for 10, 20 or 30 minutes, or ask for an extra truck. Each says how
+many parcels miss the truck without it and with it, and the one that helps most comes first
+(`GET /api/trucks/<id>/orders`). How many will miss counts the parcels in front of each one in line at the
+pace of the last quarter of an hour (`tools.will_miss`). Sorting a truck first helps only what is already on the floor, and
+while the sorter is down nothing is promised. The message waits for the lead like a staffing plan does.
+
+The data is recorded, so an order or a move does not change what happens on the floor afterwards.
+
 ## End-of-shift summary
 
 The button "สรุปปลายกะ" (or `GET /api/summary?as_of=...`) summarises the shift running at

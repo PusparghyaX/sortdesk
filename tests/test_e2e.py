@@ -205,7 +205,7 @@ def test_the_scene_from_question_to_confirmed_move(page, outbox):
         approval.get_by_role("button", name="ยืนยัน", exact=True).click()
     before, now = SCENE["floor"]["heads"], floor.value.response().json()["heads"]
     assert (now["manual_sort"], now["induct"]) == (before["manual_sort"] - 1, before["induct"] + 1)
-    expect(chat(page)).to_contain_text("ยืนยันแล้ว รอส่งเข้ากลุ่ม LINE")
+    expect(chat(page)).to_contain_text("ยืนยันแล้ว")
     expect(approval).to_be_hidden()
     assert outbox.queued() == 1
     [(moves,)] = outbox.moves()
@@ -459,7 +459,7 @@ def test_an_order_is_given_from_the_truck_and_shown_as_ordered(page, outbox):
     expect(approval).to_contain_text("ออกไป 30 นาที", timeout=20_000)
     assert outbox.queued() == 0
     approval.get_by_role("button", name="ยืนยัน", exact=True).click()
-    expect(chat(page)).to_contain_text("ยืนยันแล้ว รอส่งเข้ากลุ่ม LINE")
+    expect(chat(page)).to_contain_text("ยืนยันแล้ว")
     assert outbox.queued() == 1 and outbox.moves() == []
 
     page.reload()  # the page opens at how things stand now, with what has been ordered

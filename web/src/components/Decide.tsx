@@ -2,7 +2,7 @@
 
 // The message that goes out and the two buttons, the same for a staffing plan and for an order about one
 // truck. Nothing leaves until the lead confirms, and each draft is decided once.
-import { Check, Clock, X } from "lucide-react"
+import { Check, X } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@/components/Button"
 import { api, ApiError, type Seen } from "@/lib/api"
@@ -102,17 +102,17 @@ export function Decide(p: {
   )
 }
 
-/** A confirmed message and where it is now: waiting for LINE, or sent and when. */
+/** A confirmed message: when it was confirmed, and when it went out on LINE once it has. Where nothing is
+ *  connected to LINE it stays at confirmed, so the page does not promise a sending. */
 export function Sent({ id, message, className }: { id?: number; message: string; className?: string }) {
   const { t } = useI18n()
   const row = useOutbox().find((r) => r.outbox_id === id)
-  const Icon = row?.sent_at ? Check : Clock
   return (
     <div className={cx("num flex items-start gap-2.5 rounded-xl bg-grid px-3.5 py-2.5 text-[13px] leading-5", className)}>
-      <Icon className={cx("mt-0.5 size-4 shrink-0", row?.sent_at ? "text-good" : "text-faint")} aria-hidden="true" />
+      <Check className={cx("mt-0.5 size-4 shrink-0", row?.sent_at ? "text-good" : "text-faint")} aria-hidden="true" />
       <div className="min-w-0">
         <p role="status" className="text-ink">
-          {row?.sent_at ? t("sent_done", { at: hhmm(row.sent_at) }) : t("sent_wait")}
+          {row?.sent_at ? t("sent_done", { at: hhmm(row.sent_at) }) : row ? t("sent_wait_at", { at: hhmm(row.approved_at) }) : t("sent_wait")}
         </p>
         <p className="text-mute">{message}</p>
       </div>
