@@ -163,7 +163,7 @@ parcels in, parcels out, backlog with the stage queues, trucks that left more th
 minutes after the plan (or have not left) with the causes the data shows, trucks that left full with
 sorted parcels still here, and the moves the lead confirmed, in Thai or English like the page. There is no model in it: the text is built from the numbers, which are read
 from `kpi` with the same "as of" rule as the agent. Causes are the sorter's stopped or slow
-minutes in the three hours before cut-off, parcels still waiting to be sorted or not arrived
+minutes in the three hours before cut-off (five or more), parcels still waiting to be sorted or not arrived
 at cut-off, and a truck packed so full that loading took longer. People fewer than the labour plan are
 listed for the shift. When none applies it says
 the data does not give a cause. `tests/test_summary.py` checks the numbers against the raw scans.

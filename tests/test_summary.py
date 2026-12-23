@@ -68,6 +68,12 @@ def test_a_packed_truck_is_told_as_why_it_left_late():
     assert summary._causes(row, (1300, 1500), "th") == []
 
 
+def test_a_two_minute_stop_is_not_given_as_why_a_truck_left_late():
+    row = {"down_minutes": 2, "slow_minutes": 0, "waiting_sort": 0, "not_arrived": 0}
+    assert summary._causes(row, None, "th") == []
+    assert "stopped for 35 min" in summary._causes({**row, "down_minutes": 35}, None, "en")[0]["text"]
+
+
 # ---- against a loaded database ----
 
 
@@ -167,7 +173,10 @@ def test_late_trucks_and_their_causes_match_the_raw_scans(conn, raw, as_of):
         assert t["late_minutes"] == w["late_minutes"]
         texts = " ".join(c["text"] for c in t["causes"])
         assert (f"รอคัด {w['waiting_sort']:,} ชิ้น" in texts) == (w["waiting_sort"] > 0)
-        assert (f"หยุด {int(w['down_minutes'])} นาที" in texts) == (int(w["down_minutes"]) > 0)
+        if w["down_minutes"] >= summary.LEAST_STOP_MIN:
+            assert f"หยุด {int(w['down_minutes'])} นาที" in texts
+        elif w["down_minutes"] == 0:
+            assert "หยุด" not in texts
 
 
 @pytest.mark.db

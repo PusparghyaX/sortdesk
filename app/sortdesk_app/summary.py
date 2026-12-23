@@ -19,6 +19,7 @@ CAUSE_WINDOW_H = 3  # the sorter is checked this long before the truck's cut-off
 ROLES_TH = ROLE_TH | {"load": "ขึ้นรถ"}
 ROLES = {"th": ROLES_TH, "en": ROLE_EN | {"load": "loading"}}
 NEARLY_FULL = 0.9  # from this share of its capacity on, loading takes long enough to hold a truck up
+LEAST_STOP_MIN = 5  # a sorter stop shorter than this holds no truck up
 SHOWN_FULL = 5  # full trucks named in the text, the ones that left most behind
 
 FLOW_SQL = """
@@ -176,7 +177,7 @@ def _causes(row: dict[str, Any], load: tuple[int, int] | None, lang: str) -> lis
             }
         )
     en, down, slow = lang == "en", row["down_minutes"], row["slow_minutes"]
-    if down or slow:
+    if down + slow >= LEAST_STOP_MIN:
         if en:
             parts = [f"stopped for {down} min" if down else "", f"ran slow for {slow} min" if slow else ""]
             text = f"The sorter {' and '.join(p for p in parts if p)} in the {CAUSE_WINDOW_H} h before the cut-off"
