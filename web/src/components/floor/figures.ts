@@ -226,10 +226,10 @@ type Part =
   | "head" | "crown" | "hairShort" | "hairBob" | "hairBun" | "cap" | "helmet" | "tool"
 
 /** A limb along -y from the origin, tapering, with round ends. */
-function limb(len: number, r0: number, r1: number, seg = 8): G {
+function limb(len: number, r0: number, r1: number, seg = 12): G {
   const pts: THREE.Vector2[] = [new THREE.Vector2(0.0001, r0)]
-  for (const a of [0.9, 0]) pts.push(new THREE.Vector2(r0 * Math.cos(a), r0 * Math.sin(a)))
-  for (const a of [0, 0.9]) pts.push(new THREE.Vector2(r1 * Math.cos(a), -len - r1 * Math.sin(a)))
+  for (const a of [1.1, 0.55, 0]) pts.push(new THREE.Vector2(r0 * Math.cos(a), r0 * Math.sin(a)))
+  for (const a of [0, 0.55, 1.1]) pts.push(new THREE.Vector2(r1 * Math.cos(a), -len - r1 * Math.sin(a)))
   pts.push(new THREE.Vector2(0.0001, -len - r1))
   return new THREE.LatheGeometry(pts.reverse(), seg)
 }
@@ -249,42 +249,42 @@ function shapes(): Record<Part, G> {
   const D = 0.72
 
   const cap = merge([
-    place(dome(0.274, 14, 5).scale(1, 0.98, 1.06), 0, 0.035, -0.005),
-    place(new THREE.CylinderGeometry(0.274, 0.274, 0.06, 14, 1, true).scale(1, 1, 1.06), 0, 0.012, -0.005),
+    place(dome(0.274, 20, 7).scale(1, 0.98, 1.06), 0, 0.035, -0.005),
+    place(new THREE.CylinderGeometry(0.274, 0.274, 0.06, 20, 1, true).scale(1, 1, 1.06), 0, 0.012, -0.005),
     // the peak: a flat half disc in front
     place(new THREE.CylinderGeometry(0.205, 0.205, 0.028, 12, 1, false, -Math.PI / 2, Math.PI).scale(1, 1, 0.95), 0, 0.005, 0.2),
   ])
   const helmet = merge([
-    place(dome(0.282, 14, 5).scale(1, 0.98, 1.08), 0, 0.035, 0),
-    place(new THREE.CylinderGeometry(0.31, 0.315, 0.032, 16).scale(1, 1, 1.14), 0, 0.03, 0.015),
+    place(dome(0.282, 20, 8).scale(1, 0.98, 1.08), 0, 0.035, 0),
+    place(new THREE.CylinderGeometry(0.31, 0.315, 0.032, 24).scale(1, 1, 1.14), 0, 0.03, 0.015),
   ])
   // hair is a shell a little larger than the head, open at the face
   const shell = (r: number, drop: number, back: number) => {
-    const g = new THREE.SphereGeometry(r, 12, 5, Math.PI * 0.86, Math.PI * 1.28, 1.15, drop - 1.15)
+    const g = new THREE.SphereGeometry(r, 18, 8, Math.PI * 0.86, Math.PI * 1.28, 1.15, drop - 1.15)
     g.scale(0.98, 1.04, 1.02)
     g.translate(0, 0.01, back)
     return g
   }
 
   return {
-    torso: lathe(chest, 10, D),
-    vest: lathe(vest, 12, D + 0.02),
-    band: mergeShaded([shade(lathe(strip(0.1, 0.232, 0.231), 12, D + 0.02), 1), shade(lathe(strip(0.3, 0.254, 0.264), 12, D + 0.02), 1)]),
-    pelvis: lathe([[0, -0.13], [0.12, -0.12], [0.2, -0.06], [0.222, 0.02], [0.215, 0.08]], 12, 0.76),
+    torso: lathe(chest, 16, D),
+    vest: lathe(vest, 20, D + 0.02),
+    band: mergeShaded([shade(lathe(strip(0.1, 0.232, 0.231), 20, D + 0.02), 1), shade(lathe(strip(0.3, 0.254, 0.264), 20, D + 0.02), 1)]),
+    pelvis: lathe([[0, -0.13], [0.12, -0.12], [0.2, -0.06], [0.222, 0.02], [0.215, 0.08]], 16, 0.76),
     thigh: limb(THIGH, 0.118, 0.092),
     shin: limb(SHIN, 0.094, 0.074),
     shoe: place(block(0.155, 0.13, 0.32, 0.06, 1), 0, -0.035, 0.05),
     upper: limb(UPPER, 0.086, 0.07),
     fore: limb(FORE, 0.068, 0.052),
-    hand: new THREE.SphereGeometry(0.066, 7, 5).scale(0.85, 1.1, 0.95),
+    hand: new THREE.SphereGeometry(0.066, 10, 8).scale(0.85, 1.1, 0.95),
     head: merge([
-      new THREE.SphereGeometry(0.228, 14, 9).scale(0.94, 1.1, 0.98),
+      new THREE.SphereGeometry(0.228, 20, 14).scale(0.94, 1.1, 0.98),
       place(new THREE.SphereGeometry(0.045, 5, 4).scale(0.6, 1, 0.8), 0.214, -0.01, 0),
       place(new THREE.SphereGeometry(0.045, 5, 4).scale(0.6, 1, 0.8), -0.214, -0.01, 0),
       place(new THREE.SphereGeometry(0.032, 6, 5).scale(0.8, 1, 0.8), 0, -0.02, 0.222),
     ]),
     // the crown is left out under a hat
-    crown: place(dome(0.25, 14, 4, 0, 1.2).scale(0.98, 1.05, 1.02), 0, 0.01, -0.012),
+    crown: place(dome(0.25, 20, 6, 0, 1.2).scale(0.98, 1.05, 1.02), 0, 0.01, -0.012),
     hairShort: shell(0.24, 1.85, -0.008),
     hairBob: shell(0.262, 2.3, -0.012),
     hairBun: merge([shell(0.244, 1.95, -0.008), place(new THREE.SphereGeometry(0.1, 9, 7), 0, 0.06, -0.27)]),
@@ -309,7 +309,7 @@ export function lookOf(id: number, c: Palette): Look {
     trousers: pick(c.trousers, h >>> 14),
     vest: pick(c.vest, h >>> 5),
     cap: pick(c.cap, id + (h >>> 29)),
-    hat: pick(["cap", "helmet", "cap", null, "cap", "helmet", null] as Look["hat"][], id),
+    hat: pick(["helmet", "helmet", "cap", "helmet", null, "helmet", "cap"] as Look["hat"][], id),
     style,
     tall: (woman ? 0.965 : 1.0) + ((h >>> 20) % 5) * 0.011,
     wide: woman ? 0.92 : 1.02,

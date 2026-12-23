@@ -10,7 +10,7 @@ import { Loading } from "@/components/Illustrations"
 import { api, type Handover, type HandoverFigures, type HandoverTruck } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { clockMinutes, hhmm, localInput, num, shiftLocal } from "@/lib/format"
-import { asText, csv, FEW, lost, place, troubled } from "@/lib/handover"
+import { asText, csv, lost, place, risky, troubled } from "@/lib/handover"
 import { useI18n, type Key } from "@/lib/i18n"
 import { useMe } from "@/lib/me"
 import { useNote } from "@/lib/note"
@@ -175,14 +175,17 @@ function Report({ h, live, note }: { h: Handover; live: boolean; note: ReturnTyp
   const { t } = useI18n()
   const { figures: f, summary: s } = h
   const gone = f.missed + f.left_behind
+  // a shift still running can only speak for the trucks that have left
+  const ahead = h.over ? [] : risky(h)
   return (
     <>
       <section aria-labelledby="handover-head">
         <h2 id="handover-head" className="num text-balance text-[26px] font-semibold leading-9 text-ink">
-          {gone ? t("ho_h_lost", { p: num(gone), n: h.trucks.filter((x) => lost(x)).length }) : t(h.trucks.length ? "ho_h_all" : "ho_h_none")}
+          {gone ? t("ho_h_lost", { p: num(gone), n: h.trucks.filter((x) => lost(x)).length }) : t(!h.trucks.length ? "ho_h_none" : h.over ? "ho_h_all" : "ho_h_so_far")}
         </h2>
         <p className="num mt-0.5 text-[13px] leading-5 text-mute">
           {[
+            ahead.length ? t("ho_h_risk", { p: num(ahead.reduce((n, x) => n + (x.will_miss ?? 0), 0)), n: ahead.length }) : "",
             gone && f.left_behind ? t("ho_h_split", { m: num(f.missed), l: num(f.left_behind) }) : "",
             h.day_before ? against(gone, h.day_before.missed + h.day_before.left_behind, t, "ho_vs") : "",
             h.over ? "" : t("ho_partial", { at: hhmm(s.as_of) }),
@@ -323,8 +326,8 @@ const Row = ({ label, value, }: { label: string; value: string }) => (
 function Next({ h }: { h: Handover }) {
   const { t, lang } = useI18n()
   const { unload = 0, induct = 0, manual_sort = 0 } = h.summary.queues
-  const risky = h.next_trucks.filter((x) => (x.will_miss ?? 0) >= FEW)
-  const soon = [...(risky.length ? risky : h.next_trucks)]
+  const late = risky(h)
+  const soon = [...(late.length ? late : h.next_trucks)]
     .sort((a, b) => (b.will_miss ?? 0) - (a.will_miss ?? 0) || a.cutoff.localeCompare(b.cutoff))
     .slice(0, NEXT_ROWS)
     .sort((a, b) => a.cutoff.localeCompare(b.cutoff))
@@ -338,10 +341,10 @@ function Next({ h }: { h: Handover }) {
       </ul>
       {soon.length > 0 && (
         <>
-          <h4 className="mt-2.5 text-xs leading-[18px] text-faint">{t(risky.length ? "ho_next" : "ho_next_fine")}</h4>
+          <h4 className="mt-2.5 text-xs leading-[18px] text-faint">{t(late.length ? "ho_next" : "ho_next_fine")}</h4>
           <ul>
             {soon.map((x) => (
-              <Row key={x.trip_id} label={`${hhmm(x.cutoff)} ${lang === "th" ? x.hub_th : x.hub_en}`} value={risky.length ? t("parcels_n", { n: num(x.will_miss ?? 0) }) : ""} />
+              <Row key={x.trip_id} label={`${hhmm(x.cutoff)} ${lang === "th" ? x.hub_th : x.hub_en}`} value={late.length ? t("parcels_n", { n: num(x.will_miss ?? 0) }) : ""} />
             ))}
           </ul>
         </>

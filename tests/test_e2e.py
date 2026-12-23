@@ -538,8 +538,8 @@ def test_a_truck_on_the_floor_says_which_one_it_is(page):
                     return text.split("\n")[0], at
         raise AssertionError(f"no truck with {words}")
 
-    _, arriving = point("รถเข้าจาก", range(3, 20))
-    leaving, _ = point("ออก 20:4", range(97, 75, -1))
+    _, arriving = point("รถเข้าจาก", range(3, 32))
+    leaving, _ = point("ออก 20:4", range(97, 60, -1))
     row = page.locator("#trips").get_by_role("button", name=re.compile(f"^{leaving},"))
     expect(row).to_have_attribute("data-lit", "true")
     page.mouse.down()
@@ -554,6 +554,22 @@ def test_a_truck_on_the_floor_says_which_one_it_is(page):
     page.get_by_role("button", name="รถออก", exact=True).click()
     row.hover()
     expect(tip).to_contain_text(leaving)
+
+
+def test_a_running_shift_speaks_only_for_the_trucks_that_left(page):
+    page.get_by_role("link", name="ส่งกะ").click()
+    report = page.locator("section[aria-labelledby=handover-head]")
+    expect(report).to_contain_text("กะยังไม่จบ", timeout=20_000)
+    expect(report).to_contain_text(re.compile(r"อีก \d+ คันใน 3 ชม\. ข้างหน้าจะตกรอบราว [\d,]+ ชิ้น"))
+    # the same total as the assistant beside it
+    trucks, parcels = re.search(r"อีก (\d+) คันใน.*?ราว ([\d,]+) ชิ้น", report.inner_text()).groups()
+    expect(page.locator("#agent-alert h2")).to_have_text(f"จะตกรอบราว {parcels} ชิ้น ใน {trucks} คัน")
+    expect(report).not_to_contain_text("ของไปกับรถครบทุกคัน")
+    # nothing lies ahead of a shift that is over
+    page.get_by_role("button", name="กะก่อนหน้า").click()
+    expect(page.locator("#handover-shift")).to_contain_text("กะเช้า")
+    expect(report).not_to_contain_text("กะยังไม่จบ", timeout=20_000)
+    expect(report).not_to_contain_text("ข้างหน้าจะตกรอบ")
 
 
 def test_the_shift_is_handed_over_and_the_one_before_is_a_step_back(page):
@@ -604,3 +620,46 @@ def test_two_people_at_one_hub_sign_in_and_see_the_same_order(browser, site, peo
     expect(boss.get_by_label("ชื่อผู้ใช้")).to_be_visible(timeout=20_000)
     lead.context.close()
     boss.context.close()
+
+
+def changed_overview(page: Page, change):
+    """The page reads the real overview with `change` made to it."""
+
+    def handle(route):
+        answer = route.fetch()
+        body = answer.json()
+        change(body)
+        route.fulfill(response=answer, json=body)
+
+    page.route("**/api/overview*", handle)
+
+
+def test_the_strip_at_the_top_is_stepped_by_hand_and_opens_what_it_is_about(page):
+    def nearly_full(d):
+        truck = next(t for t in d["trips"] if t["cutoff"] > d["as_of"])
+        truck.update(on_time="ok", capacity=1000, promised=960)
+
+    changed_overview(page, nearly_full)
+    set_time(page, "2026-12-13T20:41")
+    strip = page.locator("#insights")
+    line = strip.locator("[data-kind='room']")
+    for _ in range(6):
+        if line.count():
+            break
+        strip.get_by_role("button", name="ข้อถัดไป").click()
+        page.wait_for_timeout(300)
+    expect(line).to_contain_text("เหลือที่ว่างอีก 40 ชิ้น")
+    line.get_by_role("button").click()
+    expect(page.get_by_role("dialog")).to_contain_text("1,000")  # its card, with what it holds
+
+
+def test_a_stopped_sorter_stays_at_the_top(page):
+    def stop(d):
+        at = d["board"]["flow"][-3]["at"]
+        d["board"]["outages"] = [{"start": at, "end": d["as_of"], "ongoing": True, "state": "down"}]
+
+    changed_overview(page, stop)
+    set_time(page, "2026-12-13T20:41")
+    expect(page.locator("#insights [data-kind='stopped']")).to_contain_text("ทุก 10 นาทีที่เครื่องหยุด")
+    page.wait_for_timeout(10_000)  # longer than a turn
+    expect(page.locator("#insights [data-kind='stopped']")).to_be_visible()

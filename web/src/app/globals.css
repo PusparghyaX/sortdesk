@@ -109,3 +109,27 @@
     display: none;
   }
 }
+
+/* a new line at the top settles into place */
+@keyframes insight-in {
+  from { opacity: 0; transform: translateY(5px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .insight-in { animation: insight-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+}
+
+/* the assistant's place: a lit corner behind it; its head may rise over the edge, its feet may not */
+.mascot-room {
+  background:
+    radial-gradient(90% 70% at 50% 30%, #ffffff1f, transparent 70%),
+    linear-gradient(180deg, #3a3633, #191716);
+  box-shadow: inset 0 0 0 1px #ffffff12;
+}
+.mascot-frame { clip-path: inset(-40px 0 0 0 round 20px); }
+.mascot-figure img { animation: mascot-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+@keyframes mascot-in {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot-figure img { animation: none; }
+}

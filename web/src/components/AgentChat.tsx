@@ -413,7 +413,7 @@ function TurnView({ turn }: { turn: Turn }) {
   const m = turn.moves
   return (
     <div className="flex flex-col gap-4">
-      <p className="ml-auto max-w-[88%] rounded-2xl rounded-br-md bg-grid px-3.5 py-2 text-sm leading-[22px] text-ink">{turn.q}</p>
+      <p className="ml-auto max-w-[88%] rounded-2xl rounded-br-md bg-raise px-3.5 py-2 dark:bg-grid text-sm leading-[22px] text-ink">{turn.q}</p>
       {turn.status === "loading" && !turn.order ? (
         <p role="status" className="flex items-center gap-2.5 text-[13px] text-mute">
           <Mascot className="size-8" state="thinking" />

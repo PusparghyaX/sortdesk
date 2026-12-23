@@ -11,7 +11,7 @@ from typing_extensions import TypedDict
 from . import desk, summary, tools
 from .summary import Cause, Summary
 
-NEXT_HOURS = 4  # how far ahead the next lead is shown the trucks
+NEXT_HOURS = 3  # how far ahead the next lead is shown the trucks, as on the desk, so both name one total
 
 # The trucks of the shift: due to leave in it, or gone in it. What missed a truck is what of its promised
 # parcels was not sorted at its cut-off, as on the desk (desk.LOADING_SQL).

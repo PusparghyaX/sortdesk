@@ -3,14 +3,14 @@
 // The desk: the shift on one screen. The totals in one row, the floor as a live model, the trucks as a
 // departure board, and the strip of the shift under them. On a wide screen it fills the window without
 // scrolling; on a phone the parts stack, what to decide first.
-import { useCallback, useLayoutEffect, useRef, useState } from "react"
+import { useCallback, useLayoutEffect, useRef } from "react"
 import { useAgent } from "@/components/AgentChat"
 import { TruckBoard } from "@/components/board/TruckBoard"
 import { Briefing } from "@/components/desk/Briefing"
 import { Figures } from "@/components/desk/Figures"
 import { ShiftStrip } from "@/components/desk/ShiftStrip"
 import { StationCard } from "@/components/desk/StationCard"
-import { FloorScene, type Station } from "@/components/floor/FloorScene"
+import { FloorScene } from "@/components/floor/FloorScene"
 import { Loading } from "@/components/Illustrations"
 import { useAsOf } from "@/lib/as-of"
 import { useDeskUi } from "@/lib/desk-ui"
@@ -24,11 +24,10 @@ export default function Desk() {
   const { data, error, loading, reload } = useOverview()
   // while the clock plays, a reload every minute is expected, so the page does not dim for it
   const { playing, paused, dbError } = useAsOf()
-  const { board, setBoard, preview, settled } = useDeskUi()
+  const { board, setBoard, station, setStation, preview, settled } = useDeskUi()
   const { ask, act } = useAgent()
   const { showChat, chat, chatWidth } = useLayout()
   const wide = useWide()
-  const [station, setStation] = useState<Station | null>(null)
   const floor = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLDivElement>(null)
   // the card stands beside the station's label, on the side with more room, so the station stays in view
@@ -49,7 +48,7 @@ export default function Desk() {
   const closeStation = useCallback(() => {
     floor.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus({ preventScroll: true })
     setStation(null)
-  }, [])
+  }, [setStation])
   const askAbout = (question: string) => {
     ask(question)
     showChat()
@@ -77,7 +76,7 @@ export default function Desk() {
 
       {data ? (
         <>
-          <div ref={floor} className="relative min-h-0 max-lg:order-4 max-lg:h-[300px] lg:-mx-2 lg:flex-1 sm:max-lg:h-[380px]">
+          <div id="floor" ref={floor} className="relative min-h-0 max-lg:order-4 max-lg:h-[300px] lg:-mx-2 lg:flex-1 sm:max-lg:h-[380px]">
             <FloorScene data={data} playing={!paused} selected={station} onSelect={setStation} onTruck={setBoard} onAsk={askAbout} preview={preview ?? (settled && settled.on === data ? settled.moves : null)} className="h-full w-full" />
             {station && (
               <div ref={card} className="absolute z-10">

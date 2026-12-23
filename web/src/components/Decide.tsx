@@ -5,6 +5,7 @@
 import { Check, X } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@/components/Button"
+import { MascotFigure } from "@/components/Mascot"
 import { api, ApiError, type Seen } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { hhmm } from "@/lib/format"
@@ -53,15 +54,21 @@ export function Decide(p: {
 
   if (p.decided === "refused")
     return (
-      <div role="alert" className="flex items-center gap-3 rounded-xl bg-grid px-3.5 py-2.5 text-[13px] leading-5 text-ink">
+      <div role="alert" className="flex items-center gap-3 rounded-xl bg-raise px-3.5 py-2.5 text-[13px] leading-5 dark:bg-grid text-ink">
         <p className="min-w-0 flex-1">{p.refused}</p>
         <Button onClick={p.onAgain}>{t("plan_again")}</Button>
       </div>
     )
-  if (p.decided === "confirmed") return <Sent id={p.outboxId} message={p.seen.draft} />
+  if (p.decided === "confirmed")
+    return (
+      <div className="flex items-center gap-3.5 pt-4">
+        <MascotFigure state="done" className="size-[60px]" />
+        <Sent id={p.outboxId} message={p.seen.draft} className="flex-1" />
+      </div>
+    )
   if (p.decided)
     return (
-      <p className="flex items-start gap-2 rounded-xl bg-grid px-3.5 py-2.5 text-[13px] leading-5 text-ink">
+      <p className="flex items-start gap-2 rounded-xl bg-raise px-3.5 py-2.5 text-[13px] leading-5 dark:bg-grid text-ink">
         <X className="mt-0.5 size-4 shrink-0 text-faint" aria-hidden="true" />
         {p.decided === "cancelled" ? t("cancelled_msg") : p.decided}
       </p>
@@ -106,13 +113,15 @@ export function Decide(p: {
  *  connected to LINE it stays at confirmed, so the page does not promise a sending. */
 export function Sent({ id, message, className }: { id?: number; message: string; className?: string }) {
   const { t } = useI18n()
+  // a page set to another moment has its own time, which these real ones would contradict
+  const { live } = useAsOf()
   const row = useOutbox().find((r) => r.outbox_id === id)
   return (
-    <div className={cx("num flex items-start gap-2.5 rounded-xl bg-grid px-3.5 py-2.5 text-[13px] leading-5", className)}>
+    <div className={cx("num flex items-start gap-2.5 rounded-xl bg-raise px-3.5 py-2.5 text-[13px] leading-5 dark:bg-grid", className)}>
       <Check className={cx("mt-0.5 size-4 shrink-0", row?.sent_at ? "text-good" : "text-faint")} aria-hidden="true" />
       <div className="min-w-0">
         <p role="status" className="text-ink">
-          {row?.sent_at ? t("sent_done", { at: hhmm(row.sent_at) }) : row ? t("sent_wait_at", { at: hhmm(row.approved_at) }) : t("sent_wait")}
+          {row?.sent_at ? t(live ? "sent_done" : "sent_done_now", { at: hhmm(row.sent_at) }) : row && live ? t("sent_wait_at", { at: hhmm(row.approved_at) }) : t("sent_wait")}
           {row?.ordered_by && <span className="text-mute"> {t("sent_by", { name: row.ordered_by })}</span>}
         </p>
         <p className="text-mute">{message}</p>

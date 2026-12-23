@@ -13,6 +13,7 @@ import { AccountMenu } from "@/components/account/AccountMenu"
 import { Logo } from "@/components/Logo"
 import { Mascot } from "@/components/Mascot"
 import { Tooltip } from "@/components/Tooltip"
+import { InsightBar } from "@/components/shell/InsightBar"
 import { AgentPanel } from "@/components/shell/AgentPanel"
 import { DataStatus, LangSwitch, SessionLinks, ThemeButton } from "@/components/shell/Nav"
 import { headline, useBriefing } from "@/components/desk/Briefing"
@@ -188,13 +189,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <LitTruckProvider>
           <OutboxProvider>
             <AgentProvider>
-              <div className="flex h-dvh print:block print:h-auto">
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <TitleBar />
-                  <main className="min-h-0 flex-1 overflow-y-auto print:overflow-visible">{children}</main>
-                  <AskBar />
+              <div className="flex h-dvh flex-col print:block print:h-auto">
+                <InsightBar />
+                <div className="flex min-h-0 flex-1 print:block">
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <TitleBar />
+                    <main className="min-h-0 flex-1 overflow-y-auto print:overflow-visible">{children}</main>
+                    <AskBar />
+                  </div>
+                  <AgentPanel />
                 </div>
-                <AgentPanel />
               </div>
               <Sheets />
             </AgentProvider>

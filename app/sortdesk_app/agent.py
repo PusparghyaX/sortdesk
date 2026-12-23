@@ -636,7 +636,10 @@ def _moves_text_en(when: str, moves: list[Move], behind: list[Behind], best: Pla
     if moves:
         text = f"{when} suggested: {_describe_moves(moves, 'en')}"
     elif best["missed_before"]:
-        text = f"{when} moving people would not help. About {best['missed_before']:,} parcels will miss their truck"
+        text = (
+            f"{when} moving people would not help. "
+            f"About {best['missed_before']:,} parcels will miss trucks cutting off by {until}"
+        )
     else:
         text = f"{when} nobody needs to move yet: every truck until {until} should get its parcels"
     if best["missed_before"] and moves:
@@ -659,7 +662,10 @@ def _moves_text(when: str, moves: list[Move], behind: list[Behind], best: Plan) 
     if moves:
         text = f"{when} แนะนำ: {_describe_moves(moves, 'th')}"
     elif best["missed_before"]:
-        text = f"{when} ย้ายคนตอนนี้ไม่ช่วย คาดว่าของ {best['missed_before']:,} ชิ้นจะไม่ทันรถ"
+        text = (
+            f"{when} ย้ายคนตอนนี้ไม่ช่วย คาดว่าของราว {best['missed_before']:,} ชิ้น"
+            f"จะไม่ทันรถที่ตัดรอบถึง {_hhmm(best['until'])}"
+        )
     else:
         text = f"{when} ยังไม่ต้องย้ายคน คาดว่าของทันรถทุกคันถึง {_hhmm(best['until'])}"
     if best["missed_before"] and moves:
