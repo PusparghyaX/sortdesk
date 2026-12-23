@@ -53,7 +53,7 @@ export function AgentPanel() {
       id="agent-panel"
       aria-label={t("agent_title")}
       style={{ width: "var(--chat-w)", maxWidth: "50vw" }}
-      className="chat-panel relative hidden shrink-0 bg-side lg:block"
+      className="chat-panel relative hidden shrink-0 bg-side lg:block print:!hidden"
     >
       <ResizeHandle />
       <div className="flex h-full flex-col">

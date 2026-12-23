@@ -31,6 +31,8 @@ class TripRisk(TypedDict):
     left_behind: NotRequired[int]  # parcels for its destination that will not fit on it, see truck_space()
     capacity: NotRequired[int]
     causes: NotRequired[list[Cause]]  # what holds its parcels up, for a truck that is not on time
+    # of the parcels waiting now, how many will not be sorted by the cut-off; None with the sorter stopped
+    will_miss: NotRequired[int | None]
 
 
 # Per truck: parcels promised, not arrived, waiting to be sorted and sorted, as known at `as_of`. A parcel that
@@ -661,12 +663,55 @@ def trips_by_risk(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 3
     pace = sort_pace(conn, as_of, shift_start(as_of))
     ahead = queue_ahead(conn, as_of, [t["trip_id"] for t in trips if t["waiting_sort"]])
     space = truck_space(conn, as_of, [t["trip_id"] for t in trips], pace)
+    miss = will_miss(conn, as_of, [t for t in trips if t["waiting_sort"]], pace)
+    known = not pace["down"] and pace["per_min"] > 0
     for trip in trips:
+        trip["will_miss"] = miss.get(trip["trip_id"], 0) if known or not trip["waiting_sort"] else None
         if room := space.get(trip["trip_id"]):
             trip["capacity"], trip["left_behind"] = room["capacity"], room["left_behind"]
         trip["on_time"], trip["sorted_by"] = on_time(trip, pace, as_of, ahead.get(trip["trip_id"]))
     trips.sort(key=lambda t: (RISK_ORDER[t["on_time"]], t["cutoff"], -t["waiting_sort"], t["trip_id"]))
     return trips[:limit]
+
+
+# Of each truck's waiting parcels, those the line does not get to by the cut-off if it sorts `reach` more
+# parcels until then, in the order they reached the centre (as SPACE_SQL counts the ones it does get to).
+MISS_SQL = """
+with t as (
+    select * from unnest(%(trips)s::int[], %(reach)s::float8[]) as t(trip_id, reach)
+), w as (
+    select promised_trip_id as trip_id, arrived_at
+    from kpi.parcel_progress
+    where arrived_at <= %(as_of)s and arrived_at > %(as_of)s - interval '48 hours'
+      and (case when exception_at <= %(as_of)s
+                then sorted_at > exception_at and sorted_at <= %(as_of)s
+                else first_sorted_at <= %(as_of)s
+           end) is not true
+), line as (
+    select arrived_at, count(*) as n, sum(count(*)) over (order by arrived_at) as upto
+    from w
+    group by 1
+), mine as (
+    select trip_id, arrived_at, count(*) as n from w where trip_id = any(%(trips)s) group by 1, 2
+)
+select t.trip_id, round(sum(m.n * (1 - least(1, greatest(0, (t.reach - l.upto + l.n) / l.n)))))::int as miss
+from t join mine m using (trip_id) join line l using (arrived_at)
+group by 1
+"""
+
+
+def will_miss(conn: psycopg.Connection[Any], as_of: datetime, trips: list[TripRisk], pace: Pace) -> dict[int, int]:
+    """For each truck, how many of its waiting parcels will not be sorted by its cut-off at the pace of now.
+
+    What a late truck stands to lose: a truck can be late by an hour over ten parcels. Empty while the
+    sorter is not sorting, because then nobody knows.
+    """
+    if pace["down"] or pace["per_min"] <= 0 or not trips:
+        return {}
+    reach = [pace["per_min"] * max(0.0, (t["cutoff"] - as_of) / timedelta(minutes=1)) for t in trips]
+    with conn.cursor() as cur:
+        cur.execute(MISS_SQL, {"as_of": as_of, "trips": [t["trip_id"] for t in trips], "reach": reach})
+        return {r["trip_id"]: r["miss"] for r in cur.fetchall()}
 
 
 # parcels the forecast expects in each step after `as_of`, from the plan known before the shift

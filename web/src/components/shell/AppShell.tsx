@@ -5,6 +5,7 @@
 // and the assistant open as sheets.
 import { Menu } from "lucide-react"
 import Link from "next/link"
+import { usePathname } from "next/navigation"
 import { useEffect } from "react"
 import { AgentChat, AgentProvider, AgentTitle } from "@/components/AgentChat"
 import { Drawer, DrawerBody, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/Drawer"
@@ -17,6 +18,7 @@ import { headline, useBriefing } from "@/components/desk/Briefing"
 import { TimePicker } from "@/components/TimeControl"
 import { isCalm } from "@/lib/briefing"
 import { DeskUiProvider } from "@/lib/desk-ui"
+import { OutboxProvider } from "@/lib/outbox"
 import { LitTruckProvider } from "@/lib/truck"
 import { useI18n } from "@/lib/i18n"
 import { LayoutProvider, useLayout, useWide } from "@/lib/layout"
@@ -25,6 +27,34 @@ import { cx, focusRing } from "@/lib/utils"
 
 const iconButton = cx("grid size-11 shrink-0 place-items-center rounded-[10px] text-mute transition-colors duration-[120ms] hover:bg-hover hover:text-ink", focusRing)
 
+const PAGES = [
+  ["/", "nav_desk"],
+  ["/handover/", "nav_handover"],
+] as const
+
+function PageLinks({ className, onGo }: { className?: string; onGo?: () => void }) {
+  const { t } = useI18n()
+  const path = usePathname()
+  return (
+    <nav aria-label={t("nav_label")} className={cx("flex gap-0.5", className)}>
+      {PAGES.map(([href, label]) => {
+        const here = path.replace(/\/$/, "") === href.replace(/\/$/, "")
+        return (
+          <Link
+            key={href}
+            href={href}
+            onClick={onGo}
+            aria-current={here ? "page" : undefined}
+            className={cx("flex h-9 items-center rounded-[10px] px-2.5 text-[13px] transition-colors duration-[120ms] max-lg:h-11", here ? "font-medium text-ink" : "text-faint hover:bg-hover hover:text-ink", focusRing)}
+          >
+            {t(label)}
+          </Link>
+        )
+      })}
+    </nav>
+  )
+}
+
 function TitleBar() {
   const { t } = useI18n()
   const { chat, toggleChat, setSheet } = useLayout()
@@ -32,13 +62,14 @@ function TitleBar() {
   const found = useBriefing()
   const mod = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"
   return (
-    <header className="flex h-[52px] min-w-0 items-center gap-1 px-1.5 lg:gap-3 lg:px-7 lg:pr-3">
+    <header className="print:hidden flex h-[52px] min-w-0 items-center gap-1 px-1.5 lg:gap-3 lg:px-7 lg:pr-3">
       <button type="button" aria-label={t("open_menu")} className={cx(iconButton, "lg:hidden")} onClick={() => setSheet("nav")}>
         <Menu className="size-5" aria-hidden="true" />
       </button>
       <Link href="/" className={cx("shrink-0 rounded-md text-ink", focusRing)}>
         <Logo />
       </Link>
+      <PageLinks className="shrink-0 max-lg:hidden" />
       <TimePicker summary={data?.summary} />
       {found && (
         <button
@@ -82,7 +113,6 @@ function TitleBar() {
 
 /** The menu and the assistant as sheets, for the screens too narrow to have them in the frame. */
 function Sheets() {
-  const { t } = useI18n()
   const { sheet, setSheet } = useLayout()
   const wide = useWide()
   useEffect(() => {
@@ -98,7 +128,8 @@ function Sheets() {
             </DrawerTitle>
           </DrawerHeader>
           <DrawerBody>
-            <nav aria-label={t("nav_label")} className="flex flex-1 flex-col gap-6">
+            <div className="flex flex-1 flex-col gap-6">
+              <PageLinks className="flex-col" onGo={() => setSheet(null)} />
               <SessionLinks />
               <div className="flex flex-col gap-3 text-xs text-faint">
                 <DataStatus />
@@ -107,7 +138,7 @@ function Sheets() {
                   <ThemeButton />
                 </div>
               </div>
-            </nav>
+            </div>
           </DrawerBody>
         </DrawerContent>
       </Drawer>
@@ -132,7 +163,7 @@ function AskBar() {
   const { t } = useI18n()
   const { setSheet } = useLayout()
   return (
-    <div className="border-t border-line bg-page px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 lg:hidden">
+    <div className="border-t border-line bg-page px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 lg:hidden print:hidden">
       <button
         type="button"
         onClick={() => setSheet("chat")}
@@ -150,17 +181,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <LayoutProvider>
       <DeskUiProvider>
         <LitTruckProvider>
-          <AgentProvider>
-            <div className="flex h-dvh">
-              <div className="flex min-w-0 flex-1 flex-col">
-                <TitleBar />
-                <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
-                <AskBar />
+          <OutboxProvider>
+            <AgentProvider>
+              <div className="flex h-dvh print:block print:h-auto">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <TitleBar />
+                  <main className="min-h-0 flex-1 overflow-y-auto print:overflow-visible">{children}</main>
+                  <AskBar />
+                </div>
+                <AgentPanel />
               </div>
-              <AgentPanel />
-            </div>
-            <Sheets />
-          </AgentProvider>
+              <Sheets />
+            </AgentProvider>
+          </OutboxProvider>
         </LitTruckProvider>
       </DeskUiProvider>
     </LayoutProvider>

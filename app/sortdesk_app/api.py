@@ -24,8 +24,23 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StrictBool
 
-from . import causes, clock, db, desk, limits, line, line_menu, line_webhook, outbox, summary, tools
-from .agent import Floor, State, build_graph, lang_of
+from . import (
+    causes,
+    clock,
+    db,
+    desk,
+    handover,
+    limits,
+    line,
+    line_menu,
+    line_webhook,
+    orders,
+    outbox,
+    outcome,
+    summary,
+    tools,
+)
+from .agent import Floor, Said, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
 from .planner import Move, Outlook, Step, advise, after_moves
 
@@ -168,10 +183,19 @@ def _valid_text(value: Any) -> Any:
 AsOf = Annotated[datetime, AfterValidator(_in_range)]
 
 
+Text = Annotated[str, BeforeValidator(_valid_text)]
+
+
+class Turn(BaseModel):
+    question: Text = Field(max_length=500)
+    answer: Text = Field(max_length=1500)
+
+
 class AskRequest(BaseModel):
-    question: Annotated[str, BeforeValidator(_valid_text)] = Field(min_length=1, max_length=500)
+    question: Text = Field(min_length=1, max_length=500)
     as_of: AsOf = Field(description="Bangkok time if no offset is given")
     hours: int = Field(default=3, ge=1, le=12)
+    history: list[Turn] = Field(default=[], max_length=4, description="what was said before, oldest first")
 
 
 class AskResponse(BaseModel):
@@ -214,8 +238,33 @@ class MovesResponse(BaseModel):
     draft: str | None
 
 
+class OrderRequest(BaseModel):
+    kind: orders.OrderKind
+    trip_id: int
+    as_of: AsOf = Field(description="Bangkok time if no offset is given")
+    minutes: int = Field(default=20, ge=5, le=60, description="how long to hold the truck")
+    lang: Lang = "th"
+
+
+class OrderResponse(BaseModel):
+    order: orders.Order
+    simulated: bool
+    thread_id: str
+    draft: str
+
+
+class Seen(BaseModel):
+    """What the lead had on screen, so that a restarted server can work the same thing out again."""
+
+    draft: Text = Field(max_length=2000)
+    as_of: AsOf
+    lang: Lang = "th"
+    order: OrderRequest | None = None  # none: a staffing plan
+
+
 class Decision(BaseModel):
     approve: StrictBool
+    seen: Seen | None = None
 
 
 class DecisionResponse(BaseModel):
@@ -273,10 +322,14 @@ def _limit_note(visitor: str, lang: str) -> str | None:
     return LIMIT_NOTES[lang][hit].format(n=model_limits.per_hour, m=model_limits.wait_minutes(visitor))
 
 
-def _run_ask(question_text: str, as_of: datetime, hours: int, visitor: str) -> tuple[dict[str, Any], str]:
+def _run_ask(
+    question_text: str, as_of: datetime, hours: int, visitor: str, history: list[Said] | None = None
+) -> tuple[dict[str, Any], str]:
     """Answer one question, from the model when the limits allow, else from the fixed query."""
     thread_id = uuid.uuid4().hex
     question: State = {"question": question_text, "as_of": clock.moment(as_of).isoformat(), "hours": hours}
+    if history:
+        question["history"] = history
     lang = lang_of(question_text)
     note = _limit_note(visitor, lang)
     try:
@@ -301,17 +354,54 @@ def _run_ask(question_text: str, as_of: datetime, hours: int, visitor: str) -> t
 
 @app.post("/api/ask")
 def ask(req: AskRequest, request: Request) -> AskResponse:
-    state, thread_id = _run_ask(req.question, req.as_of, req.hours, limits.visitor_of(request))
+    said: list[Said] = [{"question": t.question, "answer": t.answer} for t in req.history]
+    state, thread_id = _run_ask(req.question, req.as_of, req.hours, limits.visitor_of(request), said)
     return AskResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
+
+
+def _suggest(thread_id: str, as_of: datetime, lang: str, order: OrderRequest | None = None) -> dict[str, Any]:
+    """Work out a staffing plan, or an order for one truck, up to where it waits for the lead."""
+    at = clock.moment(as_of)
+    start: State = {"kind": "order" if order else "moves", "as_of": at.isoformat(), "lang": lang}
+    if order:
+        with db.connect(at) as conn:
+            start["order"] = orders.facts(conn, at, order.trip_id, order.kind, order.minutes, lang)
+    return dict(graph.invoke(start, _config(thread_id)))
+
+
+@app.get("/api/trucks/{trip_id}/orders")
+def truck_orders(trip_id: int, as_of: AsOf) -> list[orders.Choice]:
+    """What the lead could order for this truck and what each should bring, without a draft to confirm."""
+    at = clock.moment(as_of)
+    try:
+        with db.connect(at) as conn:
+            return orders.choices(conn, at, trip_id)
+    except orders.NoTruck as exc:
+        raise HTTPException(status_code=404, detail="รถคันนี้ตัดรอบไปแล้ว") from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+
+
+@app.post("/api/orders")
+def order_for_truck(req: OrderRequest) -> OrderResponse:
+    """What sorting one truck first, holding it or an extra truck should bring, with the message to confirm."""
+    thread_id = uuid.uuid4().hex
+    try:
+        state = _suggest(thread_id, req.as_of, req.lang, req)
+    except orders.NoTruck as exc:
+        raise HTTPException(status_code=404, detail="รถคันนี้ตัดรอบไปแล้ว") from exc
+    except psycopg.Error as exc:
+        _keep(thread_id, waits=False)
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    _keep(thread_id, waits=True)
+    return OrderResponse(order=state["answer"], simulated=True, thread_id=thread_id, draft=state["draft"])
 
 
 @app.post("/api/moves")
 def moves(req: MovesRequest) -> MovesResponse:
     thread_id = uuid.uuid4().hex
     try:
-        state = graph.invoke(
-            {"kind": "moves", "as_of": clock.moment(req.as_of).isoformat(), "lang": req.lang}, _config(thread_id)
-        )
+        state = _suggest(thread_id, req.as_of, req.lang)
     except psycopg.Error as exc:
         _keep(thread_id, waits=False)
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
@@ -319,13 +409,74 @@ def moves(req: MovesRequest) -> MovesResponse:
     return MovesResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
 
 
+class OrderGiven(BaseModel):
+    kind: orders.OrderKind
+    trip_id: int
+    minutes: int = Field(default=0, ge=0, le=60)
+    at: AsOf
+
+
+class MovesGiven(BaseModel):
+    moves: list[Move] = Field(max_length=12)
+    heads: dict[str, int]
+    queues: dict[str, int]
+    at: AsOf
+
+
+class OutcomeRequest(BaseModel):
+    as_of: AsOf
+    orders: list[OrderGiven] = Field(default=[], max_length=40)
+    moves: list[MovesGiven] = Field(default=[], max_length=10)
+
+
+@app.post("/api/outcome")
+def what_orders_do(req: OutcomeRequest) -> outcome.Outcome:
+    """How the trucks should stand at `as_of` after the orders one page has confirmed: an estimate, not a record."""
+    at = clock.moment(req.as_of)
+    ordered: list[outcome.Ordered] = [
+        {"kind": o.kind, "trip_id": o.trip_id, "minutes": o.minutes, "at": clock.moment(o.at)} for o in req.orders
+    ]
+    moved: list[outcome.Moved] = [
+        {"moves": m.moves, "heads": m.heads, "queues": m.queues, "at": clock.moment(m.at)} for m in req.moves
+    ]
+    try:
+        with db.connect(at) as conn:
+            return outcome.estimate(conn, at, ordered, moved)
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+
+
+def _waits(thread_id: str) -> bool:
+    return graph.get_state(_config(thread_id)).next == ("approval",)
+
+
+def _again(thread_id: str, seen: Seen) -> bool:
+    """Bring back a suggestion the server forgot (it restarted, or it is a very old one). It only waits for
+    the lead again when it comes out word for word as the lead saw it."""
+    try:
+        state = _suggest(thread_id, seen.as_of, seen.lang, seen.order)
+    except (psycopg.Error, orders.NoTruck):
+        return False
+    if state.get("draft") == seen.draft and _waits(thread_id):
+        return True
+    _forget(thread_id)
+    return False
+
+
 @app.post("/api/approvals/{thread_id}")
 def decide(thread_id: str, decision: Decision) -> DecisionResponse:
     """The lead's confirm or cancel for one paused answer. Each pause is decided once."""
     with _approval_lock:
-        if graph.get_state(_config(thread_id)).next != ("approval",):
+        if not _waits(thread_id) and not (decision.approve and decision.seen and _again(thread_id, decision.seen)):
             raise HTTPException(status_code=404, detail="ไม่มีรายการที่รอยืนยัน")
+        asked = graph.get_state(_config(thread_id)).values
         try:
+            if (
+                decision.approve
+                and "order" in asked
+                and clock.too_old_to_decide(datetime.fromisoformat(asked["as_of"]))
+            ):
+                raise TooOld
             state = graph.invoke(Command(resume=decision.approve), _config(thread_id))
         except outbox.Stale as exc:
             detail = "กะนี้มีการยืนยันย้ายคนที่คำแนะนำนี้ไม่ได้นับ กดเสนอใหม่ด้วยเวลาหลังการยืนยันล่าสุด"
@@ -349,6 +500,17 @@ def shift_summary(as_of: AsOf, lang: Lang = "th") -> dict[str, Any]:
     try:
         with db.connect(at) as conn:
             return dict(summary.end_of_shift(conn, at, lang))
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+
+
+@app.get("/api/handover")
+def shift_handover(as_of: AsOf, lang: Lang = "th") -> dict[str, Any]:
+    """The shift at `as_of` for the lead who takes over: figures, trucks and the floor as it is left."""
+    at = clock.moment(as_of)
+    try:
+        with db.connect(at) as conn:
+            return dict(handover.read(conn, at, lang))
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 

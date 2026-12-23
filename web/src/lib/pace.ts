@@ -10,7 +10,7 @@ const LOOK_BACK = 15 * 60
  */
 export function sortPace(board: Board): { perMin: number; down: boolean } {
   const down = board.outages.some((o) => o.ongoing && o.state === "down")
-  return { perMin: ratePerMin(board, "sort"), down }
+  return { perMin: ratePerMin(board, "sort") + (down ? 0 : (board.boost ?? 0)), down }
 }
 
 /** Parcels per minute through one stage over the last 15 minutes the sorter was running. */
@@ -43,6 +43,13 @@ const REAL_QUEUE_MIN = 5
 /** The same for manual sort, in parcels, since the data has no rate for it. */
 const REAL_MANUAL_QUEUE = 100
 
+/** The stage that holds the line back now and has to be looked at: trucks lose parcels to it, or it has fewer
+ *  people than planned. With neither, a slowest stage is only how a line works. */
+export function bottleneck(d: Overview): Stage | null {
+  const s = slowest(d)
+  return s && (atRisk(d).length > 0 || (d.heads[s] ?? 0) < (d.board.planned_heads[s] ?? 0)) ? s : null
+}
+
 /**
  * The stage that holds the line back now, or null when none does. Unloading and the belt are
  * compared by their rate over the last 15 running minutes: the slower one with a real queue is the
@@ -50,7 +57,7 @@ const REAL_MANUAL_QUEUE = 100
  * in the data, so it is named only when it has the most parcels per person. While the sorter is
  * stopped or slow the sorter itself is the problem, so no stage is named.
  */
-export function bottleneck(d: Overview): Stage | null {
+function slowest(d: Overview): Stage | null {
   const { board, heads } = d
   if (board.outages.at(-1)?.ongoing) return null
   const q = d.summary.queues

@@ -3,52 +3,37 @@
 // The staffing plan as one card to decide on: what it saves, who goes where, what it does to the queue it
 // helps and what stays slow, then the message that goes out and the two buttons. Nothing leaves until the
 // lead confirms, and each plan is decided once.
-import { ArrowRight, Check, X } from "lucide-react"
-import { useState } from "react"
-import { Button } from "@/components/Button"
-import { api, ApiError, type Moves } from "@/lib/api"
+import { ArrowRight } from "lucide-react"
+import { Decide, type Decision } from "@/components/Decide"
+import type { Moves } from "@/lib/api"
 import { hhmm, num } from "@/lib/format"
-import { useI18n, type Key } from "@/lib/i18n"
-import { cx, focusRing } from "@/lib/utils"
-import { why } from "@/lib/why"
+import { useI18n, type Key, type Lang } from "@/lib/i18n"
+import { cx } from "@/lib/utils"
 
 const STATIONS = ["unload", "induct", "manual_sort"] as const
 
 export function MovePlan({
   plan,
+  lang,
   decided,
+  outboxId,
   onDecided,
   stale,
   onAgain,
 }: {
   plan: Moves
-  decided?: string // "confirmed", "cancelled" or "refused"; sessions saved before 24 Dec 2026 hold the sentence itself
-  onDecided: (decision: "confirmed" | "cancelled" | "refused") => void
+  /** the language it was worked out in */
+  lang: Lang
+  decided?: string
+  outboxId?: number
+  onDecided: (decision: Decision, outboxId?: number) => void
   /** the clock has moved on since it was worked out, or a newer plan was asked for */
   stale: boolean
   onAgain: () => void
 }) {
   const { t } = useI18n()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const { moves, heads, steps, missed_before, missed_after, until } = plan
   const stage = (s: string) => t(`stage_${s}` as Key)
-
-  async function decide(approve: boolean) {
-    setBusy(true)
-    setError(null)
-    try {
-      await api.decide(plan.thread_id, approve)
-      onDecided(approve ? "confirmed" : "cancelled")
-    } catch (e) {
-      // the server no longer has it, or people were moved since: it can never be confirmed, so it is closed
-      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) onDecided(approve ? "refused" : "cancelled")
-      // still open: a lost connection can be tried again
-      else setError(why(e, t))
-    } finally {
-      setBusy(false)
-    }
-  }
 
   if (!moves.length) return <p className="num whitespace-pre-line text-sm leading-6 text-ink">{plan.text}</p>
 
@@ -134,46 +119,17 @@ export function MovePlan({
         )}
       </div>
 
-      {decided === "refused" ? (
-        <div role="alert" className="flex items-center gap-3 rounded-xl bg-grid px-3.5 py-2.5 text-[13px] leading-5 text-ink">
-          <p className="min-w-0 flex-1">{t("refused_msg")}</p>
-          <Button onClick={onAgain}>{t("plan_again")}</Button>
-        </div>
-      ) : decided ? (
-        <p className="flex items-start gap-2 rounded-xl bg-grid px-3.5 py-2.5 text-[13px] leading-5 text-ink">
-          {decided === "confirmed" ? <Check className="mt-0.5 size-4 shrink-0 text-good" aria-hidden="true" /> : <X className="mt-0.5 size-4 shrink-0 text-faint" aria-hidden="true" />}
-          {decided === "confirmed" || decided === "cancelled" ? t(`${decided}_msg`) : decided}
-        </p>
-      ) : (
-        plan.draft && (
-          <section id="ask-approval" aria-label={t("draft_title")} className="rounded-2xl bg-raise p-4">
-            <h3 className="text-[13px] font-medium leading-5 text-ink">{t("draft_title")}</h3>
-            <p className="num mt-1 text-[13px] leading-5 text-mute">{plan.draft}</p>
-            {error && (
-              <div role="alert" className="mt-3 flex items-center gap-3 text-[13px] leading-5 text-ink">
-                <p className="min-w-0 flex-1">{t("failed", { why: error })}</p>
-                <button type="button" className={cx("shrink-0 rounded-md font-medium underline underline-offset-4", focusRing)} onClick={onAgain}>
-                  {t("plan_again")}
-                </button>
-              </div>
-            )}
-            {stale ? (
-              <div className="mt-3 flex items-center gap-3">
-                <p className="num min-w-0 flex-1 text-[13px] text-mute">{t("plan_old", { at: hhmm(plan.as_of) })}</p>
-                <Button onClick={onAgain}>{t("plan_again")}</Button>
-              </div>
-            ) : (
-              <div className="mt-3 flex gap-2">
-                <Button className="flex-1" disabled={busy} onClick={() => decide(true)}>
-                  {t("confirm")}
-                </Button>
-                <Button variant="secondary" disabled={busy} onClick={() => decide(false)}>
-                  {t("cancel")}
-                </Button>
-              </div>
-            )}
-          </section>
-        )
+      {plan.draft && (
+        <Decide
+          threadId={plan.thread_id}
+          seen={{ draft: plan.draft, as_of: plan.as_of, lang }}
+          decided={decided}
+          outboxId={outboxId}
+          onDecided={onDecided}
+          stale={stale}
+          onAgain={onAgain}
+          refused={t("refused_msg")}
+        />
       )}
     </div>
   )

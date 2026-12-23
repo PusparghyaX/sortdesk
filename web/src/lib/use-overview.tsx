@@ -5,6 +5,8 @@ import { api, type Overview, type Plan } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { useI18n } from "@/lib/i18n"
 import { clockMinutes, minutesBetween } from "@/lib/format"
+import { givenBy, read } from "@/lib/given"
+import { withOutcome } from "@/lib/outcome"
 import { why } from "@/lib/why"
 import { OUTBOX_CHANGED } from "@/lib/events"
 
@@ -32,8 +34,11 @@ export function OverviewProvider({ children }: { children: React.ReactNode }) {
     let current = true
     const timer = setTimeout(() => {
       setLoading(true)
-      api
-        .overview(asOf)
+      const given = givenBy(read(), `${asOf}:00+07:00`)
+      const any = given.orders.length + given.moves.length > 0
+      // without the estimate the page shows the figures as they are recorded
+      Promise.all([api.overview(asOf), any ? api.outcome(asOf, given).catch(() => null) : null])
+        .then(([d, out]) => (out ? withOutcome(d, out, given) : d))
         .then((d) => current && (setData(d), setError(null)))
         .catch((e: Error) => current && setError(why(e, t)))
         .finally(() => current && setLoading(false))

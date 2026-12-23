@@ -3,6 +3,7 @@
     question, with a model:  model <-> tools, then check -> approval or end
     question, without one:   lookup -> compose -> approval or end
     moves:                   staffing -> suggest -> approval or end
+    an order for one truck:  order -> approval or end
     approval (waits for the lead):  rejected -> end,  approved -> queue -> end
 
 The model reads and words answers about trucks; moves and every outgoing message come
@@ -41,6 +42,8 @@ from .assistant import (
 )
 from .causes import Cause, words
 from .claims import mislabelled, untold
+from .orders import Order, OrderFacts
+from .orders import compose as compose_order
 from .outbox import Effect
 from .planner import NOTHING_COMING, Behind, FullTruck, Move, Outlook, Plan, Step, advise, shift_end, still_behind
 from .tools import RISK_ORDER, SOURCE, TripRisk
@@ -88,8 +91,15 @@ class Floor(TypedDict):
     seen: int  # how many confirmations that is
 
 
+class Said(TypedDict):
+    """One earlier turn of the conversation, as the page kept it."""
+
+    question: str
+    answer: str
+
+
 class State(TypedDict, total=False):
-    kind: str  # "moves", otherwise the truck question
+    kind: str  # "moves" or "order", otherwise the truck question
     question: str
     as_of: str
     hours: int
@@ -103,7 +113,9 @@ class State(TypedDict, total=False):
     verdict: str  # of `check`: "done", "retry" or "fallback"
     floor: Floor
     outlook: Outlook
-    answer: Answer | MovesAnswer
+    history: list[Said]  # what was said before the question, oldest first
+    order: OrderFacts
+    answer: Answer | MovesAnswer | Order
     draft: str | None
     approved: bool
     outbox_id: int
@@ -460,6 +472,19 @@ Lookup = Callable[[datetime, int, int], list[TripRisk]]
 Staffing = Callable[[datetime], Floor]
 
 
+def _said_before(state: State) -> str:
+    """The earlier turns, for the model to know what "it" or "the next one" is. Their numbers are old, and
+    a reply that quotes one is not accepted, because only this question's data counts as evidence."""
+    history = state.get("history") or []
+    if not history:
+        return ""
+    turns = json.dumps(history, ensure_ascii=False, separators=(",", ":"))
+    return (
+        "Earlier in this conversation, only to understand what the question refers to; "
+        f"take every number from the data above: {turns}\n"
+    )
+
+
 def _ask_model(state: State, model: Model, lookup: Lookup, staffing: Staffing) -> State:
     sent = state.get("messages", [])
     if sent:
@@ -477,6 +502,7 @@ def _ask_model(state: State, model: Model, lookup: Lookup, staffing: Staffing) -
     when = as_of.astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M")
     text = (
         f"Time of the question: {when}. Data: {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}\n"
+        f"{_said_before(state)}"
         f"Question: {state['question']}\n"
         f"Answer in {'English' if lang_of(state['question']) == 'en' else 'Thai'}."
     )
@@ -565,6 +591,11 @@ ON_TOPIC = re.compile(
 )
 # asked about a truck, but nothing the desk can read
 NOT_READ = re.compile(r"คนขับ|เบอร์โทร|โทรศัพท์|ทะเบียนรถ|\b(?:drivers?|phone|licen[cs]e plate)\b", re.IGNORECASE)
+# "and why?" is about whatever was asked before it
+FOLLOW_UP = re.compile(
+    r"เพราะ|ทำไม|^แล้ว|ล่ะ|ยังไง|อย่างไร|^(?:and|so|but|why|how)\b|\bwhat (?:about|else|if)\b", re.IGNORECASE
+)
+FOLLOW_UP_LENGTH = 40  # longer than this it says itself what it is about
 WORDS = re.compile(r"[\u0e00-\u0e7f]{8,}|[A-Za-z]+\W+[A-Za-z]+\W+[A-Za-z]+")
 
 
@@ -578,9 +609,14 @@ def off_topic(question: str, trips: list[TripRisk]) -> bool:
     return bool(WORDS.search(question))
 
 
+def _follows_up(state: State) -> bool:
+    question = state["question"].strip()
+    return bool(state.get("history") and len(question) <= FOLLOW_UP_LENGTH and FOLLOW_UP.search(question))
+
+
 def _compose_trucks(state: State) -> State:
     as_of = datetime.fromisoformat(state["as_of"])
-    if off_topic(state["question"], state["trips"]):
+    if not _follows_up(state) and off_topic(state["question"], state["trips"]):
         fixed = FIXED_REPLIES_EN if lang_of(state["question"]) == "en" else FIXED_REPLIES
         reply = answer(state["question"], as_of, [], hours=state["hours"])
         return {
@@ -706,6 +742,11 @@ def _effect(state: State) -> Effect | None:
     }
 
 
+def _compose_order(state: State) -> State:
+    order, message = compose_order(datetime.fromisoformat(state["as_of"]), state["order"])
+    return {"answer": order, "draft": message}
+
+
 def _approval(state: State) -> State:
     # The graph stops here. This node runs again on resume, so it must not do anything else.
     decision = interrupt({"message": state["draft"]})
@@ -727,13 +768,16 @@ def build_graph(
     def lookup_node(state: State) -> State:
         # every destination, so any truck can be asked about
         trips = lookup(datetime.fromisoformat(state["as_of"]), state["hours"], 60)
-        if not any(_names(state["question"], t) for t in trips) and ONE_TRUCK.search(state["question"]):
+        asked = state["question"]
+        if not any(_names(asked, t) for t in trips) and ONE_TRUCK.search(asked):
             # it may ask about a truck that cuts off later; another truck's numbers would be a wrong answer
             later = lookup(datetime.fromisoformat(state["as_of"]), LATER_HOURS, 1000)
-            named = [t for t in later if _names(state["question"], t)]
+            named = [t for t in later if _names(asked, t)]
             if named:
-                return {"trips": about(state["question"], named)[:5], "hours": LATER_HOURS}
-        return {"trips": about(state["question"], trips)[:5]}
+                return {"trips": about(asked, named)[:5], "hours": LATER_HOURS}
+        elif not any(_names(asked, t) for t in trips) and state.get("history"):
+            asked = state["history"][-1]["question"]  # "and why?" is about the truck asked about before
+        return {"trips": about(asked, trips)[:5]}
 
     def staffing_node(state: State) -> State:
         as_of = datetime.fromisoformat(state["as_of"])
@@ -749,17 +793,18 @@ def build_graph(
     graph.add_node("compose", _compose_trucks)
     graph.add_node("staffing", staffing_node)
     graph.add_node("suggest", _compose_moves)
+    graph.add_node("order", _compose_order)
     graph.add_node("approval", _approval)
     graph.add_node("queue", queue_node)
     question = "model" if model else "lookup"
     if model:
         _add_model_path(graph, model[1], model[0], lookup, staffing)
-    graph.add_conditional_edges(
-        START, lambda s: "staffing" if s.get("kind") == "moves" else question, ["staffing", question]
-    )
+    start = {"moves": "staffing", "order": "order"}
+    entries = ["staffing", "order", question]
+    graph.add_conditional_edges(START, lambda s: start.get(s.get("kind", ""), question), entries)
     graph.add_edge("lookup", "compose")
     graph.add_edge("staffing", "suggest")
-    for composed in ("compose", "suggest"):
+    for composed in ("compose", "suggest", "order"):
         graph.add_conditional_edges(composed, lambda s: "approval" if s.get("draft") else END, ["approval", END])
     graph.add_conditional_edges("approval", lambda s: "queue" if s.get("approved") else END, ["queue", END])
     graph.add_edge("queue", END)

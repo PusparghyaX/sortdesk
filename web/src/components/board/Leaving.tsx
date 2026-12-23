@@ -8,13 +8,13 @@ import { cx, focusRing } from "@/lib/utils"
 import { Columns, type Group } from "./Columns"
 import { LoadingDetail, TripDetail } from "./Detail"
 import { Folds, type Fold } from "./Phone"
-import { behind, hubOf, Mark, shapeOf, span, stake, STATE_WORD, timeLeft, trucks, weigh, type RowData, type Shape, type T } from "./shared"
+import { hubOf, Mark, shapeOf, stake, STATE_WORD, timeLeft, trucks, weigh, type RowData, type Shape, type T } from "./shared"
 
 /** The trucks with the most to lose, worst first. */
 const byStake = (trips: Trip[]) => trips.filter((x) => stake(x) > 0).sort((a, b) => stake(b) - stake(a))
 
 function tripRow(t: T, lang: Lang, x: Trip, rank: number, same: boolean, asOf: string, onAsk: (q: string) => void): RowData {
-  const n = x.on_time === "full" ? (x.left_behind ?? 0) : x.waiting_sort
+  const n = stake(x)
   const at = hhmm(x.cutoff)
   const weight = rank < 0 ? "calm" : weigh(rank)
   const figure = x.on_time === "full" ? t("board_over", { n: num(n) }) : n > 0 ? num(n) : ""
@@ -26,12 +26,12 @@ function tripRow(t: T, lang: Lang, x: Trip, rank: number, same: boolean, asOf: s
     // when every truck is in the same state the header has said it, and a mark on each row is only noise
     shape: same && x.on_time !== "done" ? null : shapeOf(x.on_time),
     figure,
-    said: x.on_time !== "full" && n > 0 ? t("board_wait", { n: num(n) }) : undefined,
+    said: x.on_time === "late" ? t("board_miss", { n: num(n) }) : x.on_time === "stopped" && n > 0 ? t("board_wait", { n: num(n) }) : undefined,
     // with the sorter down nobody knows yet, so no truck is shown as lost
     weight: x.on_time === "stopped" && weight === "top" ? "next" : weight,
     faint: x.on_time === "done",
     share: x.promised ? x.sorted / x.promised : 0,
-    label: [hubOf(x, lang), at, left, t(STATE_WORD[x.on_time]), n > 0 && (x.on_time === "full" ? figure : t("board_wait", { n: num(n) }))].filter(Boolean).join(", "),
+    label: [hubOf(x, lang), at, left, t(STATE_WORD[x.on_time]), n > 0 && (x.on_time === "full" ? figure : t(x.on_time === "late" ? "board_miss" : "board_wait", { n: num(n) }))].filter(Boolean).join(", "),
     sub: `${at} · ${left}`,
     detail: <TripDetail trip={x} asOf={asOf} onAsk={onAsk} />,
   }
@@ -90,12 +90,13 @@ export function Leaving({ data, phone, onAsk, onArriving }: { data: Overview; ph
     const folds: Fold[] = []
     if (loading.length) folds.push({ id: "load", title: t("board_loading"), note: missNote, sum: trucks(t, loading.length), rows: loading.map((x) => loadingRow(t, lang, x, asOf)) })
     waves.forEach((list, at) => {
+      const miss = list.reduce((n, x) => n + (x.on_time === "stopped" ? 0 : stake(x)), 0)
       const wait = list.reduce((n, x) => n + x.waiting_sort, 0)
       folds.push({
         id: at,
         title: hhmm(at),
         note: timeLeft(t, minutesBetween(asOf, at)),
-        sum: `${trucks(t, list.length)} · ${wait ? t("board_wait", { n: num(wait) }) : t("ot_done")}`,
+        sum: `${trucks(t, list.length)} · ${miss ? t("board_miss", { n: num(miss) }) : wait ? t("board_wait", { n: num(wait) }) : t("ot_done")}`,
         rows: list.map(row),
       })
     })
@@ -131,8 +132,7 @@ export function LeavingSentence({ data }: { data: Overview }) {
   const parts: { shape: Shape; text: string; red?: boolean }[] = []
   if (stopped) parts.push({ shape: "stopped", text: t("board_s_stopped", { n: stopped }) })
   if (late.length) {
-    const worst = Math.max(0, ...late.map(behind))
-    parts.push({ shape: "late", text: worst ? t("board_s_late", { n: late.length, d: span(t, worst) }) : t("ot_missing", { n: late.length }), red: true })
+    parts.push({ shape: "late", text: t("board_s_late", { n: late.length, p: num(late.reduce((n, x) => n + stake(x), 0)) }), red: true })
   }
   if (full.length) parts.push({ shape: "full", text: t("board_s_full", { n: full.length, p: num(full.reduce((n, x) => n + (x.left_behind ?? 0), 0)) }), red: true })
   if (tight) parts.push({ shape: "tight", text: t("board_s_tight", { n: tight }) })

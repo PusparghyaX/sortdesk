@@ -3,7 +3,7 @@
 // The assistant's sessions as a list in the menu sheet, for screens below 1024 px (from there up they
 // are picked in the assistant panel's title).
 // The sheet also carries the controls the status bar has no room for on a phone.
-import { ArrowRightLeft, FileText, MessageSquare, Moon, Plus, Sun } from "lucide-react"
+import { ArrowRightLeft, FileText, ListChecks, MessageSquare, Moon, Plus, Sun, Truck } from "lucide-react"
 import { useTheme } from "next-themes"
 import { useAgent } from "@/components/AgentChat"
 import { useAsOf } from "@/lib/as-of"
@@ -12,7 +12,7 @@ import { useI18n } from "@/lib/i18n"
 import { useLayout } from "@/lib/layout"
 import { cx, focusRing } from "@/lib/utils"
 
-const kindIcon = { ask: MessageSquare, moves: ArrowRightLeft, summary: FileText } as const
+const kindIcon = { ask: MessageSquare, moves: ArrowRightLeft, summary: FileText, order: Truck, first: ListChecks } as const
 
 /** The same sessions as a list, for the menu sheet on a phone. */
 export function SessionLinks() {

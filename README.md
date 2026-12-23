@@ -158,6 +158,20 @@ was confirmed can no longer be confirmed. Loading data again ends the effect of 
 move; restart the app afterwards so that no older suggestion is still waiting. A database
 created before confirmed moves existed needs one `make data-demo && make kpi`.
 
+### Orders for one truck
+
+A truck that will leave parcels behind can be opened on the board, or named in the chat, and given an
+order: sort its parcels first, hold it for 10, 20 or 30 minutes, or ask for an extra truck. Each says how
+many parcels miss the truck without it and with it, and the one that helps most comes first
+(`GET /api/trucks/<id>/orders`). How many will miss counts the parcels in front of each one in line at the
+pace of the last quarter of an hour (`tools.will_miss`). Sorting a truck first helps only what is already on the floor, and
+while the sorter is down nothing is promised. The message waits for the lead like a staffing plan does.
+
+The data is recorded, so nobody on the floor carries an order out. The page that gave it shows what it should
+bring instead: `POST /api/outcome` replays the orders over the recorded floor (`outcome.py`), and what will miss
+each truck, the queue and the pace change from then on. It is an estimate and nothing is written; the assistant's
+answers and LINE go on reading the record, and the page says so under an answer.
+
 ## End-of-shift summary
 
 The button "สรุปปลายกะ" (or `GET /api/summary?as_of=...`) summarises the shift running at
@@ -170,6 +184,14 @@ minutes in the three hours before cut-off (five or more), parcels still waiting 
 at cut-off, and a truck packed so full that loading took longer. People fewer than the labour plan are
 listed for the shift. When none applies it says
 the data does not give a cause. `tests/test_summary.py` checks the numbers against the raw scans.
+
+## Handover
+
+The page "ส่งกะ" (`/handover/`, from `GET /api/handover?as_of=...`) is one shift for the lead who takes over:
+its figures beside the same shift a day earlier, every truck that left parcels behind or left late, what waits
+on the floor, the next trucks that will miss parcels, who did not come in, what was ordered, and a note that is
+kept on that computer. Earlier shifts are a step back. It prints on A4, copies as text and downloads as a CSV
+table with every truck. In the first hour of a shift it opens at the one that has just ended.
 
 ## The agent
 

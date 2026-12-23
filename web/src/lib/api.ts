@@ -1,5 +1,7 @@
 // Shapes of what the FastAPI app returns (app/sortdesk_app/api.py, summary.py).
 
+import type { Given } from "@/lib/given";
+
 export type Trip = {
   trip_id: number;
   hub_en: string;
@@ -8,6 +10,8 @@ export type Trip = {
   promised: number;
   not_arrived: number;
   waiting_sort: number;
+  /** of those, the ones the line does not reach by the cut-off; null while the sorter is stopped */
+  will_miss?: number | null;
   sorted: number;
   /** the desk's estimate (tools.on_time): full means more parcels for its destination than it holds */
   on_time: OnTime;
@@ -15,6 +19,8 @@ export type Trip = {
   /** null-ish when the database has no truck capacity */
   capacity?: number;
   left_behind?: number;
+  /** parcels that would miss it without and with the orders confirmed here (lib/outcome.ts) */
+  outcome?: { before: number | null; after: number | null };
 };
 export type OnTime = "late" | "tight" | "ok" | "done" | "short" | "stopped" | "full";
 
@@ -59,6 +65,32 @@ export type Moves = {
   draft: string | null;
 };
 
+export type OrderKind = "rush" | "hold" | "extra";
+/** What the lead could order for one truck: parcels that stay behind without it and with it. */
+export type OrderChoice = { kind: OrderKind; minutes: number; before: number; after: number; slows: number; /** false while the sorter is stopped */ known: boolean };
+export type Order = OrderChoice & {
+  as_of: string;
+  trip_id: number;
+  hub_th: string;
+  hub_en: string;
+  cutoff: string;
+  /** of a hold: what stays behind for each number of minutes on offer */
+  options: Record<string, number>;
+  text: string;
+  source: string;
+};
+export type OrderReply = { order: Order; thread_id: string; draft: string };
+type OrderAsk = { kind: OrderKind; trip_id: number; as_of: string; minutes: number; lang: "th" | "en" };
+/** What was on screen when the lead decided, so that a server that restarted can work it out again. */
+export type Seen = { draft: string; as_of: string; lang: "th" | "en"; order?: OrderAsk };
+export type Said = { question: string; answer: string };
+/** How the confirmed orders should leave the trucks still here: an estimate (outcome.py). */
+export type Outcome = {
+  trucks: { trip_id: number; cutoff: string; missed: number | null }[];
+  boosts: { at: string; until: string; per_min: number }[];
+};
+export type Clock = { now: string; live: boolean; first: string; last: string };
+
 export type LateTruck = {
   trip_id: number;
   destination: string;
@@ -76,11 +108,13 @@ export type Summary = {
   received: number;
   dispatched: number;
   backlog: number;
+  /** of the backlog, sorted and waiting for its truck */
+  ready: number;
   queues: Record<string, number>;
   staffing_gaps: string[];
   late_trucks: LateTruck[];
   /** left with sorted parcels still on the floor, the most left behind first */
-  full_trucks: { destination: string; destination_en: string; departed_at: string; capacity: number; left_behind: number }[];
+  full_trucks: { trip_id: number; destination: string; destination_en: string; departed_at: string; capacity: number; left_behind: number }[];
   moves: Move[];
   confirmations: number;
   text: string;
@@ -88,8 +122,36 @@ export type Summary = {
   simulated: boolean;
 };
 
-export type Health = { first_cutoff: string; last_cutoff: string; simulated: boolean };
-export type OutboxRow = { message: string; sent_at: string | null };
+export type HandoverTruck = {
+  trip_id: number;
+  destination: string;
+  destination_en: string;
+  cutoff: string;
+  planned_departure: string;
+  departed_at: string | null;
+  capacity: number | null;
+  promised: number;
+  /** not sorted at its cut-off */
+  missed: number;
+  /** sorted in time, but the truck was full */
+  left_behind: number;
+  late_minutes: number;
+  causes: { text: string; source: string }[];
+};
+export type HandoverFigures = { received: number; dispatched: number; backlog: number; trucks: number; on_time: number; missed: number; left_behind: number };
+/** One shift for the lead who takes over (handover.py). */
+export type Handover = {
+  summary: Summary;
+  over: boolean;
+  figures: HandoverFigures;
+  /** the same shift, at the same time, a day earlier */
+  day_before: HandoverFigures | null;
+  trucks: HandoverTruck[];
+  next_trucks: Trip[];
+  at_doors: { trucks: number; parcels: number; since: string | null };
+};
+
+export type OutboxRow = { outbox_id: number; message: string; approved_at: string; sent_at: string | null };
 
 /** A refused call. `status` lets the page say why in its own language; the API's words are Thai. */
 export class ApiError extends Error {
@@ -114,17 +176,28 @@ const post = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+/** Fewer parcels than this left behind is a truck that cuts it close, not one that is lost. */
+const FEW = 10;
+const nearly = (x: Trip): Trip => (x.on_time === "late" && x.will_miss != null && x.will_miss < FEW ? { ...x, on_time: "tight" } : x);
+
 export const api = {
-  health: () => call<Health>("/api/health"),
-  ask: (question: string, as_of: string) => call<Answer>("/api/ask", post({ question, as_of })),
+  clock: () => call<Clock>("/api/clock"),
+  ask: (question: string, as_of: string, history: Said[]) => call<Answer>("/api/ask", post({ question, as_of, history })),
+  order: (ask: OrderAsk) => call<OrderReply>("/api/orders", post(ask)),
+  outcome: (as_of: string, given: Given) => call<Outcome>("/api/outcome", post({ as_of, ...given })),
+  choices: (trip_id: number, as_of: string) => call<OrderChoice[]>(`/api/trucks/${trip_id}/orders?as_of=${encodeURIComponent(as_of)}`),
   moves: (as_of: string, lang: "th" | "en") => call<Moves>("/api/moves", post({ as_of, lang })),
   plan: (as_of: string) => call<Plan>(`/api/plan?as_of=${encodeURIComponent(as_of)}`),
   causes: (trip_id: number, as_of: string, lang: "th" | "en") =>
     call<{ trip_id: number; causes: string[] }>(`/api/trucks/${trip_id}/causes?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
-  overview: (as_of: string) => call<Overview>(`/api/overview?as_of=${encodeURIComponent(as_of)}`),
+  overview: async (as_of: string) => {
+    const d = await call<Overview>(`/api/overview?as_of=${encodeURIComponent(as_of)}`);
+    return { ...d, trips: d.trips.map(nearly) };
+  },
   summary: (as_of: string, lang: "th" | "en") => call<Summary>(`/api/summary?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
-  decide: (threadId: string, approve: boolean) =>
-    call<{ status: string; outbox_id: number | null }>(`/api/approvals/${threadId}`, post({ approve })),
+  handover: (as_of: string, lang: "th" | "en") => call<Handover>(`/api/handover?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
+  decide: (threadId: string, approve: boolean, seen: Seen) =>
+    call<{ status: string; outbox_id: number | null }>(`/api/approvals/${threadId}`, post({ approve, seen })),
   outbox: () => call<OutboxRow[]>("/api/outbox"),
 };
 
@@ -143,6 +216,8 @@ export type Board = {
   waiting_yesterday: number
   planned_heads: Record<string, number>
   outages: Outage[]
+  /** parcels a minute the people moved here should add (lib/outcome.ts) */
+  boost?: number
   /** events of the shift to the second: [seconds after the shift start, count] */
   ticks: Record<"arrive" | "unload" | "induct" | "sort" | "depart", [number, number][]>
   /** waiting to be sorted every 5 minutes through the whole of the same shift yesterday */

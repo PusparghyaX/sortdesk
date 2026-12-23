@@ -4,9 +4,13 @@
 // the one that saves the most first, each with what it is worth and a button. Shown in the assistant until
 // a conversation starts, and at the top of the page on a phone.
 import { ArrowRight } from "lucide-react"
+import { usePathname, useRouter } from "next/navigation"
+import { useState } from "react"
 import { Button } from "@/components/Button"
 import { useAgent } from "@/components/AgentChat"
+import { Sent } from "@/components/Decide"
 import { Mascot } from "@/components/Mascot"
+import { behind, span, stake } from "@/components/board/shared"
 import type { Trip } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { briefing, isCalm, type Briefing as Found } from "@/lib/briefing"
@@ -14,6 +18,9 @@ import { useDeskUi } from "@/lib/desk-ui"
 import { hhmm, minutesBetween, num, localInput } from "@/lib/format"
 import { duration, useI18n, type Key } from "@/lib/i18n"
 import { useLayout } from "@/lib/layout"
+import { saved } from "@/lib/outcome"
+import { useChoices } from "@/lib/use-choices"
+import { useOutbox } from "@/lib/outbox"
 import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
@@ -22,7 +29,7 @@ type T = ReturnType<typeof useI18n>["t"]
 /** The one sentence that says how the shift stands. The title bar shows it too while the assistant is closed. */
 export function headline(b: Found, t: T): string {
   if (b.sorter) return t(b.sorter.state === "slow" ? "br_h_slow" : "br_h_down", { d: duration(t, Math.max(1, b.sorter.minutes)) })
-  if (b.late.length) return t("br_h_late", { n: b.late.length })
+  if (b.late.length) return t("br_h_late", { n: b.late.length, p: num(b.late.reduce((n, x) => n + stake(x), 0)) })
   if (b.full.length) return t("br_h_full", { n: b.full.length })
   return t("br_h_calm")
 }
@@ -36,10 +43,15 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
   const { t, lang } = useI18n()
   const { data } = useOverview()
   const { playing } = useAsOf()
-  const { ask, act } = useAgent()
+  const { ask, act, order, ordered } = useAgent()
   const { setBoard, setPreview } = useDeskUi()
   const { showChat } = useLayout()
+  const router = useRouter()
+  const onDesk = usePathname() === "/"
   const b = useBriefing()
+  // a truck that has its order is no longer the next thing to decide
+  const worst = b?.late.find((x) => !ordered.has(x.trip_id))
+  const best = useChoices(worst?.trip_id, data?.as_of ?? "")?.[0]
   if (!data || !b) return null
 
   const hub = (x: Trip) => (lang === "th" ? x.hub_th : x.hub_en)
@@ -49,9 +61,77 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
     run()
     showChat()
   }
-  const worst = b.late[0]
+  const full = b.full.filter((x) => !ordered.has(x.trip_id))
   const askWhy = (x: Trip) =>
     then(() => ask(t("board_q_why", { hub: hub(x), at: hhmm(x.cutoff), state: t(x.on_time === "full" ? "board_q_full" : "board_q_late") })))
+  // what gets the most parcels away comes first
+  const lost = (list: Trip[]) => list.reduce((n, x) => n + stake(x), 0)
+  const todo: { worth: number; item: React.ReactNode }[] = []
+  if (b.moves && !b.sorter) {
+    const plan = b.moves
+    todo.push({
+      worth: plan.missed_before - plan.missed_after,
+      item: (
+        <Item
+          key="move"
+          title={t("br_move", { n: plan.moves.reduce((n, m) => n + m.people, 0), to: t(`stage_${plan.moves[0].to_role}` as Key) })}
+          onHover={(on) => setPreview(on ? plan.moves : null)}
+        >
+          <p>
+            {t("br_move_worth", { until: hhmm(plan.until) })} <s className="text-faint decoration-1">{num(plan.missed_before)}</s>{" "}
+            <strong className="font-semibold text-ink">{t("parcels_n", { n: num(plan.missed_after) })}</strong>
+          </p>
+          <Button className="mt-2.5 w-full" onClick={then(() => act("moves", localInput(plan.as_of)))}>
+            {t("al_move")}
+          </Button>
+        </Item>
+      ),
+    })
+  }
+  if (worst)
+    todo.push({
+      worth: b.sorter ? 0 : stake(worst),
+      item: (
+        <Item key="worst" title={t(b.sorter ? "br_worst_waiting" : "br_worst", { hub: hub(worst), at: hhmm(worst.cutoff) })}>
+          <p>
+            {t(b.sorter ? "br_worst_wait" : "br_worst_left", { n: num(stake(worst)), all: num(worst.promised) })}
+            {!b.sorter && worst.sorted_by && ` ${t("br_worst_late", { d: span(t, Math.max(1, behind(worst))) })}`}
+          </p>
+          <div className="mt-2.5 flex gap-2">
+            {best && (
+              <Button className="flex-1" variant={todo.length ? "secondary" : "primary"} onClick={then(() => order(best.kind, worst))}>
+                {t(`od_${best.kind}`)}
+              </Button>
+            )}
+            <Button className="flex-1" variant="secondary" onClick={askWhy(worst)}>
+              {t("al_why")}
+            </Button>
+          </div>
+        </Item>
+      ),
+    })
+  if (full.length)
+    todo.push({
+      worth: lost(full),
+      item: (
+        <Item key="full" title={t("br_full", { n: full.length })}>
+          <ul className="flex flex-col">
+            {full.slice(0, 3).map((x) => (
+              <li key={x.trip_id} className="flex items-center justify-between gap-3">
+                <span className="min-w-0">
+                  <span className="text-ink">
+                    {hub(x)} {hhmm(x.cutoff)}
+                  </span>
+                  <span className="block text-xs text-faint">{t("br_full_row", { left: num(stake(x)), cap: num(x.capacity ?? 0) })}</span>
+                </span>
+                <TextButton onClick={then(() => order("extra", x))}>{t("od_extra")}</TextButton>
+              </li>
+            ))}
+          </ul>
+        </Item>
+      ),
+    })
+  todo.sort((x, y) => y.worth - x.worth)
   const nextTruck = [...data.trips].sort((a, z) => a.cutoff.localeCompare(z.cutoff))[0]
   const nextIn = data.inbound.find((x) => !x.arrived_at)
 
@@ -80,66 +160,14 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
       </div>
 
       <ol aria-label={t("br_list")} className="mt-4 flex flex-col divide-y divide-line">
-        {b.moves && !b.sorter && (
-          <Item
-            title={t("br_move", { n: b.moves.moves.reduce((n, m) => n + m.people, 0), to: t(`stage_${b.moves.moves[0].to_role}` as Key) })}
-            onHover={(on) => setPreview(on ? b.moves!.moves : null)}
-          >
-            <p>
-              {t("br_move_worth", { until: hhmm(b.moves.until) })}{" "}
-              <s className="text-faint decoration-1">{num(b.moves.missed_before)}</s>{" "}
-              <strong className="font-semibold text-ink">{t("parcels_n", { n: num(b.moves.missed_after) })}</strong>
-            </p>
-            <Button className="mt-2.5 w-full" onClick={then(() => act("moves", b.moves ? localInput(b.moves.as_of) : undefined))}>
-              {t("al_move")}
-            </Button>
-          </Item>
-        )}
-        {worst && (
-          <Item title={t(b.late.length > 1 ? "br_worst" : "br_worst_one", { hub: hub(worst), at: hhmm(worst.cutoff) })}>
-            <p>
-              {t("br_worst_left", { n: num(worst.waiting_sort), all: num(worst.promised) })}
-              {!b.sorter && worst.sorted_by && ` ${t("br_worst_late", { d: duration(t, Math.max(1, minutesBetween(worst.cutoff, worst.sorted_by))) })}`}
-            </p>
-            {b.moves && !b.sorter ? (
-              <TextButton onClick={askWhy(worst)}>{t("al_why")}</TextButton>
-            ) : (
-              <div className="mt-2.5 flex gap-2">
-                <Button className="flex-1" onClick={askWhy(worst)}>
-                  {t("al_why")}
-                </Button>
-                <Button className="flex-1" variant="secondary" onClick={then(() => act("moves", b.moves ? localInput(b.moves.as_of) : undefined))}>
-                  {t("al_move")}
-                </Button>
-              </div>
-            )}
-          </Item>
-        )}
-        {b.full.length > 0 && (
-          <Item title={t("br_full", { n: b.full.length })}>
-            <ul>
-              {b.full.slice(0, 3).map((x) => (
-                <li key={x.trip_id} className="flex justify-between gap-3">
-                  <span className="truncate">
-                    {hub(x)} {hhmm(x.cutoff)}
-                  </span>
-                  <span className="shrink-0">{t("br_full_row", { left: num(x.left_behind ?? 0), cap: num(x.capacity ?? 0) })}</span>
-                </li>
-              ))}
-            </ul>
-            {b.late.length ? (
-              <p className="mt-1 text-faint">{t("br_s_full")}</p>
-            ) : (
-              <TextButton onClick={askWhy(b.full[0])}>{t("al_why")}</TextButton>
-            )}
-          </Item>
-        )}
+        {todo.map((x) => x.item)}
         {b.doors && (
           <Item title={t("br_doors", { n: b.doors.trucks })}>
             <p>{t("br_doors_more", { parcels: num(b.doors.parcels), d: duration(t, b.doors.minutes) })}</p>
             <TextButton
               onClick={() => {
                 setBoard("in")
+                if (!onDesk) router.push("/")
                 document.getElementById("trips")?.scrollIntoView({ block: "nearest", behavior: "smooth" })
               }}
             >
@@ -150,6 +178,37 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
         {calm && nextTruck && <Item title={t("br_next_out", { hub: hub(nextTruck), at: hhmm(nextTruck.cutoff) })} />}
         {calm && nextIn && <Item title={t(minutesBetween(nextIn.planned_arrival, data.as_of) > 0 ? "br_next_in_late" : "br_next_in", { at: hhmm(nextIn.planned_arrival), n: num(nextIn.parcel_count) })} />}
       </ol>
+      <Ordered />
+    </section>
+  )
+}
+
+const FEW_ROWS = 3
+
+/** What has been confirmed this shift and whether it has gone out, the newest first. */
+function Ordered() {
+  const { t } = useI18n()
+  const rows = useOutbox()
+  const { data } = useOverview()
+  const got = data ? saved(data) : 0
+  const [all, setAll] = useState(false)
+  if (!rows.length && !got) return null
+  return (
+    <section id="ordered" className="border-t border-line pt-3.5">
+      <h3 className="text-sm font-medium leading-[22px] text-ink">{t("sent_title")}</h3>
+      {got > 0 && (
+        <p id="orders-effect" className="num text-[13px] leading-5 text-mute">
+          {t("out_saved")} <strong className="font-semibold text-ink">{t("parcels_n", { n: num(got) })}</strong>
+        </p>
+      )}
+      <ul className="mt-1.5 flex flex-col gap-2">
+        {rows.slice(0, all ? undefined : FEW_ROWS).map((r) => (
+          <li key={r.outbox_id}>
+            <Sent id={r.outbox_id} message={r.message} />
+          </li>
+        ))}
+      </ul>
+      {!all && rows.length > FEW_ROWS && <TextButton onClick={() => setAll(true)}>{t("sent_more", { n: rows.length })}</TextButton>}
     </section>
   )
 }

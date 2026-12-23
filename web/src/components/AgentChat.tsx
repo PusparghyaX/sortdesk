@@ -2,27 +2,33 @@
 
 // The assistant, in sessions the way Claude keeps them: each session is one conversation, picked from
 // the panel's title (past sessions, a new one), kept in this browser so a reload does not lose it.
-// Before anyone asks, it shows what it has found by itself (Briefing). A question about moving people gets
-// the staffing plan with its confirm button, and one asking for a summary gets the end-of-shift summary;
-// anything else is a free question.
+// Before anyone asks, it shows what it has found by itself (Briefing), and the page always opens there. A
+// question about moving people gets the staffing plan with its confirm button, an order for a truck its card,
+// "what first" the briefing, and one asking for a summary the end-of-shift summary; anything else is a free
+// question, sent with what was said before it.
 import { ArrowUp, ChevronDown, Plus, RotateCw, X } from "lucide-react"
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
-import { Briefing } from "@/components/desk/Briefing"
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
+import type { Decision } from "@/components/Decide"
+import { Briefing, headline, useBriefing } from "@/components/desk/Briefing"
 import { Mascot } from "@/components/Mascot"
 import { MovePlan } from "@/components/MovePlan"
+import { OrderCard } from "@/components/OrderCard"
 import { OUTBOX_CHANGED } from "@/lib/events"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/Popover"
-import { api, type Answer, type Moves, type Summary } from "@/lib/api"
+import { api, type Answer, type Moves, type OrderKind, type OrderReply, type Said, type Summary, type Trip } from "@/lib/api"
 import { why } from "@/lib/why"
 import { useAsOf } from "@/lib/as-of"
 import { useDeskUi } from "@/lib/desk-ui"
 import { clockMinutes, hhmm, localInput, num } from "@/lib/format"
-import { useI18n, type Key } from "@/lib/i18n"
+import { useI18n, type Key, type Lang } from "@/lib/i18n"
+import { HOLD, intent } from "@/lib/intent"
+import { giveMoves, giveOrder, givenBy, useGiven } from "@/lib/given"
 import { useLayout, useWide } from "@/lib/layout"
 import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
-type Kind = "ask" | "moves" | "summary"
+type Kind = "ask" | "moves" | "summary" | "order" | "first"
+type OrderFor = { kind: OrderKind; trip_id: number; minutes: number }
 type Turn = {
   id: string
   kind: Kind
@@ -31,9 +37,18 @@ type Turn = {
   answer?: Answer
   moves?: Moves
   summary?: Summary
+  /** the order asked for, and what came back */
+  wish?: OrderFor
+  order?: OrderReply
+  /** how the shift stood when "what first" was asked */
+  stood?: string
+  /** orders counted on the page when it was asked: the answer itself reads the recorded floor */
+  plain?: boolean
+  lang?: Lang
   error?: string
-  /** what the lead decided on the draft, once they have */
+  /** what the lead decided on the draft, once they have, and the message it became */
   decided?: string
+  outboxId?: number
 }
 export type Session = { id: string; title: string; kind: Kind; turns: Turn[]; at?: number }
 
@@ -46,20 +61,32 @@ type Agent = {
   ask: (text: string) => void
   /** `at` is the moment to ask about, when it is not the one on the clock */
   act: (kind: "moves" | "summary", at?: string) => void
-  decide: (turnId: string, decision: "confirmed" | "cancelled" | "refused") => void
+  /** what has been confirmed for each truck in this browser */
+  ordered: Map<number, OrderKind[]>
+  order: (kind: OrderKind, trip: Trip, minutes?: number, text?: string) => void
+  /** works the order of a turn out again, for now or for another number of minutes */
+  redo: (turn: Turn, minutes?: number) => void
+  decide: (turnId: string, decision: Decision, outboxId?: number) => void
 }
 const AgentContext = createContext<Agent | null>(null)
 
-const intent = (q: string): Kind =>
-  /ย้าย|โยก|\bmove/i.test(q) ? "moves" : /สรุป|summar|sum up/i.test(q) ? "summary" : "ask"
 /** a plan asked for with a number of people or a station of its own */
 const OWN_WISH = /\d+\s*(คน|people|person)|(ไป|จาก)\s*(ขนลง|ป้อน|คัดมือ|ขึ้นรถ)|\b(to|from) (unload|induct|manual|load)/i
 const STORE = "sortdesk.sessions"
+/** how much of a conversation goes with the next question */
+const TURNS_SENT = 3
+const said = (x: Turn): string => x.answer?.text ?? x.order?.draft ?? x.moves?.text ?? x.summary?.text ?? x.stood ?? ""
+const before = (s: Session | null): Said[] =>
+  (s?.turns ?? [])
+    .filter((x) => x.status === "done" && said(x))
+    .slice(-TURNS_SENT)
+    .map((x) => ({ question: x.q.slice(0, 500), answer: said(x).slice(0, 1500) }))
 const uid = () => Math.random().toString(36).slice(2, 10)
 
 export function AgentProvider({ children }: { children: React.ReactNode }) {
   const { asOf, setHold } = useAsOf()
   const { data } = useOverview()
+  const found = useBriefing()
   const { setSettled } = useDeskUi()
   const { chat, sheet } = useLayout()
   const wide = useWide()
@@ -70,18 +97,17 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORE) ?? "null") as { sessions: Session[]; active: string | null } | null
+      const saved = JSON.parse(localStorage.getItem(STORE) ?? "null") as { sessions: Session[] } | null
       if (saved?.sessions?.length) {
         // a reload cuts off any answer still on its way
         setSessions(saved.sessions.map((s) => ({ ...s, turns: s.turns.filter((x) => x.status !== "loading") })))
-        setActiveId(saved.active)
       }
     } catch {}
     loaded.current = true
   }, [])
   useEffect(() => {
-    if (loaded.current) localStorage.setItem(STORE, JSON.stringify({ sessions, active: activeId }))
-  }, [sessions, activeId])
+    if (loaded.current) localStorage.setItem(STORE, JSON.stringify({ sessions }))
+  }, [sessions])
 
   const active = sessions.find((s) => s.id === activeId) ?? null
 
@@ -92,17 +118,22 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
   // The clock waits while the lead reads a plan asked for in this visit: played on, the plan would be too old
   // to confirm in seconds. Once it is decided, dropped or out of sight, the shift goes on.
   const asked = useRef(new Set<string>())
-  const open = lastPlan(active)
+  const open = active?.turns.filter((x) => x.kind === "moves" || x.kind === "order").at(-1)
+  const draft = open?.moves?.draft ? open.moves : open?.order?.order
   const reading = wide ? chat === "open" : sheet === "chat"
   const waits =
-    reading && open?.kind === "moves" && asked.current.has(open.id) && (open.status === "loading" || (!!open.moves?.draft && !open.decided && !isOld(open.moves, asOf))) ? open.id : null
+    reading && open && asked.current.has(open.id) && (open.status === "loading" || (!!draft && !open.decided && !isOld(draft, asOf))) ? open.id : null
   useEffect(() => setHold(!!waits), [waits, setHold])
 
+  const counts = useRef(false)
   const start = useCallback(
-    (kind: Kind, q: string, title: string, at = asOf) => {
+    (kind: Kind, q: string, title: string, at = asOf, wish?: OrderFor) => {
       const tid = uid()
       asked.current.add(tid)
-      const turn: Turn = { id: tid, kind, q, status: "loading" }
+      const now = kind === "first" // the briefing is already on the page
+      const turn: Turn = { id: tid, kind, q, lang, wish, plain: kind !== "first" && counts.current, status: now ? "done" : "loading" }
+      if (now && found) turn.stood = t("first_old", { at: at.slice(11, 16), what: headline(found, t) })
+      const history = before(sessions.find((s) => s.id === activeId) ?? null)
       let sid = activeId
       if (!sid || !sessions.some((s) => s.id === sid)) {
         sid = uid()
@@ -113,13 +144,29 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         // an empty session takes its name from its first question
         setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, title: s.turns.length ? s.title : title, turns: [...s.turns, turn] })))
       }
-      const run = kind === "ask" ? api.ask(q, at) : kind === "moves" ? api.moves(at, lang) : api.summary(at, lang)
+      if (now) return
+      const run = wish ? api.order({ ...wish, as_of: at, lang }) : kind === "ask" ? api.ask(q, at, history) : kind === "moves" ? api.moves(at, lang) : api.summary(at, lang)
       run
         .then((data) => patch(sid!, tid, { status: "done", [kind === "ask" ? "answer" : kind]: data }))
         .catch((e: Error) => patch(sid!, tid, { status: "error", error: why(e, t) }))
     },
-    [activeId, sessions, asOf, patch, lang, t],
+    [activeId, sessions, asOf, found, patch, lang, t],
   )
+
+  const given = useGiven()
+  const counted = useMemo(() => givenBy(given, asOf ? `${asOf}:00+07:00` : ""), [given, asOf])
+  useEffect(() => {
+    counts.current = counted.orders.length + counted.moves.length > 0
+  }, [counted])
+  const ordered = useMemo(() => {
+    const by = new Map<number, OrderKind[]>()
+    for (const o of counted.orders) by.set(o.trip_id, [...(by.get(o.trip_id) ?? []), o.kind])
+    return by
+  }, [counted])
+  const order: Agent["order"] = (kind, trip, minutes = HOLD, text) => {
+    const q = text ?? t(`od_q_${kind}`, { hub: lang === "th" ? trip.hub_th : trip.hub_en, at: hhmm(trip.cutoff) })
+    start("order", q, short(q), asOf, { kind, trip_id: trip.trip_id, minutes })
+  }
 
   const value: Agent = {
     sessions,
@@ -130,8 +177,24 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       setSessions((all) => all.filter((s) => s.id !== id))
       if (id === activeId) setActiveId(null)
     },
-    // the composer has no buttons for the two actions: asking in words is enough
-    ask: (text) => start(intent(text), text, text.length > 24 ? `${text.slice(0, 23)}…` : text),
+    // the composer has no buttons for the actions: asking in words is enough
+    ask: (text) => {
+      const wish = intent(text, data?.trips ?? [])
+      if (wish.kind === "order") order(wish.order, wish.trip, wish.minutes, text)
+      else start(wish.kind, text, short(text))
+    },
+    ordered,
+    order,
+    redo: (turn, minutes) => {
+      if (!active || !turn.wish) return
+      const sid = active.id
+      const wish = { ...turn.wish, minutes: minutes ?? turn.wish.minutes }
+      patch(sid, turn.id, { wish, status: "loading", decided: undefined, lang })
+      api
+        .order({ ...wish, as_of: asOf, lang })
+        .then((got) => patch(sid, turn.id, { status: "done", order: got }))
+        .catch((e: Error) => patch(sid, turn.id, { status: "error", order: undefined, error: why(e, t) }))
+    },
     act: (kind, at = asOf) =>
       start(
         kind,
@@ -139,10 +202,18 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         t(kind === "moves" ? "title_moves" : "title_summary", { at: at.slice(11, 16) }),
         at,
       ),
-    decide: (turnId, decision) => {
-      if (active) patch(active.id, turnId, { decided: decision })
-      const moves = active?.turns.find((x) => x.id === turnId)?.moves?.moves
-      if (decision === "confirmed" && moves) setSettled({ moves, on: data })
+    decide: (turnId, decision, outboxId) => {
+      if (active) patch(active.id, turnId, { decided: decision, outboxId })
+      const turn = active?.turns.find((x) => x.id === turnId)
+      if (decision === "confirmed" && turn?.moves) {
+        const { moves, heads, queues, as_of } = turn.moves
+        setSettled({ moves, on: data })
+        giveMoves({ moves, heads, queues, at: as_of })
+      }
+      if (decision === "confirmed" && turn?.order) {
+        const { kind, trip_id, minutes, as_of } = turn.order.order
+        giveOrder({ kind, trip_id, minutes, at: as_of })
+      }
       window.dispatchEvent(new Event(OUTBOX_CHANGED))
     },
   }
@@ -154,6 +225,8 @@ export function useAgent(): Agent {
   if (!ctx) throw new Error("AgentProvider is missing")
   return ctx
 }
+
+const short = (text: string) => (text.length > 24 ? `${text.slice(0, 23)}…` : text)
 
 const chip =
   "inline-flex h-7 items-center gap-1.5 rounded-lg border border-line bg-raise px-2 text-[12px] text-mute transition-colors hover:border-faint hover:text-ink disabled:opacity-40"
@@ -318,21 +391,22 @@ function SummaryReport({ s }: { s: Summary }) {
 const PLAN_FRESH = 10
 /** Only the newest plan of a session can be decided. */
 const lastPlan = (s: Session | null) => s?.turns.filter((x) => x.kind === "moves").at(-1)
-const isOld = (m: Moves, asOf: string) => !!asOf && Math.abs(clockMinutes(asOf) - clockMinutes(localInput(m.as_of))) > PLAN_FRESH
+const isOld = (m: { as_of: string }, asOf: string) => !!asOf && Math.abs(clockMinutes(asOf) - clockMinutes(localInput(m.as_of))) > PLAN_FRESH
 
 function TurnView({ turn }: { turn: Turn }) {
   const { t } = useI18n()
   const { asOf } = useAsOf()
-  const { act, ask, decide, active } = useAgent()
+  const { lang } = useI18n()
+  const { act, ask, redo, decide, active } = useAgent()
   const a = turn.answer
   const m = turn.moves
   return (
     <div className="flex flex-col gap-4">
       <p className="ml-auto max-w-[88%] rounded-2xl rounded-br-md bg-grid px-3.5 py-2 text-sm leading-[22px] text-ink">{turn.q}</p>
-      {turn.status === "loading" ? (
+      {turn.status === "loading" && !turn.order ? (
         <p role="status" className="flex items-center gap-2.5 text-[13px] text-mute">
           <Mascot className="size-8" state="thinking" />
-          {t(`think_${turn.kind}`)}
+          {t(`think_${turn.kind === "first" ? "ask" : turn.kind}`)}
         </p>
       ) : turn.status === "error" ? (
         <div role="alert" className="text-sm leading-[22px] text-ink">
@@ -340,7 +414,7 @@ function TurnView({ turn }: { turn: Turn }) {
           <button
             type="button"
             className={cx("-ml-2 mt-1 inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium hover:bg-hover", focusRing)}
-            onClick={() => (turn.kind === "ask" ? ask(turn.q) : act(turn.kind))}
+            onClick={() => (turn.kind === "order" ? redo(turn) : turn.kind === "moves" || turn.kind === "summary" ? act(turn.kind) : ask(turn.q))}
           >
             <RotateCw className="size-3.5 text-faint" aria-hidden="true" />
             {t("retry")}
@@ -348,13 +422,29 @@ function TurnView({ turn }: { turn: Turn }) {
         </div>
       ) : a ? (
         <p className={cx("num whitespace-pre-line text-sm leading-6", a.kind === "answer" ? "text-ink" : "text-mute")}>{a.text}</p>
+      ) : turn.kind === "first" ? (
+        active?.turns.at(-1) === turn ? <Briefing id="chat-briefing" /> : <p className="num text-sm leading-6 text-mute">{turn.stood}</p>
+      ) : turn.order ? (
+        <OrderCard
+          reply={turn.order}
+          lang={turn.lang ?? lang}
+          decided={turn.decided}
+          outboxId={turn.outboxId}
+          onDecided={(decision, id) => decide(turn.id, decision, id)}
+          stale={!turn.decided && isOld(turn.order.order, asOf)}
+          busy={turn.status === "loading"}
+          onAgain={() => redo(turn)}
+          onMinutes={(n) => redo(turn, n)}
+        />
       ) : m ? (
         <>
           {OWN_WISH.test(turn.q) && m.moves.length > 0 && <p className="text-[13px] leading-5 text-mute">{t("mp_own")}</p>}
           <MovePlan
             plan={m}
+            lang={turn.lang ?? lang}
             decided={turn.decided}
-            onDecided={(decision) => decide(turn.id, decision)}
+            outboxId={turn.outboxId}
+            onDecided={(decision, id) => decide(turn.id, decision, id)}
             stale={!turn.decided && (isOld(m, asOf) || lastPlan(active) !== turn)}
             onAgain={() => act("moves")}
           />
@@ -362,6 +452,7 @@ function TurnView({ turn }: { turn: Turn }) {
       ) : turn.summary ? (
         <SummaryReport s={turn.summary} />
       ) : null}
+      {turn.plain && turn.status === "done" && a?.kind !== "out_of_scope" && <p className="-mt-2 text-xs leading-[18px] text-faint">{t("out_plain")}</p>}
     </div>
   )
 }

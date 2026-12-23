@@ -3,11 +3,14 @@
 // What a truck's row opens to: where it stands, in words first, then the count, then why.
 import { Close } from "@radix-ui/react-popover"
 import { useCallback, useEffect, useState } from "react"
+import { useAgent } from "@/components/AgentChat"
 import { api, type InboundTruck, type LoadingTruck, type OnTime, type Trip } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
+import { useLayout } from "@/lib/layout"
+import { useChoices } from "@/lib/use-choices"
 import { cx, focusRing } from "@/lib/utils"
-import { behind, duration, hubOf, Mark, shapeOf, span, STATE_WORD, timeLeft, type Shape } from "./shared"
+import { behind, duration, hubOf, Mark, shapeOf, span, stake, STATE_WORD, timeLeft, type Shape } from "./shared"
 
 type Fact = { label: string; value: number; fill?: string; strong?: boolean }
 
@@ -106,6 +109,55 @@ function Causes({ tripId, asOf }: { tripId: number; asOf: string }) {
   )
 }
 
+/** What the lead can order for the truck, each with what stays behind after it. The first helps most. */
+function Orders({ trip, asOf }: { trip: Trip; asOf: string }) {
+  const { t } = useI18n()
+  const { order, ordered } = useAgent()
+  const given = ordered.get(trip.trip_id)
+  const { showChat } = useLayout()
+  const all = useChoices(trip.trip_id, asOf)
+  // what was ordered is not offered again, and an extra truck leaves nothing to order
+  const got = given?.includes("extra") ? [] : all && all.filter((c) => !given?.includes(c.kind))
+  return (
+    <div id="truck-orders" className="mt-4" aria-busy={!got}>
+      <h4 className="text-[12px] leading-[18px] text-mute">{given ? t("od_given", { what: given.map((k) => t(`od_${k}`)).join(", ") }) : t("od_title")}</h4>
+      {!got ? (
+        <div aria-hidden="true" className="mt-1.5 flex flex-col gap-1.5">
+          {[0, 1, 2].map((i) => (
+            <span key={i} className="h-9 rounded-[10px] bg-grid" />
+          ))}
+        </div>
+      ) : got.length === 0 ? (
+        !given && <p className="mt-0.5 text-[13px] leading-5 text-mute">{t("od_none")}</p>
+      ) : (
+        <ul className="mt-1.5 flex flex-col gap-1.5">
+          {got.map((c, i) => (
+            <li key={c.kind}>
+              <Close
+                onClick={() => {
+                  order(c.kind, trip, c.minutes || undefined)
+                  showChat()
+                }}
+                className={cx(
+                  "num flex h-9 w-full items-center justify-between gap-3 rounded-[10px] px-3 text-[13px] font-medium transition-opacity duration-[120ms] hover:opacity-80 max-md:h-11",
+                  i === 0 && !given ? "bg-[var(--acc-bg)] text-[var(--acc-ink)]" : "bg-grid text-ink",
+                  focusRing,
+                )}
+              >
+                <span>
+                  {t(`od_${c.kind}`)}
+                  {c.kind === "hold" && ` ${t("od_min", { n: c.minutes })}`}
+                </span>
+                <span className={cx("font-normal", (i > 0 || given) && "text-mute")}>{given ? "" : !c.known ? t("od_unknown_short") : c.after ? t("od_left", { n: num(c.after) }) : t("od_left_none")}</span>
+              </Close>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 const ASK_STATE: Partial<Record<OnTime, Key>> = { late: "board_q_late", full: "board_q_full", tight: "board_q_tight", short: "board_q_short" }
 
 export function TripDetail({ trip: x, asOf, onAsk }: { trip: Trip; asOf: string; onAsk: (question: string) => void }) {
@@ -114,10 +166,13 @@ export function TripDetail({ trip: x, asOf, onAsk }: { trip: Trip; asOf: string;
   const at = hhmm(x.cutoff)
   const state = ASK_STATE[x.on_time]
   const over = x.on_time === "full" ? (x.left_behind ?? 0) : 0
+  const miss = x.on_time === "late" ? Math.min(x.waiting_sort, stake(x)) : 0
   const bad = x.on_time === "late" || x.on_time === "full"
 
+  const out = x.outcome
   let say: string
-  if (x.on_time === "full") say = t("board_full_say")
+  if (out) say = out.after === null ? t("out_unknown") : t("out_say", { before: num(out.before ?? x.waiting_sort), after: num(out.after) })
+  else if (x.on_time === "full") say = t("board_full_say")
   else if (x.on_time === "stopped") say = t("board_cant_tell")
   else if (x.sorted_by) {
     const d = behind(x)
@@ -127,7 +182,8 @@ export function TripDetail({ trip: x, asOf, onAsk }: { trip: Trip; asOf: string;
 
   const facts: Fact[] = [
     { label: t("board_f_sorted"), value: x.sorted, fill: "var(--faint)" },
-    { label: t("board_f_wait"), value: x.waiting_sort, fill: x.on_time === "late" ? "var(--red)" : "var(--ink)", strong: x.on_time !== "full" && x.waiting_sort > 0 },
+    ...(miss > 0 ? [{ label: t("board_f_miss"), value: miss, fill: "var(--red)", strong: true }] : []),
+    { label: t(miss > 0 ? "board_f_wait_ok" : "board_f_wait"), value: x.waiting_sort - miss, fill: "var(--ink)" },
   ]
   if (x.not_arrived > 0) facts.push({ label: t("board_f_away"), value: x.not_arrived, fill: "var(--past)" })
   if (x.capacity) facts.push({ label: t("board_f_cap"), value: x.capacity })
@@ -146,9 +202,10 @@ export function TripDetail({ trip: x, asOf, onAsk }: { trip: Trip; asOf: string;
       notch={x.on_time === "full" ? x.capacity : undefined}
     >
       {x.on_time !== "ok" && x.on_time !== "done" && <Causes tripId={x.trip_id} asOf={asOf} />}
+      {(stake(x) > 0 || out) && <Orders trip={x} asOf={asOf} />}
       <Close
         onClick={() => onAsk(state ? t("board_q_why", { hub, at, state: t(state) }) : t("board_q_will", { hub, at }))}
-        className={cx("mt-4 h-[36px] rounded-[10px] bg-[var(--acc-bg)] px-3 text-[13px] font-medium text-[var(--acc-ink)] transition-opacity duration-[120ms] hover:opacity-80 max-md:h-[44px]", focusRing)}
+        className={cx("-mx-1.5 mt-3 h-8 self-start rounded-md px-1.5 text-[13px] font-medium text-mute transition-colors duration-[120ms] hover:bg-hover hover:text-ink max-md:h-[44px]", focusRing)}
       >
         {t("board_ask")}
       </Close>

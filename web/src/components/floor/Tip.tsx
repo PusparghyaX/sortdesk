@@ -4,7 +4,7 @@
 // full it is, or what the people, parcels and machine of a station stand at. The same facts are in the
 // board and the station cards, so it is hidden from screen readers.
 import { useLayoutEffect, useRef, useState } from "react"
-import { doorName, doorNo, hubOf, Mark, shapeOf, span, STATE_WORD, timeLeft, type Shape } from "@/components/board/shared"
+import { doorName, doorNo, hubOf, Mark, shapeOf, span, stake, STATE_WORD, timeLeft, type Shape } from "@/components/board/shared"
 import type { Overview } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
@@ -33,7 +33,7 @@ function useTruckWords(data: Overview, key: string): TruckWords | null {
       when: `${t("board_cutoff", { at: hhmm(x.cutoff) })} · ${timeLeft(t, minutesBetween(asOf, x.cutoff))}`,
       load: x.capacity ? t("tip_ready", { n: num(x.sorted), of: num(x.capacity) }) : t("tip_sorted", { n: num(x.sorted), of: num(x.promised) }),
       fill: outFill(x.sorted, x.capacity) ?? x.sorted / Math.max(1, x.promised),
-      rest: [...some(x.waiting_sort, "tip_wait"), ...some(x.not_arrived, "tip_away"), ...some(x.on_time === "full" ? (x.left_behind ?? 0) : 0, "tip_over")],
+      rest: [...some(x.on_time === "late" ? stake(x) : 0, "tip_will_miss"), ...some(x.waiting_sort, "tip_wait"), ...some(x.not_arrived, "tip_away"), ...some(x.on_time === "full" ? (x.left_behind ?? 0) : 0, "tip_over")],
     }
 
   const l = data.loading.find((o) => truckKey("out", o.trip_id) === key)
