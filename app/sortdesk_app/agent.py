@@ -636,7 +636,10 @@ def _moves_text_en(when: str, moves: list[Move], behind: list[Behind], best: Pla
     if moves:
         text = f"{when} suggested: {_describe_moves(moves, 'en')}"
     elif best["missed_before"]:
-        text = f"{when} moving people would not help. About {best['missed_before']:,} parcels will miss trucks cutting off by {until}"
+        text = (
+            f"{when} moving people would not help. "
+            f"About {best['missed_before']:,} parcels will miss trucks cutting off by {until}"
+        )
     else:
         text = f"{when} nobody needs to move yet: every truck until {until} should get its parcels"
     if best["missed_before"] and moves:
