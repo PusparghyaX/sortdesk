@@ -191,4 +191,4 @@ the official `n8nio/n8n` image unchanged, with sortdesk's workflows and start sc
 
 <https://github.com/mrdoob/three.js>, MIT, Copyright © 2010-2026 three.js authors, used unchanged as an npm package for the 3D floor in `web/src/components/floor/`. The people, trucks and parcels on it are sortdesk's own, made in code.
 
-IBM Plex Sans Thai (Copyright © IBM Corp.) and Space Grotesk (Copyright The Space Grotesk Project Authors) are under the SIL Open Font License 1.1. The build downloads them from Google Fonts and serves them with the page.
+IBM Plex Sans Thai (Copyright © IBM Corp.) and Space Grotesk (Copyright The Space Grotesk Project Authors) are under the SIL Open Font License 1.1. They come as the npm packages `@fontsource/ibm-plex-sans-thai` and `@fontsource/space-grotesk` and are served with the page.

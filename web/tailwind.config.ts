@@ -31,7 +31,7 @@ const config: Config = {
         caution: "#b8924f",
       },
       fontFamily: {
-        sans: ["var(--font-thai)", "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: ['"IBM Plex Sans Thai"', "ui-sans-serif", "system-ui", "sans-serif"],
       },
       keyframes: {
         hide: {

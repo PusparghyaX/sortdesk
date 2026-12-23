@@ -81,7 +81,7 @@
   }
   /* the few large figures: the clock and the shift's totals */
   .fig {
-    font-family: var(--font-figure), var(--font-thai), sans-serif;
+    font-family: "Space Grotesk", "IBM Plex Sans Thai", sans-serif;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.015em;
   }
