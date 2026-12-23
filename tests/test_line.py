@@ -6,7 +6,7 @@ import hmac
 import json
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import httpx
 import psycopg
@@ -226,16 +226,12 @@ def test_a_line_question_is_answered_and_counted_for_that_line_user(client, monk
     assert r.json()["messages"][0]["altText"] == "รถไปเชียงใหม่เสี่ยงที่สุด ตัดรอบ 21:05"
 
 
-def test_the_demo_clock_replays_its_stretch_through_the_day(monkeypatch):
-    monkeypatch.setenv("SORTDESK_DEMO_LOOP", "2026-12-13T19:50/2026-12-13T22:30")
-    at = api.now()
-    assert datetime(2026, 12, 13, 19, 50, tzinfo=BANGKOK) <= at < datetime(2026, 12, 13, 22, 30, tzinfo=BANGKOK)
-    real = datetime.now(BANGKOK)
-    assert (at.hour * 60 + at.minute - (19 * 60 + 50)) % 160 == (
-        real.hour * 60 + real.minute
-    ) % 160 or real.second >= 59
-    monkeypatch.delenv("SORTDESK_DEMO_LOOP")
-    assert api.now().date() == datetime.now(BANGKOK).date()
+def test_line_answers_for_the_same_moment_as_the_page(monkeypatch):
+    monkeypatch.setenv("SORTDESK_CLOCK", "2026-12-13T20:40")
+    assert api.now() == datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
+    monkeypatch.setenv("SORTDESK_CLOCK", "2026-11-04T07:00/2026-11-18T07:00")
+    before = datetime.now(BANGKOK)
+    assert before - timedelta(minutes=1) < api.now() <= datetime.now(BANGKOK)
 
 
 def test_a_long_alert_shows_five_trucks_and_counts_the_rest():
