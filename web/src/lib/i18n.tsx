@@ -57,7 +57,7 @@ const dict = {
   ho_h_lost: { th: "ของไม่ได้ไปกับรถ {p} ชิ้น ใน {n} คัน", en: "{p} parcels missed their truck, on {n} trucks" },
   ho_h_all: { th: "ของไปกับรถครบทุกคัน", en: "Every parcel left on its truck" },
   ho_h_so_far: { th: "รถที่ออกไปแล้วได้ของครบทุกคัน", en: "Every truck so far left with all its parcels" },
-  ho_h_risk: { th: "อีก {n} คันข้างหน้าจะตกรอบราว {p} ชิ้น", en: "about {p} parcels will miss {n} trucks still to go" },
+  ho_h_risk: { th: "อีก {n} คันใน 3 ชม. ข้างหน้าจะตกรอบราว {p} ชิ้น", en: "about {p} parcels will miss {n} trucks in the next 3 h" },
   ho_h_none: { th: "ยังไม่มีรถออกในกะนี้", en: "No truck has left in this shift yet" },
   ho_h_split: { th: "คัดไม่ทันตัดรอบ {m} รถเต็ม {l}", en: "{m} not sorted in time, {l} because the truck was full" },
   ho_vs_more: { th: "มากกว่ากะเดียวกันของวันก่อนหน้า {n} ชิ้น", en: "{n} more than the same shift the day before" },
