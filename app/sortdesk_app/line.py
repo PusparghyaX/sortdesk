@@ -63,6 +63,9 @@ WORDS: dict[str, dict[str, str]] = {
         "moves_no_help": "ของราว {0} ชิ้นน่าจะไม่ทันรถถึง {1} แต่ย้ายคนไม่ได้ช่วยให้ทันขึ้น",
         "moves_on_time": "ของที่รอคัดน่าจะทันรถทุกคันถึง {0}",
         "moves_until": "ของที่น่าจะไม่ทันรถก่อน {0}",
+        "moves_clear": "เวลาที่{0}ใช้ทำของที่รออยู่",
+        "moves_hours": "{0:.1f} ชม.",
+        "moves_nobody": "ไม่มีคนทำ",
         "moves_stay": "ถ้าไม่ย้าย",
         "moves_go": "ถ้าย้ายตามนี้",
         "moves_why": "{0}มีของรอนานกว่า แต่ของต้องผ่าน{1}ก่อนขึ้นรถ เติมคนตรงนี้จึงช่วยให้ทันรถมากกว่า",
@@ -122,6 +125,9 @@ WORDS: dict[str, dict[str, str]] = {
         "moves_no_help": "About {0} parcels look likely to miss a truck by {1}, but moving people would not help",
         "moves_on_time": "Waiting parcels should make every truck up to {0}",
         "moves_until": "Parcels likely to miss a truck by {0}",
+        "moves_clear": "Time to clear {0}",
+        "moves_hours": "{0:.1f} h",
+        "moves_nobody": "nobody there",
         "moves_stay": "If nobody moves",
         "moves_go": "With these moves",
         "moves_why": "Parcels wait longer at {0}, but they pass {1} before a truck, so people there save more",
@@ -446,6 +452,15 @@ def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | No
             _row(words["moves_stay"], words["pieces"].format(f"{before:,}")),
             _row(words["moves_go"], words["pieces"].format(f"{after:,}")),
         ]
+    else:  # no more parcels make their truck, so say what the moves are for
+        for move in {m["to_role"]: m for m in plan["moves"]}.values():
+            was = move["hours_before"]
+            body += [
+                _rule(),
+                _t(words["moves_clear"].format(role[move["to_role"]]), "xs", FAINT, wrap=True),
+                _row(words["moves_stay"], words["moves_nobody"] if was is None else words["moves_hours"].format(was)),
+                _row(words["moves_go"], words["moves_hours"].format(move["hours_after"])),
+            ]
     slowest = max(ROLES, key=lambda r: _hours(floor, r))
     # the queue card may show the longest wait where people are taken from, so say why; manual sort is a way
     # around the belt, so the reason holds only from the doors to the belt
@@ -521,13 +536,15 @@ def report_message(report: Summary, board_url: str | None, right_now: RightNow |
         _row("อยู่ในศูนย์" if ended else "อยู่ในศูนย์ตอนนี้", f"{report['backlog']:,} ชิ้น"),
     ]
     if right_now:
+        on_trucks = report["queues"]["unload"]
         body += [
-            _row("· รอคัด", f"{right_now['to_sort']:,} ชิ้น"),
+            _row("· บนรถเข้า รอขนลง", f"{on_trucks:,} ชิ้น", wide=5),
+            _row("· ขนลงแล้ว รอคัด", f"{max(0, right_now['to_sort'] - on_trucks):,} ชิ้น", wide=5),
             _row("· คัดแล้ว รอขึ้นรถ", f"{max(0, report['backlog'] - right_now['to_sort']):,} ชิ้น"),
         ]
     body += [
         _rule(),
-        _row("รถที่ออกช้ากว่าแผน", f"{len(late)} เที่ยว" if late else "ไม่มี", RED if late else INK, wide=5),
+        _row("รถที่ออกไปแล้ว ช้ากว่าแผน", f"{len(late)} เที่ยว" if late else "ไม่มี", RED if late else INK, wide=6),
     ]
     if right_now:
         risky = right_now["at_risk"]

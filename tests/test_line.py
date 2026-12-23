@@ -226,6 +226,8 @@ def test_the_moves_card_says_who_what_it_saves_and_that_nothing_is_ordered():
     card = str(line.moves_message(PLAN, FLOOR, AS_OF, BOARD))
     assert "ควรย้าย 2 คนตอนนี้" in card and "ขนลง → ป้อนสายพาน" in card and "2,270 ชิ้น" in card and "1,629 ชิ้น" in card
     assert "ยังไม่ได้สั่งย้าย" in card
+    same = str(line.moves_message({**PLAN, "missed_after": 2270}, FLOOR, AS_OF, BOARD))
+    assert "2,270" not in same and "1.0 ชม." in same and "0.7 ชม." in same
     stuck = str(line.moves_message({**PLAN, "moves": [], "missed_after": 2270}, FLOOR, AS_OF, BOARD))
     assert "ยังไม่ต้องย้ายใคร" in stuck and "2,270" in stuck
     calm = str(line.moves_message({**PLAN, "moves": [], "missed_before": 0, "missed_after": 0}, FLOOR, AS_OF, BOARD))
@@ -473,10 +475,12 @@ def test_the_shift_report_is_one_card_within_lines_limits():
 
 def test_the_running_shift_card_adds_up_and_does_not_hide_the_trucks_at_risk():
     running = {**REPORT, "as_of": AS_OF, "received": 65635, "dispatched": 0, "backlog": 127769, "late_trucks": []}
+    running["queues"] = {"unload": 31365, "induct": 7096, "manual_sort": 4}
     card = line.report_message(running, BOARD, {"to_sort": 38637, "at_risk": 22})
     body = str(card["contents"]["body"])
     assert "ราว 62,100 ชิ้น" in body  # 62,100 + 65,635 is what is in the hub, near enough
-    assert "38,637 ชิ้น" in body and "89,132 ชิ้น" in body and 38637 + 89132 == 127769
+    assert "31,365 ชิ้น" in body and "7,272 ชิ้น" in body and "89,132 ชิ้น" in body
+    assert 31365 + 7272 + 89132 == 127769
     assert "ยังไม่มี" in body and "22 คัน" in body and "ดูรถเสี่ยง" in str(card["contents"]["footer"])
 
 
