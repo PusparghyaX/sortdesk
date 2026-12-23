@@ -13,6 +13,8 @@ from zoneinfo import ZoneInfo
 import psycopg
 from typing_extensions import TypedDict
 
+from .planner import shift_end
+
 BANGKOK = ZoneInfo("Asia/Bangkok")
 # A cause is named when it holds up at least this share of the truck's late parcels, and at least MIN_PARCELS.
 MIN_SHARE, MIN_PARCELS = 0.1, 5
@@ -96,6 +98,7 @@ class _Floor(TypedDict):
     staff: list[Any]
     volume: list[Any]
     late: dict[int, Any]
+    moved: dict[str, int]  # people the lead moved into a role this shift, less those moved out of it
 
 
 def _hhmm(ts: datetime) -> str:
@@ -126,6 +129,9 @@ def _queue_causes(first_in: datetime, unload: int, induct: int, floor: _Floor, a
         if short and held:
             worst = min(short, key=lambda s: s["present"] / s["planned"])
             facts = {"role": role, "present": worst["present"], "planned": worst["planned"]}
+            # what queued up did so before the move, so it stays the cause, but the floor has other people now
+            if worst["until_ts"] == shift_end(as_of) and floor["moved"].get(role):
+                facts["moved"] = floor["moved"][role]
             found.append(_cause("short_staffed", held, facts, "kpi.staff_on_shift, kpi.planned_staff"))
     since = min(first_in, as_of - timedelta(hours=VOLUME_HOURS))
     hours = [v for v in floor["volume"] if v["hour"] + timedelta(hours=1) > since]
@@ -163,10 +169,13 @@ def _truck_causes(held: list[Any], floor: _Floor, as_of: datetime) -> list[Cause
     return sorted(told, key=lambda c: (-c["parcels"], bool(c["facts"].get("to"))))
 
 
-def causes_for(conn: psycopg.Connection[Any], as_of: datetime, trip_ids: list[int]) -> dict[int, list[Cause]]:
+def causes_for(
+    conn: psycopg.Connection[Any], as_of: datetime, trip_ids: list[int], moved: dict[str, int] | None = None
+) -> dict[int, list[Cause]]:
     """For each truck, what is holding up its unsorted parcels at `as_of`, the most parcels first.
 
     Empty when nothing the agent can read explains it: parcels may simply be waiting their turn.
+    `moved` is the confirmed moves of the shift running at `as_of`, as people gained or lost per role.
     """
     if as_of.tzinfo is None:
         raise ValueError("as_of needs a time zone")
@@ -183,6 +192,7 @@ def causes_for(conn: psycopg.Connection[Any], as_of: datetime, trip_ids: list[in
         "staff": _rows(conn, STAFF_SQL, args),
         "volume": _rows(conn, VOLUME_SQL, args),
         "late": {r["trip_id"]: r for r in late},
+        "moved": moved or {},
     }
     return {t: _truck_causes(held[t], floor, as_of) if t in held else [] for t in trip_ids}
 
@@ -194,6 +204,15 @@ def truck_full(capacity: int, left_behind: int) -> Cause:
 
 
 ROLE = {"th": {"unload": "ขนลง", "induct": "ป้อนสายพาน"}, "en": {"unload": "unloading", "induct": "induct"}}
+
+
+def moved_words(moved: int, lang: str) -> str:
+    """What the confirmed moves did to a role, to follow how many came in; empty when they left it as it was."""
+    if not moved:
+        return ""
+    if lang == "en":
+        return f" ({abs(moved)} moved {'in' if moved > 0 else 'out'} since)"
+    return f" (ย้าย{'มาเพิ่ม' if moved > 0 else 'ออก'}แล้ว {abs(moved)} คน)"
 
 
 def words(cause: Cause, lang: str) -> str:
@@ -209,9 +228,10 @@ def words(cause: Cause, lang: str) -> str:
             return f"the sorter {'stopped' if stopped else 'ran slow'} from {f['from']} {until}"
         case "short_staffed":
             role = ROLE["th" if th else "en"][f["role"]]
+            since = moved_words(f.get("moved", 0), lang)
             if th:
-                return f"คน{role}มา {f['present']} จาก {f['planned']} คนตามแผน"
-            return f"{f['present']} of the {f['planned']} people planned for {role} came in"
+                return f"คน{role}มา {f['present']} จาก {f['planned']} คนตามแผน{since}"
+            return f"{f['present']} of the {f['planned']} people planned for {role} came in{since}"
         case "over_plan":
             if th:
                 return f"ของเข้าตั้งแต่ {f['since']} {f['received']:,} ชิ้น มากกว่าแผนที่ {f['forecast']:,} ชิ้น"

@@ -12,7 +12,8 @@ from typing_extensions import TypedDict
 
 from . import tools
 from .agent import BANGKOK, ROLE_EN, ROLE_TH, list_moves
-from .planner import Move, shift_end
+from .causes import moved_words
+from .planner import Move, after_moves, shift_end
 from .tools import LATE_AFTER_MIN
 
 CAUSE_WINDOW_H = 3  # the sorter is checked this long before the truck's cut-off (as in the 3 h look-ahead)
@@ -199,12 +200,17 @@ def _causes(row: dict[str, Any], load: tuple[int, int] | None, lang: str) -> lis
     return causes
 
 
-def _staff_gaps(conn: psycopg.Connection[Any], end: datetime, as_of: datetime, lang: str) -> list[str]:
+def _staff_gaps(
+    conn: psycopg.Connection[Any], end: datetime, as_of: datetime, moves: list[Move], lang: str
+) -> list[str]:
+    """The roles fewer people came in for than planned, each with how many the lead moved there or away since."""
+    moved = after_moves({}, moves)
     with conn.cursor() as cur:
         cur.execute(STAFF_GAP_SQL, {"as_of": as_of, "end": end})
         rows: list[Any] = cur.fetchall()
     return [
         f"{ROLES[lang][r['role']]} {r['present']}/{r['planned_heads']}{'' if lang == 'en' else ' คน'}"
+        f"{moved_words(moved.get(r['role'], 0), lang)}"
         for r in rows
         if r["present"] < r["planned_heads"]
     ]
@@ -346,7 +352,8 @@ def end_of_shift(conn: psycopg.Connection[Any], as_of: datetime, lang: str = "th
     queues = tools.queues(conn, as_of)
     # one list per confirmation; the first instant of the next shift must not count its confirmations
     counted = tools.confirmed_moves(conn, as_of - timedelta(microseconds=1))
-    gaps = _staff_gaps(conn, end, as_of, lang)
+    moves = [m for confirmed in counted for m in confirmed]
+    gaps = _staff_gaps(conn, end, as_of, moves, lang)
     summary: Summary = {
         "shift_start": start,
         "shift_end": end,
@@ -358,7 +365,7 @@ def end_of_shift(conn: psycopg.Connection[Any], as_of: datetime, lang: str = "th
         "staffing_gaps": gaps,
         "late_trucks": _late_trucks(conn, start, as_of, lang),
         "full_trucks": _full_trucks(conn, start, as_of),
-        "moves": [m for moves in counted for m in moves],
+        "moves": moves,
         "confirmations": len(counted),
         "text": "",
         "sources": [

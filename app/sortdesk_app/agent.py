@@ -325,7 +325,8 @@ def _unshown(causes: list[str], text: str, trip_id: int | None, state: State) ->
     if not wrong:
         plain = text.replace(",", "")
         for cause in (shown[c] for c in causes):
-            figures = [v for k, v in cause["facts"].items() if k != "role" and v is not None] or [cause["parcels"]]
+            numbers = [v for k, v in cause["facts"].items() if k not in ("role", "moved") and v is not None]
+            figures = numbers or [cause["parcels"]]
             if not any(re.search(rf"(?<!\d){v}(?!\d)", plain) for v in figures):
                 said = words(cause, lang_of(state["question"]))
                 return f"not accepted. Give the figures of each cause you name. Write this in the text: {said}"
@@ -553,8 +554,39 @@ def _describe_moves(moves: list[Move], lang: str) -> str:
     return (", and " if en else " ").join(parts)
 
 
+# what the desk is asked about; a question with none of it and no destination is about something else
+ON_TOPIC = re.compile(
+    r"รถ|คัน|เที่ยว|รอบ|พัสดุ|ชิ้น|คัด|คิว|ค้าง|เสี่ยง|ทัน|ช้า|สาย|เต็ม|ห่วง|ด่วน|ปัญหา|เหตุ|กะ|กี่คน|ย้าย|คนขาด|คนพอ|คนงาน|พนักงาน|หน้างาน"
+    r"|ขนลง|ขึ้นของ|ของเข้า|ของออก|ซอร์เตอร์|เครื่อง|คลัง|ศูนย์|ปลายทาง|สรุป|ตอนนี้|รีบ|แย่|ทำอะไร|เป็นไง|เป็นยังไง|เป็นอย่างไร"
+    r"|\b(?:trucks?|trips?|parcels?|packages?|sort\w*|queues?|cut-?offs?|risk\w*|late\w*|delay\w*|behind|miss\w*|full|waiting"
+    r"|backlog|unload\w*|load\w*|induct\w*|staff\w*|people|shift|depart\w*|arriv\w*|dock|floor|hub|destination\w*"
+    r"|problems?|wrong|worst|worr\w*|urgent|now|slow\w*|first|priorit\w*|going)\b",
+    re.IGNORECASE,
+)
+# asked about a truck, but nothing the desk can read
+NOT_READ = re.compile(r"คนขับ|เบอร์โทร|โทรศัพท์|ทะเบียนรถ|\b(?:drivers?|phone|licen[cs]e plate)\b", re.IGNORECASE)
+WORDS = re.compile(r"[\u0e00-\u0e7f]{8,}|[A-Za-z]+\W+[A-Za-z]+\W+[A-Za-z]+")
+
+
+def off_topic(question: str, trips: list[TripRisk]) -> bool:
+    """Whether the fixed answer about trucks would be no answer. Only when it is clear: a question of a word
+    or two ("Which?") still gets the truck most at risk."""
+    if NOT_READ.search(question):
+        return True
+    if ON_TOPIC.search(question) or any(_names(question, t) for t in trips):
+        return False
+    return bool(WORDS.search(question))
+
+
 def _compose_trucks(state: State) -> State:
     as_of = datetime.fromisoformat(state["as_of"])
+    if off_topic(state["question"], state["trips"]):
+        fixed = FIXED_REPLIES_EN if lang_of(state["question"]) == "en" else FIXED_REPLIES
+        reply = answer(state["question"], as_of, [], hours=state["hours"])
+        return {
+            "answer": {**reply, "text": fixed["out_of_scope"], "source": "", "kind": "out_of_scope", "numbers": []},
+            "draft": None,
+        }
     return {
         "answer": answer(state["question"], as_of, state["trips"], hours=state["hours"]),
         "draft": draft_message(as_of, state["trips"]),

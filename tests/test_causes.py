@@ -25,8 +25,9 @@ def held(first_in=180, inbound=1, on_the_way=0, rework=0, unload=0, induct=0):
     }
 
 
-def floor(stops=(), staff=(), volume=(), late=None):
-    return {"stops": list(stops), "staff": list(staff), "volume": list(volume), "late": late or {}}
+def floor(stops=(), staff=(), volume=(), late=None, moved=None):
+    lists = {"stops": list(stops), "staff": list(staff), "volume": list(volume)}
+    return {**lists, "late": late or {}, "moved": moved or {}}
 
 
 def found(rows, on):
@@ -56,6 +57,18 @@ def test_missing_people_are_named_at_the_stage_the_parcels_wait_for():
     [cause] = found([held(unload=100, induct=300)], floor(staff=absent))
     assert cause["facts"] == {"role": "induct", "present": 3, "planned": 6} and cause["parcels"] == 400
     assert found([held(induct=300)], floor(staff=[{**absent[0], "present": 5}])) == []
+
+
+def test_people_moved_in_since_are_told_with_the_missing_ones():
+    short = {"role": "induct", "until_ts": ago(-140), "present": 3, "planned": 6}
+    [cause] = found([held(induct=300)], floor(staff=[short], moved={"induct": 2, "manual_sort": -2}))
+    assert cause["code"] == "short_staffed" and cause["facts"]["moved"] == 2
+    assert causes.words(cause, "en") == "3 of the 6 people planned for induct came in (2 moved in since)"
+    assert causes.words(cause, "th") == "คนป้อนสายพานมา 3 จาก 6 คนตามแผน (ย้ายมาเพิ่มแล้ว 2 คน)"
+    # a shift that is over had its own people: this shift's moves are not told about it
+    before = {**short, "until_ts": ago(20)}
+    [cause] = found([held(induct=300)], floor(staff=[before], moved={"induct": 2}))
+    assert "moved" not in cause["facts"] and causes.words(cause, "th") == "คนป้อนสายพานมา 3 จาก 6 คนตามแผน"
 
 
 def test_more_parcels_than_the_plan():
