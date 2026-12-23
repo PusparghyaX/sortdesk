@@ -311,6 +311,10 @@ export function truckGeometry(): { box: G; cab: G; dark: G; lamp: G } {
   }
 }
 
+/** Lying on the roof of a truck: how full it is. One metre long from its start, stretched to the share. */
+export const GAUGE = { from: -0.3, length: 2.26, w: 0.34, y: 2.115 }
+export const gaugeGeometry = (): G => place(bar(1, 0.02, GAUGE.w), -0.5, 0, 0)
+
 /** The mark of an unmanned place: a thin ring round two shoe prints. */
 export function vacantGeometry(): G {
   const ring = new THREE.RingGeometry(0.34, 0.385, 40).rotateX(-Math.PI / 2)

@@ -166,6 +166,8 @@ export type LoadingTruck = {
   hub_th: string
   cutoff: string
   planned_departure: string
+  /** null when the database has no truck capacity */
+  capacity: number | null
   promised: number
   unsorted: number
 }

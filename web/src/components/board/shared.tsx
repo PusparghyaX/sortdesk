@@ -52,6 +52,9 @@ export const duration = (t: T, n: number) =>
 /** Minutes stay minutes up to two hours, as the floor says them. */
 export const span = (t: T, n: number) => (n < 120 ? t("dur_m", { m: n }) : duration(t, n))
 export const timeLeft = (t: T, n: number) => (n < 0 ? t("board_past", { d: duration(t, -n) }) : t("truck_left", { d: duration(t, n) }))
+/** The door in a dock's code, 0 for none. */
+export const doorNo = (dock: string | null) => Number(dock?.replace(/\D/g, "")) || 0
+export const doorName = (t: T, n: number) => (n ? t("in_door", { n }) : t("board_no_door"))
 export const trucks = (t: T, n: number) => (n === 1 ? t("board_count_one") : t("board_count", { n: num(n) }))
 
 /** The size of an element, kept up to date. */
@@ -85,6 +88,8 @@ export function Line({ share, strong, className }: { share: number; strong?: boo
 /** One truck on the board: a name, at most one figure, a line. The whole row opens its detail. */
 export type RowData = {
   id: string
+  /** the same truck on the 3D floor */
+  truck: string
   /** quiet time before the name */
   lead?: string
   name: string

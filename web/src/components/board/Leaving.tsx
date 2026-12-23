@@ -3,6 +3,7 @@
 import type { LoadingTruck, Overview, Trip } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n, type Lang } from "@/lib/i18n"
+import { truckKey } from "@/lib/truck"
 import { cx, focusRing } from "@/lib/utils"
 import { Columns, type Group } from "./Columns"
 import { LoadingDetail, TripDetail } from "./Detail"
@@ -20,6 +21,7 @@ function tripRow(t: T, lang: Lang, x: Trip, rank: number, same: boolean, asOf: s
   const left = timeLeft(t, minutesBetween(asOf, x.cutoff))
   return {
     id: `o${x.trip_id}`,
+    truck: truckKey("out", x.trip_id),
     name: hubOf(x, lang),
     // when every truck is in the same state the header has said it, and a mark on each row is only noise
     shape: same && x.on_time !== "done" ? null : shapeOf(x.on_time),
@@ -39,6 +41,7 @@ function loadingRow(t: T, lang: Lang, x: LoadingTruck, asOf: string): RowData {
   const at = hhmm(x.planned_departure)
   return {
     id: `l${x.trip_id}`,
+    truck: truckKey("out", x.trip_id),
     lead: at,
     name: hubOf(x, lang),
     shape: x.unsorted ? null : "done",

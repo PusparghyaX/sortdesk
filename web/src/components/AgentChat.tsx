@@ -18,6 +18,8 @@ import { useAsOf } from "@/lib/as-of"
 import { useDeskUi } from "@/lib/desk-ui"
 import { clockMinutes, hhmm, localInput, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
+import { useLayout, useWide } from "@/lib/layout"
+import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
 type Kind = "ask" | "moves" | "summary"
@@ -53,7 +55,11 @@ const STORE = "sortdesk.sessions"
 const uid = () => Math.random().toString(36).slice(2, 10)
 
 export function AgentProvider({ children }: { children: React.ReactNode }) {
-  const { asOf, setPlaying } = useAsOf()
+  const { asOf, setHold } = useAsOf()
+  const { data } = useOverview()
+  const { setSettled } = useDeskUi()
+  const { chat, sheet } = useLayout()
+  const wide = useWide()
   const { t, lang } = useI18n()
   const [sessions, setSessions] = useState<Session[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -80,11 +86,19 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
     setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, turns: s.turns.map((x) => (x.id === tid ? { ...x, ...change } : x)) })))
   }, [])
 
+  // The clock waits while the lead reads a plan asked for in this visit: played on, the plan would be too old
+  // to confirm in seconds. Once it is decided, dropped or out of sight, the shift goes on.
+  const asked = useRef(new Set<string>())
+  const open = active?.turns.at(-1)
+  const reading = wide ? chat === "open" : sheet === "chat"
+  const waits =
+    reading && open?.kind === "moves" && asked.current.has(open.id) && (open.status === "loading" || (!!open.moves?.draft && !open.decided && !isOld(open.moves, asOf))) ? open.id : null
+  useEffect(() => setHold(!!waits), [waits, setHold])
+
   const start = useCallback(
     (kind: Kind, q: string, title: string) => {
       const tid = uid()
-      // the clock waits while the lead reads a plan: played on, the plan would be too old to confirm in seconds
-      if (kind === "moves") setPlaying(false)
+      asked.current.add(tid)
       const turn: Turn = { id: tid, kind, q, status: "loading" }
       let sid = activeId
       if (!sid || !sessions.some((s) => s.id === sid)) {
@@ -101,7 +115,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         .then((data) => patch(sid!, tid, { status: "done", [kind === "ask" ? "answer" : kind]: data }))
         .catch((e: Error) => patch(sid!, tid, { status: "error", error: why(e, t) }))
     },
-    [activeId, sessions, asOf, setPlaying, patch, lang, t],
+    [activeId, sessions, asOf, patch, lang, t],
   )
 
   const value: Agent = {
@@ -123,6 +137,8 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       ),
     decide: (turnId, decision) => {
       if (active) patch(active.id, turnId, { decided: decision })
+      const moves = active?.turns.find((x) => x.id === turnId)?.moves?.moves
+      if (decision === "confirmed" && moves) setSettled({ moves, on: data })
       window.dispatchEvent(new Event(OUTBOX_CHANGED))
     },
   }

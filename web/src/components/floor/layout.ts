@@ -5,6 +5,12 @@ export type Station = "unload" | "induct" | "sorter" | "manual_sort" | "load"
 export type Role = Exclude<Station, "sorter">
 export const STATIONS: Station[] = ["unload", "induct", "sorter", "manual_sort", "load"]
 export const ROLES: Role[] = ["unload", "induct", "manual_sort", "load"]
+/** What a pointer can rest on: a truck, the people of a station, a place nobody stands at, what waits there,
+ *  the machine, or just its floor. */
+export type Hit = { kind: "truck"; key: string } | { kind: "people" | "gap" | "queue" | "machine" | "floor"; station: Station }
+/** Where the thing is on the page, for its label. */
+export type Box = { x: number; top: number; bottom: number }
+
 /** the most figures drawn at one station */
 export const CAP = 16
 
@@ -25,6 +31,8 @@ export type Layout = {
   slab: Rect
   zones: Record<Station, Rect>
   docks: number[]
+  /** the places in the yard behind the building, left to right, for trucks that have no door yet */
+  yard: number[]
   belts: { z: number; x0: number; x1: number }[]
   loop: Loop
   chutes: Chute[]
@@ -67,6 +75,9 @@ export function makeLayout(variant: Variant): Layout {
   const right = -left
   const slab = { x0: left, x1: right, z0: -HALF_DEPTH, z1: HALF_DEPTH }
   const docks = Array.from({ length: DOCKS }, (_, i) => (i - (DOCKS - 1) / 2) * DOCK_PITCH)
+
+  const places = Math.floor((total - 0.6) / DOCK_PITCH)
+  const yard = Array.from({ length: places }, (_, i) => (i - (places - 1) / 2) * DOCK_PITCH)
 
   const r = 2.9
   const cz = -1.9
@@ -163,7 +174,7 @@ export function makeLayout(variant: Variant): Layout {
     ...staged.map((p) => box(p.x, p.z, 0.5, 0.46)),
   ]
 
-  return { variant, yaw: (w.yaw * Math.PI) / 180, pitch: (w.pitch * Math.PI) / 180, figure: w.figure, slab, zones, docks, belts, loop, chutes, reject, table, pallets, piles, staged, spots, blocks }
+  return { variant, yaw: (w.yaw * Math.PI) / 180, pitch: (w.pitch * Math.PI) / 180, figure: w.figure, slab, zones, docks, yard, belts, loop, chutes, reject, table, pallets, piles, staged, spots, blocks }
 }
 
 /** A point on the sorter track, `s` metres from its leftmost point, parcels going round clockwise. */

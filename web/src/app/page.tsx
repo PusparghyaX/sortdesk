@@ -23,8 +23,8 @@ export default function Desk() {
   const { t } = useI18n()
   const { data, error, loading, reload } = useOverview()
   // while the clock plays, a reload every minute is expected, so the page does not dim for it
-  const { playing, dbError } = useAsOf()
-  const { board, setBoard, preview } = useDeskUi()
+  const { playing, paused, dbError } = useAsOf()
+  const { board, setBoard, preview, settled } = useDeskUi()
   const { ask, act } = useAgent()
   const { showChat, chat, chatWidth } = useLayout()
   const wide = useWide()
@@ -50,6 +50,10 @@ export default function Desk() {
     floor.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus({ preventScroll: true })
     setStation(null)
   }, [])
+  const askAbout = (question: string) => {
+    ask(question)
+    showChat()
+  }
   const why = error ?? dbError
 
   return (
@@ -74,7 +78,7 @@ export default function Desk() {
       {data ? (
         <>
           <div ref={floor} className="relative min-h-0 max-lg:order-4 max-lg:h-[300px] lg:-mx-2 lg:flex-1 sm:max-lg:h-[380px]">
-            <FloorScene data={data} playing={playing} selected={station} onSelect={setStation} preview={preview} className="h-full w-full" />
+            <FloorScene data={data} playing={!paused} selected={station} onSelect={setStation} onTruck={setBoard} onAsk={askAbout} preview={preview ?? (settled && settled.on === data ? settled.moves : null)} className="h-full w-full" />
             {station && (
               <div ref={card} className="absolute z-10">
                 <StationCard
@@ -93,10 +97,7 @@ export default function Desk() {
             data={data}
             tab={board}
             onTab={setBoard}
-            onAsk={(q) => {
-              ask(q)
-              showChat()
-            }}
+            onAsk={askAbout}
             className="max-lg:order-2 lg:mt-2 lg:h-[232px] lg:shrink-0"
           />
           <ShiftStrip data={data} className="shrink-0 border-line max-lg:order-5 lg:mt-3 lg:h-[92px] lg:border-t lg:pt-3" />

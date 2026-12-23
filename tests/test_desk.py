@@ -81,6 +81,7 @@ def test_a_loading_truck_is_past_its_cutoff_and_has_not_left(conn):
     for t in trucks:
         assert t["cutoff"] <= AS_OF and t["trip_id"] not in due
         assert 0 <= t["unsorted"] <= t["promised"]
+        assert t["capacity"] > 0
         left = conn.execute("select departed_at from kpi.truck where trip_id = %s", (t["trip_id"],)).fetchone()
         assert left["departed_at"] is None or left["departed_at"] > AS_OF
 

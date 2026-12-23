@@ -20,6 +20,9 @@ export type Palette = {
   accent: string
   beaconOff: string
   marker: string
+  /** the bar on a truck's roof: how full it is, and the room left */
+  gauge: string
+  room: string
   sky: string
   ground: string
   ambient: number
@@ -59,6 +62,8 @@ export const PALETTE: Record<Theme, Palette> = {
     accent: "#ff6a1a",
     beaconOff: "#5a5853",
     marker: "#e9e5dc",
+    gauge: "#efe9dc",
+    room: "#4d4b47",
     sky: "#fff8ee",
     ground: "#3a3632",
     ambient: 1.35,
@@ -90,6 +95,8 @@ export const PALETTE: Record<Theme, Palette> = {
     accent: "#e85a0c",
     beaconOff: "#b5b2aa",
     marker: "#2b2a28",
+    gauge: "#3b3936",
+    room: "#d3d0c8",
     sky: "#ffffff",
     ground: "#cfcac0",
     ambient: 1.5,

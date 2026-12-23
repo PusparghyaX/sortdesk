@@ -7,6 +7,7 @@ import { cx } from "@/lib/utils"
 
 const Popover = PopoverPrimitives.Root
 const PopoverTrigger = PopoverPrimitives.Trigger
+const PopoverAnchor = PopoverPrimitives.Anchor
 
 const PopoverContent = React.forwardRef<
   React.ElementRef<typeof PopoverPrimitives.Content>,
@@ -28,4 +29,4 @@ const PopoverContent = React.forwardRef<
 ))
 PopoverContent.displayName = "PopoverContent"
 
-export { Popover, PopoverContent, PopoverTrigger }
+export { Popover, PopoverAnchor, PopoverContent, PopoverTrigger }
