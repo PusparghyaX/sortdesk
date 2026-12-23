@@ -1,13 +1,14 @@
 """Does the desk name the right cause? python evals/causes.py   (make eval-causes)
 
-For every truck that left without at least 20 of its parcels, the causes the desk would show at its
+For every truck with at least 20 parcels that left on a later one, or not at all, the causes the desk would show at its
 cut-off (causes.py, role agent_ro) are held against the simulator's answer key (truth schema, role
 eval_ro). The key says which incident held up each missed parcel. No model is involved.
 
 A cause is right when the key has it for that truck at all, and missed when the key gives it at least
 10% of the truck's missed parcels and the desk does not show it. The limits in causes.py were set on
 the first two weeks only; the last two were left for this score. Needs all 28 days: the key has no
-parcels of trucks that leave after the simulated period, so its last night is left out.
+parcels of trucks that leave after the simulated period, so its last night is left out. That a truck was full
+(tools.truck_space) is no incident and not in the key; evals/risk.py checks it against what was left.
 """
 
 import json
@@ -40,7 +41,9 @@ CODE = {
 MISSED = """
 select k.trip_id, k.cutoff, count(*)::int as missed
 from kpi.parcel_progress p join kpi.truck k on k.trip_id = p.promised_trip_id
-where p.departed_trip_id is distinct from p.promised_trip_id
+left join kpi.truck went on went.trip_id = p.departed_trip_id
+-- a parcel sorted early can leave on an earlier truck: that one did not miss anything
+where (went.planned_departure > k.planned_departure or p.departed_trip_id is null)
   and k.cutoff >= %s and k.cutoff < %s and k.planned_departure < (select max(cutoff) from kpi.truck)
 group by k.trip_id, k.cutoff having count(*) >= %s
 order by k.cutoff

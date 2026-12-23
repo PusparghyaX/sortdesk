@@ -19,7 +19,8 @@ public.
 
 Click it for the [full-size video](docs/images/demo.mp4) (43 seconds, no sound). The page is in Thai there and
 has an English switch. It was recorded from this repo on the same simulated evening as the live demo; the
-assistant's answer is the one `gemini-3.1-flash-lite` gave to that question in the evals.
+assistant's answer is the one `gemini-3.1-flash-lite` gave to that question in the evals. The page has since
+learned to show full trucks and counts every truck of the next three hours, so some figures there are older.
 
 The demo opens on 13 Dec, the evening the 12.12 sale reaches the hub, and plays the shift a minute at a
 time. It runs on free plans that sleep when nobody is using them, so the first load can take
@@ -38,8 +39,12 @@ about a minute, and each visitor can ask the model 10 questions an hour.
   late, in a schema the agent cannot read. The evals grade against it.
 - **Causes from evidence.** For a truck that will be late the desk names what holds up its parcels: a
   sorter stop, missing people, more parcels than planned, a late inbound truck or bad labels. On two weeks
-  that were not used to set the limits, 165 of 212 causes it named were in the answer key, and it found
-  122 of the 158 that mattered ([results](evals/results-causes.json)).
+  that were not used to set the limits, 162 of 202 causes it named were in the answer key, and it found
+  126 of the 162 that mattered ([results](evals/results-causes.json)).
+- **Trucks that will fill up.** Two thirds of the parcels that miss their truck were sorted in time: the
+  truck was full. No faster sorting helps those, so the desk says how many will not fit and asks for an extra
+  truck instead of more people. One to two hours before the cut-off it was right in 602 of 609 cases and had
+  called 602 of the 632 trucks that did fill up ([results](evals/results-risk.json)).
 - **A warning that is checked.** Over 26 days, a truck called late one to two hours before its cut-off
   left at least one parcel unsorted in 621 of 622 cases, and at least 20 in 571. It is careful rather than
   complete: it had called 571 of the 714 trucks that went on to leave 20 or more
@@ -102,7 +107,7 @@ Then open http://localhost:8000, ask a question or press ย้ายคน, and
 The first run takes several minutes; each later run reloads the data.
 
 ```bash
-make web         # build the page (web/, Next.js + shadcn/ui, Docker only)
+make web         # build the page (web/, Next.js, Docker only)
 make app         # start the page again on the data already loaded
 make data        # all 28 days
 make data-small  # 7 days (does not reach the 13 Dec scene)
@@ -155,11 +160,12 @@ created before confirmed moves existed needs one `make data-demo && make kpi`.
 The button "สรุปปลายกะ" (or `GET /api/summary?as_of=...`) summarises the shift running at
 that time, or the one that has just ended when the time is its end (07:00, 15:00, 23:00):
 parcels in, parcels out, backlog with the stage queues, trucks that left more than 10
-minutes after the plan (or have not left) with the causes the data shows, and the moves the
-lead confirmed. There is no model in it: the text is built from the numbers, which are read
+minutes after the plan (or have not left) with the causes the data shows, trucks that left full with
+sorted parcels still here, and the moves the lead confirmed, in Thai or English like the page. There is no model in it: the text is built from the numbers, which are read
 from `kpi` with the same "as of" rule as the agent. Causes are the sorter's stopped or slow
 minutes in the three hours before cut-off, parcels still waiting to be sorted or not arrived
-at cut-off, and people fewer than the labour plan for the shift. When none applies it says
+at cut-off, and a truck packed so full that loading took longer. People fewer than the labour plan are
+listed for the shift. When none applies it says
 the data does not give a cause. `tests/test_summary.py` checks the numbers against the raw scans.
 
 ## The agent
@@ -177,10 +183,10 @@ model never words or sends an outgoing message.
 
 The trucks reach the model most at risk first, using the same estimate as the truck list:
 the parcels ahead of each truck divided by the sort pace over the last 15 minutes the sorter
-was running. Trucks that will miss their cut-off at that pace (or can't be estimated because
-the sorter is stopped) come first, then the ones that only just make it, earliest cut-off first
-in each group. `tests/test_db.py` checks the pace against a port of the page's code and the
-order against the eval's answer key. The fixed answers, and the notes about the model or the
+was running. Trucks that will miss their cut-off at that pace, will fill up before everything is on, or
+can't be estimated because the sorter is stopped come first, then the ones that only just make it,
+earliest cut-off first in each group. The estimate is made once, in `tools.py`; the page, the assistant and
+LINE all show that one. `tests/test_db.py` checks the order against the eval's answer key. The fixed answers, and the notes about the model or the
 question limit, are in English when the question is in English and in Thai otherwise.
 
 `make eval-risk` holds that estimate against what happened, every half hour from 1 to 26 Dec. A truck is
@@ -194,27 +200,47 @@ late in fact when at least 20 of the parcels already in the center then were sti
 | 2 to 3 h | 445 of 522 | 445 of 622 |
 
 Counting a single parcel left behind, a late call is right 96 to 100% of the time. The estimate covers sorting only: it
-says nothing about parcels that have not arrived or about loading. A parcel that missed an earlier truck
-(15% of those that leave) is not counted in the load of the truck it rolls over to.
+says nothing about parcels that have not arrived or about loading.
+
+### When a truck is full
+
+A truck takes what is sorted for its destination, whichever truck was promised, so parcels that missed an
+earlier one (9% of those that leave) take room from the next. `truck_space` in `tools.py` adds up what is
+sorted and still here, and what the line will sort by the cut-off, fills the trucks before it first, and
+compares the rest with what the truck holds. From 20 parcels that will not fit, the truck is called full.
+The same `make eval-risk` run checks it against the sorted parcels that did not leave on it:
+
+| before the cut-off | called full, and was | full, and was called | typical error, parcels |
+| --- | --- | --- | --- |
+| 0 to 30 min | 311 of 312 | 311 of 316 | 4 |
+| 30 to 60 min | 307 of 310 | 307 of 316 | 6 |
+| 1 to 2 h | 602 of 609 | 602 of 632 | 14 |
+| 2 to 3 h | 572 of 581 | 572 of 632 | 75 |
+
+The error is the median difference between the parcels it said would stay and those that did (408 for a
+typical full truck). The figures are this good because the simulator loads trucks in one fixed order and
+its routes have one size; a real hub would give less.
 
 ### Why a truck is late
 
 For a truck that is late, tight or held by a stopped sorter, `causes.py` looks at its own unsorted
 parcels: where they wait, since when, and what happened on the floor in that time. It names a cause
 only when it holds up at least a tenth of them. The rules read `kpi` as of the time asked, like
-everything else the agent sees, and the model may only name causes that are in the truck's data. With
-none, the answer says that the parcels are waiting their turn.
+everything else the agent sees, and the model may only name causes that are in the truck's data. A full
+truck is a cause of its own, from the estimate above. With none, the answer says that the parcels are
+waiting their turn.
 
-`make eval-causes` compares the causes shown at each truck's cut-off with the simulator's answer key.
-The limits were set on 30 Nov to 13 Dec and scored once on 14 to 27 Dec:
+`make eval-causes` compares the causes shown at each truck's cut-off with the simulator's answer key, for
+the parcels that did miss the truck. The limits were set on 30 Nov to 13 Dec and scored on 14 to 27 Dec. (A
+first version of the score also counted parcels that had left on an earlier truck; the limits did not change.)
 
 | cause | named, and in the key | in the key, and found |
 | --- | --- | --- |
-| more parcels than planned | 68 of 68 | 68 of 96 |
-| late inbound truck | 75 of 75 | 44 of 44 |
-| people missing | 16 of 28 | 5 of 12 |
-| sorter stopped | 6 of 28 | 5 of 5 |
-| sorter slow | 0 of 13 | none in the key |
+| more parcels than planned | 68 of 68 | 68 of 95 |
+| late inbound truck | 72 of 72 | 47 of 52 |
+| people missing | 16 of 28 | 5 of 8 |
+| sorter stopped | 6 of 28 | 6 of 6 |
+| sorter slow | 0 of 6 | none in the key |
 | truck cancelled | cannot be seen in `kpi` | 0 of 1 |
 
 The stops and slowdowns that count as wrong did happen while those parcels waited; the key does not
@@ -225,7 +251,7 @@ question to a confirmed move, and checks that nothing is queued before the lead 
 and that a rejection leaves the outbox empty. It uses recorded model replies, never a
 live model.
 
-`make eval` asks the 34 questions in `evals/questions.json` (10 are prompt
+`make eval` asks the 36 questions in `evals/questions.json` (10 are prompt
 injections) and compares the replies with values computed from the raw scans, written to
 `evals/truth.csv` for checking by hand. The latest results per model are in `evals/results-<model>.json`. CI
 never calls a model; it replays the replies recorded in `tests/recordings.json`.
