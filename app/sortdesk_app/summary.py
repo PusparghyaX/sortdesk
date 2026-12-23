@@ -31,7 +31,11 @@ select
     count(*) filter (
         where arrived_at <= %(as_of)s and arrived_at > %(as_of)s - interval '48 hours'
           and (departed_at is null or departed_at > %(as_of)s)
-    )::int as backlog
+    )::int as backlog,
+    count(*) filter (
+        where arrived_at <= %(as_of)s and arrived_at > %(as_of)s - interval '48 hours'
+          and (departed_at is null or departed_at > %(as_of)s) and sorted_at <= %(as_of)s
+    )::int as ready
 from kpi.parcel_progress
 """
 
@@ -149,6 +153,7 @@ class Summary(TypedDict):
     received: int
     dispatched: int
     backlog: int
+    ready: int  # of the backlog, sorted and waiting for its truck
     queues: dict[str, int]
     staffing_gaps: list[str]
     late_trucks: list[LateTruck]
@@ -361,6 +366,7 @@ def end_of_shift(conn: psycopg.Connection[Any], as_of: datetime, lang: str = "th
         "received": flow["received"],
         "dispatched": flow["dispatched"],
         "backlog": flow["backlog"],
+        "ready": flow["ready"],
         "queues": queues,
         "staffing_gaps": gaps,
         "late_trucks": _late_trucks(conn, start, as_of, lang),

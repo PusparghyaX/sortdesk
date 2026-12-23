@@ -159,6 +159,9 @@ def test_flow_and_backlog_match_the_raw_scans(conn, raw, as_of):
 def test_the_backlog_includes_every_queue(conn):
     got = summary.end_of_shift(conn, EVENING_END)
     assert sum(got["queues"].values()) <= got["backlog"]
+    # sorted parcels wait for their truck, the rest are in a queue or on the belt: nothing is unaccounted for
+    unsorted = got["backlog"] - got["ready"]
+    assert got["ready"] > 0 and sum(got["queues"].values()) <= unsorted <= sum(got["queues"].values()) * 1.1 + 500
 
 
 @pytest.mark.db

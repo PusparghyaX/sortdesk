@@ -14,6 +14,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from typing_extensions import TypedDict
 
+from . import clock, db
 from .planner import Move
 
 DEFAULT_DSN = "postgresql://outbox_writer:outbox_writer@localhost:5432/sortdesk"
@@ -27,7 +28,7 @@ def keep_minutes() -> int | None:
 
 
 def _connect() -> psycopg.Connection[dict[str, Any]]:
-    return psycopg.Connection.connect(os.environ.get("OUTBOX_DSN", DEFAULT_DSN), row_factory=dict_row)
+    return psycopg.Connection.connect(db.with_database(os.environ.get("OUTBOX_DSN", DEFAULT_DSN)), row_factory=dict_row)
 
 
 def _prune(conn: psycopg.Connection[dict[str, Any]]) -> int:
@@ -74,9 +75,10 @@ def add(thread_id: str, message: str, effect: Effect | None = None, channel: str
         if effect:
             moves, since, until = Jsonb(effect["moves"]), effect["since"], effect["until"]
             shift = "from app.outbox where moves_until = %s"
-            if keep_minutes() is not None:
-                # on the demo every visitor starts the same evening over: what was decided for a later moment
-                # gives way to this decision, or the same people would be moved twice
+            starts_over = keep_minutes() is not None and not clock.live()
+            if starts_over:
+                # with a fixed clock every visitor of the demo starts the same evening over: what was decided for
+                # a later moment gives way to this decision, or the same people would be moved twice
                 shift += " and moves_from <= %s"
                 args: tuple[str, ...] = (until, since)
             else:
@@ -85,7 +87,7 @@ def add(thread_id: str, message: str, effect: Effect | None = None, channel: str
             assert count is not None
             if count["n"] != effect["seen"]:
                 raise Stale
-            if keep_minutes() is not None:
+            if starts_over:
                 conn.execute("delete from app.outbox where moves_until = %s and moves_from > %s", (until, since))
         row = conn.execute(
             "insert into app.outbox (thread_id, channel, message, moves, moves_from, moves_until) "

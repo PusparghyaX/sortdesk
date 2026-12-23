@@ -23,8 +23,9 @@ assistant's answer is the one `gemini-3.1-flash-lite` gave to that question in t
 been redesigned, shows full trucks and counts every truck of the next three hours, so it looks different now
 ([a current picture](docs/images/desk.jpg)) and some figures there are older.
 
-The demo opens on 13 Dec, the evening the 12.12 sale reaches the hub, and plays the shift a minute at a
-time. It runs on free plans that sleep when nobody is using them, so the first load can take
+The demo runs at the real Bangkok time: open it at 10:00 and it is 10:00 on the floor, with the trucks of the
+next three hours. Two recorded weeks play over and over behind it ([why](docs/adr/0010-demo-runs-at-the-real-time.md)).
+The same page on your machine opens on 13 Dec, the evening the 12.12 sale reaches the hub. The demo runs on free plans that sleep when nobody is using them, so the first load can take
 about a minute, and each visitor can ask the model 10 questions an hour.
 
 **All data here is simulated.** No real company's parcels, staff or systems.
@@ -110,6 +111,8 @@ The first run takes several minutes; each later run reloads the data.
 make web         # build the page (web/, Next.js, Docker only)
 make app         # start the page again on the data already loaded
 make data        # all 28 days
+make data-live   # the round-the-clock weeks of the online demo, in a database of their own
+make app-live    # the page on those weeks, at the real time
 make data-small  # 7 days (does not reach the 13 Dec scene)
 make kpi         # run after any data load: reloading drops the kpi schema
 make check       # lint, types, tests
@@ -309,8 +312,8 @@ n8n "sortdesk · LINE shift report", after 07:00, 15:00 and 23:00 ── GET /ap
   the raw body with the channel secret) before anything else and answers 401 to a request that
   doesn't match, as n8n does. The other `/api/line` endpoints answer only n8n, which sends
   `SORTDESK_BOT_TOKEN`. Questions from LINE share the page's model limits, counted per LINE user.
-- **Clock.** The data is a few simulated days, so LINE replays the evening of 13 Dec from 19:50
-  to 22:30 over and over through the real day (`SORTDESK_DEMO_LOOP`).
+- **Clock.** LINE answers for the same moment as the page: the real time on the online demo, and the
+  evening of 13 Dec at 20:40 on your machine unless `SORTDESK_CLOCK` is set.
 
 The workflows are JSON in [`integrations/n8n/workflows`](integrations/n8n/workflows), loaded
 into n8n when it starts. A workflow is loaded again only when its file changes, so the alerts

@@ -41,6 +41,7 @@ outbox_pw=$(password)
 
 $db psql "$direct" -v ON_ERROR_STOP=1 -q -v agent_pw="$agent_pw" -v outbox_pw="$outbox_pw" \
   < deploy/setup-roles.sql
+$db psql "$direct" -v ON_ERROR_STOP=1 -q < deploy/grants.sql
 
 copied=$($db psql "$direct" -Atq -c "select count(*) from kpi.truck")
 if [ "$copied" != "$trucks" ]; then

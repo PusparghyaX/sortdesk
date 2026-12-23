@@ -42,7 +42,7 @@ from .assistant import (
 from .causes import Cause, words
 from .claims import mislabelled, untold
 from .outbox import Effect
-from .planner import NOTHING_COMING, Behind, FullTruck, Move, Outlook, Plan, Step, plan, shift_end, still_behind
+from .planner import NOTHING_COMING, Behind, FullTruck, Move, Outlook, Plan, Step, advise, shift_end, still_behind
 from .tools import RISK_ORDER, SOURCE, TripRisk
 
 BANGKOK = ZoneInfo("Asia/Bangkok")
@@ -595,7 +595,7 @@ def _compose_trucks(state: State) -> State:
 
 def _moves_text_en(when: str, moves: list[Move], behind: list[Behind], best: Plan) -> str:
     until = _hhmm(best["until"])
-    if not moves and not behind:
+    if not moves and not behind and not best["missed_before"]:
         return f"{when} nobody needs to move: every stage clears its queue within an hour"
     if moves:
         text = f"{when} suggested: {_describe_moves(moves, 'en')}"
@@ -618,7 +618,7 @@ def _moves_text_en(when: str, moves: list[Move], behind: list[Behind], best: Pla
 
 
 def _moves_text(when: str, moves: list[Move], behind: list[Behind], best: Plan) -> str:
-    if not moves and not behind:
+    if not moves and not behind and not best["missed_before"]:
         return f"{when} ไม่ต้องย้ายคน ทุกจุดเคลียร์คิวได้ในหนึ่งชั่วโมง"
     if moves:
         text = f"{when} แนะนำ: {_describe_moves(moves, 'th')}"
@@ -666,7 +666,7 @@ def _compose_moves(state: State) -> State:
         none_in = "there is no data on who is working, so no move can be suggested"
         text = f"{when} {none_in}" if en else f"{when} ไม่มีข้อมูลคนเข้างาน จึงแนะนำการย้ายคนไม่ได้"
     else:
-        best = plan(queues, heads, as_of, state["outlook"])
+        best = advise(queues, heads, as_of, state["outlook"])
         write = _moves_text_en if en else _moves_text
         text = write(when, best["moves"], still_behind(queues, heads, best["moves"]), best)
     text += _full_trucks(state["outlook"].get("full", []), lang)

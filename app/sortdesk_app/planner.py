@@ -254,6 +254,20 @@ def plan(queues: dict[str, int], heads: dict[str, int], at: datetime, outlook: O
     }
 
 
+def advise(queues: dict[str, int], heads: dict[str, int], at: datetime, outlook: Outlook = NOTHING_COMING) -> Plan:
+    """The plan a shift lead is shown: nobody is asked to walk across the floor for nothing.
+
+    The planner always finds the heads that sort a little sooner. That is worth a move only if fewer parcels
+    miss their truck, or if somebody comes to a stage that needs more than an hour for what waits there now.
+    """
+    best = plan(queues, heads, at, outlook)
+    slow = {stage["role"] for stage in still_behind(queues, heads, [])}
+    if best["missed_after"] < best["missed_before"] or any(m["to_role"] in slow for m in best["moves"]):
+        return best
+    start = {r: heads.get(r, 0) for r in ROLES}
+    return {**best, "moves": [], "steps": [{"at": s["at"], "heads": start} for s in best["steps"]]}
+
+
 class Behind(TypedDict):
     role: str
     hours: float | None  # None: nobody can work it

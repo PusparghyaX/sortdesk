@@ -15,7 +15,8 @@ new free accounts can host only static Spaces. Fly, Railway and Cloud Run want a
 
 ## What is online and what is not
 
-Only the `kpi` and `app` schemas are copied, about 200 MB: they are all the app's roles can
+Only the `kpi` and `app` schemas are copied, about 200 MB for the benchmark days and 320 MB for the
+round-the-clock days the demo plays: they are all the app's roles can
 read. The raw scans, the answer key (`truth`) and the dbt marts stay on your machine, and
 there is no `eval_ro` role online. The two roles get long random passwords instead of the
 local ones, keep their 5 s limit, and `agent_ro` stays read-only.
@@ -26,8 +27,7 @@ Visitors share one Gemini key, so the demo sets four limits (in `render.yaml`):
 - `SORTDESK_MODEL_ASKS_PER_DAY=300`: questions all visitors may send in a Bangkok day
 - `SORTDESK_REQUESTS_PER_MINUTE=240`: API requests one visitor may make in a minute; more get a 429
 - `SORTDESK_OUTBOX_KEEP_MINUTES=30`: a confirmed message, and the move in it, is removed after
-  30 minutes, so one visitor's moves do not stay on the floor for the next. A move
-  confirmed at an earlier moment of the shift replaces the later ones, since every visit starts at 20:40
+  30 minutes, so one visitor's moves do not stay on the floor for the next
 
 A visitor is an IP address, read from the header `SORTDESK_CLIENT_IP_HEADER` names. The image sets
 `CF-Connecting-IP`, which Cloudflare writes in front of Render. The first entry of `X-Forwarded-For` would be
@@ -64,12 +64,31 @@ in the README's LINE section.
    `deploy/demo-capacity.sql`, can also be pasted into Neon's SQL editor. Until the capacities
    are there the app works as before, only without calling a truck full.
 
+   Then add the days the demo plays, as a second database `sortdesk_live` in the same project:
+
+   ```bash
+   make data-live demo-live
+   ```
+
+   `make data-live` needs about 3 GB of free disk. `deploy/load-live-db.sh` also takes the finished data as a
+   32 MB file made on another computer; the command is at the top of the script.
+
+   The first database and the roles' passwords are not touched, so Render needs no new values: the app
+   connects with the same `AGENT_DSN` and `OUTBOX_DSN` and `SORTDESK_DATABASE` in `render.yaml` names the
+   database. Run this before the `render.yaml` that names it is on `main`.
+
 3. **Render.** Sign up with GitHub, then New > Blueprint, pick this repository and apply
    `render.yaml`. It asks for three values: `GEMINI_API_KEY`, and the two lines from
    `deploy/render.env`. The service is built from `deploy/Dockerfile` and deploys again on
    every push to `main`.
 
-4. Open the service's address and check `/api/health` shows the data range.
+4. Open the service's address and check that `/api/clock` shows the time it is in Bangkok.
+
+## The clock
+
+`SORTDESK_CLOCK` in `render.yaml` holds the two recorded weeks that play at the real time, over and over
+([ADR 10](adr/0010-demo-runs-at-the-real-time.md)). To go back to the evening of 13 Dec, remove
+`SORTDESK_CLOCK` and `SORTDESK_DATABASE` there; no data has to be copied.
 
 ## Running the demo image locally
 

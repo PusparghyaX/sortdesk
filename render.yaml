@@ -34,8 +34,12 @@ services:
         sync: false
       - key: LINE_CHANNEL_ACCESS_TOKEN
         sync: false
-      # the evening the LINE answers replay, and where the cards' button opens
-      - key: SORTDESK_DEMO_LOOP
-        value: 2026-12-13T19:50/2026-12-13T22:30
+      # the demo runs at the real Bangkok time: these two recorded weeks play over and over
+      # (app/sortdesk_app/clock.py), from the database made by `make demo-live`
+      - key: SORTDESK_CLOCK
+        value: 2026-11-04T07:00/2026-11-18T07:00
+      - key: SORTDESK_DATABASE
+        value: sortdesk_live
+      # where the button on the LINE cards opens
       - key: SORTDESK_PUBLIC_URL
         value: https://sortdesk.onrender.com
