@@ -2,11 +2,13 @@
 RUN = docker compose run --rm dev
 DEMO_DAYS ?= 14
 LIVE_DB = sortdesk_live
+HUB_DB ?= sortdesk_hub
+HUB = docker compose run --rm -v $(abspath $(FOLDER)):/hub -e SORTDESK_DSN=postgresql://postgres:postgres@db:5432/$(HUB_DB) dev python -m sortdesk_app.hubdata
 LIVE_CLOCK = 2026-11-04T07:00/2026-11-18T07:00
 
 WEB = docker compose run --rm web
 
-.PHONY: web web-check build db data data-small data-demo data-live kpi app app-live demo demo-db demo-live demo-update demo-accounts demo-account account down lint test check eval eval-causes eval-risk eval-planner
+.PHONY: web web-check build db data data-small data-demo data-live kpi app app-live demo demo-db demo-live hub-files hub-check hub-load demo-update demo-accounts demo-account account down lint test check eval eval-causes eval-risk eval-planner
 
 build:         ## the image with all Python dependencies
 	docker compose build dev
@@ -53,6 +55,16 @@ demo-db: db    ## copy the KPI data to the online demo's database (docs/deploy.m
 
 demo-live: db  ## add the round-the-clock days to the online demo, beside what is there
 	sh deploy/load-live-db.sh
+
+hub-files:     ## a tiny set of files to start from: make hub-files FOLDER=my-hub (docs/your-data.md)
+	mkdir -p $(FOLDER)
+	$(HUB) template /hub
+
+hub-check hub-load: db  ## check a hub's own files, or load them into a database of their own: make hub-load FOLDER=my-hub
+	docker compose exec -T db sh -c "psql -U postgres -Atc \"select 1 from pg_database where datname = '$(HUB_DB)'\" | grep -q 1 || createdb -U postgres $(HUB_DB)"
+	docker compose exec -T db psql -U postgres -d $(HUB_DB) -Atc "select to_regclass('app.outbox')" | grep -q . || \
+	  cat db/init/*.sql | docker compose exec -T db psql -U postgres -d $(HUB_DB) -v ON_ERROR_STOP=1 -q
+	$(HUB) $(@:hub-%=%) /hub
 
 account: db    ## someone who may sign in here: make account ARGS='somchai --name "สมชาย" --manager'
 	cat db/init/03_accounts.sql | docker compose exec -T db psql -U postgres -d $(or $(SORTDESK_DATABASE),sortdesk) -v ON_ERROR_STOP=1 -q

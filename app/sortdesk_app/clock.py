@@ -24,6 +24,7 @@ BANGKOK = ZoneInfo("Asia/Bangkok")
 SCENE = "2026-12-13T20:40"  # the evening the 12.12 sale reaches the hub
 WEEK = timedelta(days=7)
 LOOK_BACK = WEEK  # how far the page may look back while the clock runs
+JUST_AFTER = timedelta(hours=3)  # a fixed moment this long after the last arrival is still in the data
 DECIDE_WITHIN = timedelta(minutes=15)  # a plan for an earlier moment than this is history, not a plan
 
 
@@ -97,5 +98,8 @@ def reading(first: datetime, last: datetime) -> Clock:
     """What the page needs to run its own clock. `first` and `last` are the range of the data."""
     at = now()
     if not live():
+        # an export ends with some scan, and the last truck to arrive came a while before that
+        if last < at <= last + JUST_AFTER:
+            last = at
         return {"now": at, "live": False, "first": first, "last": last}
     return {"now": at, "live": True, "first": at - LOOK_BACK, "last": at}

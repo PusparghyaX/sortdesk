@@ -197,9 +197,20 @@ table with every truck. In the first hour of a shift it opens at the one that ha
 
 With accounts (`make account ARGS='somying --name "สมหญิง" --manager'`) an order carries the name of whoever
 confirmed it, on the desk and on the handover page. A manager names the hub and adds, closes or resets accounts
-under Settings; everyone changes their own password. The demo stays open to anyone. With
+under Settings; everyone changes their own password. The note on the handover page reaches the next lead on any
+computer, and its writer sees when it has been read. The demo stays open to anyone. With
 `SORTDESK_ACCESS=members` nothing is shown before signing in, and an order counts for everyone at the hub.
 Without the tables of `db/init/03_accounts.sql` all of this is absent and the page works as before.
+
+## A hub's own data
+
+`make hub-files FOLDER=my-hub` writes nine small CSV files to start from: trucks out and in, parcels, scans,
+staff, the plan, the hub's rates and stations, and optionally sorter stops and a forecast. `make hub-check`
+names every mistake with its file and row and changes nothing; `make hub-load` fills a database of its own, all
+of it or nothing. The page, the staffing plan and the handover then work on that hub.
+[docs/your-data.md](docs/your-data.md) has the columns, and what this does not do: it loads files, it is not a
+live feed. The simulated hub, written out as these files and loaded again, gives the same tables that dbt
+builds (`tests/test_hubdata.py`).
 
 ## The agent
 

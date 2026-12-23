@@ -181,3 +181,11 @@ def test_the_line_cards_show_the_same_floor_as_the_recorded_moment(playing, conn
     assert re.sub(r"\d+", "", shown) == re.sub(r"\d+", "", then)
     assert len(re.findall(r"\d+", shown)) == len(re.findall(r"\d+", then))
     assert "2026-12" not in shown
+
+
+def test_a_fixed_moment_just_after_the_last_arrival_is_in_the_data(monkeypatch):
+    monkeypatch.setenv("SORTDESK_CLOCK", "2026-12-13T20:40")
+    first, now = datetime(2026, 12, 1, tzinfo=clock.BANGKOK), clock.now()
+    assert clock.reading(first, now - timedelta(minutes=9))["last"] == now
+    long_ago = now - timedelta(days=5)
+    assert clock.reading(first, long_ago)["last"] == long_ago
