@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
-from sortdesk_app.agent import BANGKOK, FIXED_REPLIES, answer, build_graph
+from sortdesk_app.agent import BANGKOK, FIXED_REPLIES, about_floor, answer, build_graph
 from sortdesk_app.assistant import CAUSES, MAX_MODEL_CALLS, SYSTEM, ModelError, gemini, trace, trucks_result
 from sortdesk_app.causes import words
 
@@ -425,3 +425,24 @@ def test_the_model_is_told_whose_records_it_reads():
         assert said in json.dumps(sent[0][0]["parts"][0]["text"])
         assert ("simulated" in sent[0][0]["parts"][0]["text"]) == (not extra)
     assert "simulated" not in SYSTEM
+
+
+@pytest.mark.parametrize(
+    ("question", "said"),
+    [
+        ("ตอนนี้คิวรวมทั้งศูนย์มีกี่ชิ้น", "ทั้งศูนย์มีของรอ 38,465 ชิ้น: ขนลง 31,365 ชิ้น (10 คน)"),
+        ("How many parcels are waiting to be unloaded?", "38,465 parcels are waiting in the whole center: unloading"),
+        ("ตอนนี้มีคนขนลงกี่คน", "(10 คน)"),
+    ],
+)
+def test_without_the_model_a_question_about_the_floor_is_not_answered_with_a_truck(question, said):
+    queues, heads = {"unload": 31365, "induct": 7096, "manual_sort": 4}, {"unload": 10, "induct": 4, "manual_sort": 2}
+    floor = {**FLOOR, "queues": queues, "heads": heads}
+    state, _, _ = ask(reply("มี 5 ชิ้น"), reply("มี 6 ชิ้น"), question=question, floor=floor)
+    assert state["answer"]["model"] is None and said in state["answer"]["text"]
+    assert state["answer"]["numbers"] and state["answer"]["trips"] == [] and state["draft"] is None
+
+
+@pytest.mark.parametrize("question", ["รถไปนครราชสีมาอยู่คิวไหน", "รถคันไหนเสี่ยง", "ควรย้ายกี่คน", "นครราชสีมารอคิวกี่ชิ้น"])
+def test_a_question_about_a_truck_is_not_taken_for_the_floor(question):
+    assert not about_floor(question, TRUCKS)
