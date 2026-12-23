@@ -178,9 +178,9 @@ def test_only_late_and_stopped_trucks_are_pushed():
 def test_one_alert_card_lists_every_truck():
     card = line.alert_message([LATE, STOPPED], AS_OF, BOARD)
     body = str(card["contents"]["body"])
-    assert "เชียงใหม่" in body and "ตัดรอบ 21:05" in body and "ช้ากว่ารอบ 1 ชม. 14 นาที" in body
-    assert "รอคัด 1,259 ชิ้น" in body and "สายพานหยุด" in body
-    assert card["altText"] == "2 คันน่าจะไม่ทันรอบ: เชียงใหม่ 21:05, ขอนแก่น 21:05"
+    assert "เชียงใหม่" in body and "ตัดรอบ 21:05" in body and "คัดเสร็จราว 22:19 ช้าไป 1 ชม. 14 นาที" in body
+    assert "ยังไม่ได้คัด 1,259 จาก 4,738 ชิ้น" in body and "สายพานหยุด" in body
+    assert card["altText"] == "รถ 2 คันน่าจะไม่ทันรอบ: เชียงใหม่ 21:05, ขอนแก่น 21:05"
     en = line.alert_message([LATE], AS_OF, None, "en")
     assert "Chiang Mai" in str(en["contents"]["body"]) and "uri" not in str(en["contents"])
 
@@ -205,6 +205,12 @@ def test_with_no_truck_at_risk_the_card_says_so_and_which_leave_next():
     assert "ไม่มีรถตัดรอบใน 3 ชั่วโมงข้างหน้า" in str(line.risk_message([], AS_OF, BOARD))
 
 
+FLOOR = {
+    "queues": {"unload": 31365, "induct": 7096, "manual_sort": 4},
+    "heads": {"unload": 10, "induct": 4, "manual_sort": 2},
+    "confirmed": [],
+    "seen": 0,
+}
 PLAN = {
     "moves": [
         {"from_role": "unload", "to_role": "induct", "people": 2, "hours_before": 1.0, "hours_after": 0.7},
@@ -217,24 +223,34 @@ PLAN = {
 
 
 def test_the_moves_card_says_who_what_it_saves_and_that_nothing_is_ordered():
-    card = str(line.moves_message(PLAN, AS_OF, BOARD))
-    assert "ควรย้าย 2 คนตอนนี้" in card and "ขนลง → ป้อนสายพาน" in card and "2,270 → 1,629 ชิ้น" in card
+    card = str(line.moves_message(PLAN, FLOOR, AS_OF, BOARD))
+    assert "ควรย้าย 2 คนตอนนี้" in card and "ขนลง → ป้อนสายพาน" in card and "2,270 ชิ้น" in card and "1,629 ชิ้น" in card
     assert "ยังไม่ได้สั่งย้าย" in card
-    stuck = str(line.moves_message({**PLAN, "moves": [], "missed_after": 2270}, AS_OF, BOARD))
+    same = str(line.moves_message({**PLAN, "missed_after": 2270}, FLOOR, AS_OF, BOARD))
+    assert "2,270" not in same and "1.0 ชม." in same and "0.7 ชม." in same
+    stuck = str(line.moves_message({**PLAN, "moves": [], "missed_after": 2270}, FLOOR, AS_OF, BOARD))
     assert "ยังไม่ต้องย้ายใคร" in stuck and "2,270" in stuck
-    calm = str(line.moves_message({**PLAN, "moves": [], "missed_before": 0, "missed_after": 0}, AS_OF, BOARD))
+    calm = str(line.moves_message({**PLAN, "moves": [], "missed_before": 0, "missed_after": 0}, FLOOR, AS_OF, BOARD))
     assert "ทันรถทุกคันถึง 23:00" in calm
 
 
-def test_the_queue_card_names_the_slowest_stage():
-    heads = {"unload": 10, "induct": 4, "manual_sort": 2}
-    floor = {"queues": {"unload": 31365, "induct": 7096, "manual_sort": 4}, "heads": heads, "confirmed": [], "seen": 0}
-    card = str(line.queue_message(floor, AS_OF, BOARD))
-    assert "ขนลงช้าสุด ใช้เวลาอีกราว 4.2 ชม." in card and "7,096 ชิ้น · 4 คน" in card
-    idle = {**floor, "heads": {**heads, "unload": 0}}
+def test_taking_people_from_the_longest_queue_is_explained_only_when_that_is_what_happens():
+    why = "ขนลงมีของรอนานกว่า แต่ของต้องผ่านป้อนสายพานก่อนขึ้นรถ"
+    assert why in str(line.moves_message(PLAN, FLOOR, AS_OF, BOARD))
+    from_hand = {**PLAN, "moves": [{**PLAN["moves"][0], "from_role": "manual_sort"}]}
+    assert why not in str(line.moves_message(from_hand, FLOOR, AS_OF, BOARD))
+    short_yard = {**FLOOR, "queues": {**FLOOR["queues"], "unload": 100}}
+    assert why not in str(line.moves_message(PLAN, short_yard, AS_OF, BOARD))
+
+
+def test_the_queue_card_gives_people_and_time_at_each_stage():
+    card = str(line.queue_message(FLOOR, AS_OF, BOARD))
+    assert "31,365 ชิ้น" in card and "10 คน ใช้เวลาอีกราว 4.2 ชม." in card
+    assert "7,096 ชิ้น" in card and "4 คน ใช้เวลาอีกราว 1.0 ชม." in card and "ควรย้ายใคร" in card
+    idle = {**FLOOR, "heads": {**FLOOR["heads"], "unload": 0}}
     assert "ขนลงมีของรอ แต่ไม่มีคนทำ" in str(line.queue_message(idle, AS_OF, BOARD))
-    calm = {**floor, "queues": {"unload": 0, "induct": 10, "manual_sort": 0}}
-    assert "ทุกจุดเคลียร์ได้ภายใน 1 ชม." in str(line.queue_message(calm, AS_OF, BOARD))
+    calm = {**FLOOR, "queues": {"unload": 0, "induct": 10, "manual_sort": 0}}
+    assert "เสร็จได้ภายใน 1 ชม." in str(line.queue_message(calm, AS_OF, BOARD))
 
 
 def test_cards_stay_within_line_limits():
@@ -450,7 +466,18 @@ def test_the_shift_report_is_one_card_within_lines_limits():
     running = {**REPORT, "as_of": AS_OF}
     assert "กะ 15:00–23:00 ถึงตอนนี้" in line.report_message(running, BOARD)["altText"]
     quiet = str(line.report_message({**REPORT, "late_trucks": [], "moves": [], "staffing_gaps": []}, None)["contents"])
-    assert quiet.count("ไม่มี") == 2 and "คนน้อยกว่าแผน" not in quiet
+    assert quiet.count("ไม่มี") == 1 and "ตามแผน" not in quiet and "ย้ายคน" not in quiet
+
+
+def test_the_running_shift_card_adds_up_and_does_not_hide_the_trucks_at_risk():
+    running = {**REPORT, "as_of": AS_OF, "received": 65635, "dispatched": 0, "backlog": 127769, "late_trucks": []}
+    running["queues"] = {"unload": 31365, "induct": 7096, "manual_sort": 4}
+    card = line.report_message(running, BOARD, {"to_sort": 38637, "at_risk": 22})
+    body = str(card["contents"]["body"])
+    assert "ราว 62,100 ชิ้น" in body  # 62,100 + 65,635 is what is in the hub, near enough
+    assert "31,365 ชิ้น" in body and "7,272 ชิ้น" in body and "89,132 ชิ้น" in body
+    assert 31365 + 7272 + 89132 == 127769
+    assert "ยังไม่มี" in body and "22 คัน" in body and "ดูรถเสี่ยง" in str(card["contents"]["footer"])
 
 
 def test_a_confirmed_message_goes_out_word_for_word_with_when_it_was_confirmed():

@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
-from sortdesk_app.planner import MAX_HEADS, MIN_HEADS, ROLES, Move, _hours, plan, shift_end
+from sortdesk_app.planner import MAX_HEADS, MIN_HEADS, ROLES, Move, hours_to_clear, plan, shift_end
 from sortdesk_sim.engine import SimResult, simulate
 from sortdesk_sim.scenario import Scenario, default_incidents
 
@@ -27,14 +27,14 @@ def one_station_rule(queues: dict, heads: dict) -> list[Move]:
     """The rule the desk used before: send people to the slowest stage from stages clear within the hour."""
     now, moved, receivers = dict(heads), {}, set()
     while True:
-        hours = {r: _hours(r, queues[r], now[r]) for r in ROLES}
+        hours = {r: hours_to_clear(r, queues[r], now[r]) for r in ROLES}
         for target in sorted(hours, key=lambda r: hours[r], reverse=True):
             people = 2 - now[target] % 2 if target == "unload" else 1
             if hours[target] <= 1 or now[target] + people > MAX_HEADS[target]:
                 continue
             left, donors = dict(now), []
             for _ in range(people):
-                able = {r: _hours(r, queues[r], left[r] - 1) for r in ROLES
+                able = {r: hours_to_clear(r, queues[r], left[r] - 1) for r in ROLES
                         if r != target and r not in receivers and left[r] > MIN_HEADS[r]}  # fmt: skip
                 able = {r: h for r, h in able.items() if h <= 1}
                 if not able:
