@@ -354,6 +354,19 @@ def _suggest(thread_id: str, as_of: datetime, lang: str, order: OrderRequest | N
     return dict(graph.invoke(start, _config(thread_id)))
 
 
+@app.get("/api/trucks/{trip_id}/orders")
+def truck_orders(trip_id: int, as_of: AsOf) -> list[orders.Choice]:
+    """What the lead could order for this truck and what each should bring, without a draft to confirm."""
+    at = clock.moment(as_of)
+    try:
+        with db.connect(at) as conn:
+            return orders.choices(conn, at, trip_id)
+    except orders.NoTruck as exc:
+        raise HTTPException(status_code=404, detail="รถคันนี้ตัดรอบไปแล้ว") from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+
+
 @app.post("/api/orders")
 def order_for_truck(req: OrderRequest) -> OrderResponse:
     """What sorting one truck first, holding it or an extra truck should bring, with the message to confirm."""

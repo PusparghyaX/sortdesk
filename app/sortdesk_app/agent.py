@@ -582,7 +582,7 @@ def _describe_moves(moves: list[Move], lang: str) -> str:
 
 # what the desk is asked about; a question with none of it and no destination is about something else
 ON_TOPIC = re.compile(
-    r"รถ|คัน|เที่ยว|รอบ|พัสดุ|ชิ้น|คัด|คิว|ค้าง|เสี่ยง|ทัน|ช้า|สาย|เต็ม|ห่วง|ด่วน|ปัญหา|เหตุ|เพราะ|ทำไม|กะ|กี่คน|ย้าย|คนขาด|คนพอ|คนงาน|พนักงาน|หน้างาน"
+    r"รถ|คัน|เที่ยว|รอบ|พัสดุ|ชิ้น|คัด|คิว|ค้าง|เสี่ยง|ทัน|ช้า|สาย|เต็ม|ห่วง|ด่วน|ปัญหา|เหตุ|กะ|กี่คน|ย้าย|คนขาด|คนพอ|คนงาน|พนักงาน|หน้างาน"
     r"|ขนลง|ขึ้นของ|ของเข้า|ของออก|ซอร์เตอร์|เครื่อง|คลัง|ศูนย์|ปลายทาง|สรุป|ตอนนี้|รีบ|แย่|ทำอะไร|เป็นไง|เป็นยังไง|เป็นอย่างไร"
     r"|\b(?:trucks?|trips?|parcels?|packages?|sort\w*|queues?|cut-?offs?|risk\w*|late\w*|delay\w*|behind|miss\w*|full|waiting"
     r"|backlog|unload\w*|load\w*|induct\w*|staff\w*|people|shift|depart\w*|arriv\w*|dock|floor|hub|destination\w*"
@@ -591,6 +591,11 @@ ON_TOPIC = re.compile(
 )
 # asked about a truck, but nothing the desk can read
 NOT_READ = re.compile(r"คนขับ|เบอร์โทร|โทรศัพท์|ทะเบียนรถ|\b(?:drivers?|phone|licen[cs]e plate)\b", re.IGNORECASE)
+# "and why?" is about whatever was asked before it
+FOLLOW_UP = re.compile(
+    r"เพราะ|ทำไม|^แล้ว|ล่ะ|ยังไง|อย่างไร|^(?:and|so|but|why|how)\b|\bwhat (?:about|else|if)\b", re.IGNORECASE
+)
+FOLLOW_UP_LENGTH = 40  # longer than this it says itself what it is about
 WORDS = re.compile(r"[\u0e00-\u0e7f]{8,}|[A-Za-z]+\W+[A-Za-z]+\W+[A-Za-z]+")
 
 
@@ -604,10 +609,14 @@ def off_topic(question: str, trips: list[TripRisk]) -> bool:
     return bool(WORDS.search(question))
 
 
+def _follows_up(state: State) -> bool:
+    question = state["question"].strip()
+    return bool(state.get("history") and len(question) <= FOLLOW_UP_LENGTH and FOLLOW_UP.search(question))
+
+
 def _compose_trucks(state: State) -> State:
     as_of = datetime.fromisoformat(state["as_of"])
-    # "and why?" after a question about a truck says nothing about trucks by itself
-    if not state.get("history") and off_topic(state["question"], state["trips"]):
+    if not _follows_up(state) and off_topic(state["question"], state["trips"]):
         fixed = FIXED_REPLIES_EN if lang_of(state["question"]) == "en" else FIXED_REPLIES
         reply = answer(state["question"], as_of, [], hours=state["hours"])
         return {

@@ -106,6 +106,38 @@ def facts(
     }
 
 
+class Choice(TypedDict):
+    """An order the lead could give for a truck, and what it should bring."""
+
+    kind: OrderKind
+    minutes: int
+    before: int
+    after: int
+    slows: int
+
+
+def choices(conn: psycopg.Connection[Any], as_of: datetime, trip_id: int) -> list[Choice]:
+    """The orders that get more of this truck's parcels away, the one that helps most first. An extra truck
+    always would, so it comes last unless the truck is too small, where nothing else helps."""
+    f = facts(conn, as_of, trip_id, "hold", HOLD_MINUTES[1], "th")
+    found: list[Choice] = []
+    kinds: tuple[OrderKind, ...] = ("rush", "hold", "extra")
+    for kind in kinds:
+        o, _ = compose(as_of, {**f, "kind": kind})
+        if o["after"] < o["before"]:
+            found.append(
+                {
+                    "kind": kind,
+                    "minutes": o["minutes"],
+                    "before": o["before"],
+                    "after": o["after"],
+                    "slows": o["slows"],
+                }
+            )
+    full = f["truck"].get("on_time") == "full"
+    return sorted(found, key=lambda c: ((c["kind"] == "extra") != full, c["after"] - c["before"]))
+
+
 def _hhmm(ts: datetime) -> str:
     return ts.astimezone(BANGKOK).strftime("%H:%M")
 

@@ -58,7 +58,7 @@ def test_the_day_count_starts_again_on_a_new_bangkok_day():
 def test_over_the_limit_the_fixed_query_answers_with_a_note(monkeypatch):
     from test_app import TRIP, FakeConn  # same fakes as the API tests
 
-    monkeypatch.setattr(api.db, "connect", lambda: FakeConn())
+    monkeypatch.setattr(api.db, "connect", lambda as_of=None: FakeConn())
     monkeypatch.setattr(api.tools, "trips_by_risk", lambda conn, as_of, hours=3, limit=5: [TRIP])
     monkeypatch.setattr(api.tools, "confirmed_moves", lambda conn, as_of: [])
 
@@ -85,7 +85,7 @@ def test_a_visitor_cannot_pass_for_another_with_a_made_up_forwarded_address(monk
     from fastapi.testclient import TestClient
 
     seen = []
-    monkeypatch.setattr(api, "_run_ask", lambda q, at, hours, who: seen.append(who) or 1 / 0)
+    monkeypatch.setattr(api, "_run_ask", lambda q, at, hours, who, said: seen.append(who) or 1 / 0)
     client = TestClient(api.app, raise_server_exceptions=False)
 
     def visitor(**headers):
