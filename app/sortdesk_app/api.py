@@ -553,11 +553,14 @@ def _line_card(card: line.Card, lang: str, at: datetime) -> line.Message:
         return line.risk_message(_lookup(at, hours=3, limit=1000), at, BOARD_URL, lang)
     if card == "shift":
         with db.connect(at) as conn:
-            return line.report_message(summary.end_of_shift(conn, at), BOARD_URL)
+            report = summary.end_of_shift(conn, at)
+            to_sort = tools.sort_pace(conn, at, tools.shift_start(at))["waiting"]
+        risky = len(line.at_risk(_lookup(at, hours=3, limit=1000)))
+        return line.report_message(report, BOARD_URL, {"to_sort": to_sort, "at_risk": risky})
     floor = _staffing(at)
     if card == "queue":
         return line.queue_message(floor, at, BOARD_URL, lang)
-    return line.moves_message(advise(floor["queues"], floor["heads"], at, _outlook(at)), at, BOARD_URL, lang)
+    return line.moves_message(advise(floor["queues"], floor["heads"], at, _outlook(at)), floor, at, BOARD_URL, lang)
 
 
 def _line_reply(event: dict[str, Any]) -> list[line.Message]:

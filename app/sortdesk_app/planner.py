@@ -61,7 +61,8 @@ def after_moves(heads: dict[str, int], moves: list[Move]) -> dict[str, int]:
     return now
 
 
-def _hours(role: str, queue: int, heads: int) -> float:
+def hours_to_clear(role: str, queue: int, heads: int) -> float:
+    """How long `heads` people need for what waits at `role` now, with nothing more coming in."""
     rate = heads // 2 * DOCK_RATE if role == "unload" else heads * RATE[role]
     if queue == 0:
         return 0.0
@@ -216,7 +217,7 @@ def _pairs(before: dict[str, int], after: dict[str, int], queues: dict[str, int]
     moves: list[Move] = []
     for to in (r for r in ROLES if after[r] > before[r]):
         need = after[to] - before[to]
-        was = _hours(to, queues[to], before[to])
+        was = hours_to_clear(to, queues[to], before[to])
         for donor in sorted(spare, key=lambda r: -spare[r]):
             people = min(need, spare[donor])
             if people:
@@ -228,7 +229,7 @@ def _pairs(before: dict[str, int], after: dict[str, int], queues: dict[str, int]
                         "to_role": to,
                         "people": people,
                         "hours_before": None if was == float("inf") else round(was, 1),
-                        "hours_after": round(_hours(to, queues[to], after[to]), 1),
+                        "hours_after": round(hours_to_clear(to, queues[to], after[to]), 1),
                     }
                 )
     return moves
@@ -276,7 +277,7 @@ class Behind(TypedDict):
 def still_behind(queues: dict[str, int], heads: dict[str, int], moves: list[Move]) -> list[Behind]:
     """Stages that still need more than an hour after the moves."""
     now = after_moves({r: heads.get(r, 0) for r in queues}, moves)
-    hours = {r: _hours(r, queues[r], now[r]) for r in queues}
+    hours = {r: hours_to_clear(r, queues[r], now[r]) for r in queues}
     return [
         # rounded up so that a late stage never reads as exactly one hour
         {"role": r, "hours": None if h == float("inf") else math.ceil(h * 10) / 10, "full": now[r] >= MAX_HEADS[r]}
