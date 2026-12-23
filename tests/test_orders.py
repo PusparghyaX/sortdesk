@@ -52,6 +52,16 @@ def test_with_the_sorter_stopped_everything_waiting_stays_behind():
     assert (order["before"], order["after"], order["slows"]) == (800, 800, 0)
 
 
+def test_with_the_sorter_stopped_a_truck_can_be_held_but_nothing_is_promised(monkeypatch):
+    stopped = {**TRUCK, "will_miss": None}
+    down = facts("hold", truck=stopped, per_min=0.0, held={10: 800, 20: 800, 30: 800})
+    order, draft = orders.compose(AS_OF, down)
+    assert not order["known"]
+    assert "เครื่องคัดแยกหยุดอยู่ ยังรอคัด 800 ชิ้น" in draft and "ทันรถเพิ่ม" not in draft
+    monkeypatch.setattr(orders, "facts", lambda *a: down)
+    assert [c["kind"] for c in orders.choices(None, AS_OF, 7)] == ["hold", "extra"]  # type: ignore[arg-type]
+
+
 def test_holding_a_truck_says_the_new_time_and_what_it_brings():
     order, draft = orders.compose(AS_OF, facts("hold", lang="en"))
     assert (order["before"], order["after"], order["options"][30]) == (500, 250, 90)

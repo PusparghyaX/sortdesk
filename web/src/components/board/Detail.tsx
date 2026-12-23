@@ -4,10 +4,11 @@
 import { Close } from "@radix-ui/react-popover"
 import { useCallback, useEffect, useState } from "react"
 import { useAgent } from "@/components/AgentChat"
-import { api, type InboundTruck, type LoadingTruck, type OnTime, type OrderChoice, type Trip } from "@/lib/api"
+import { api, type InboundTruck, type LoadingTruck, type OnTime, type Trip } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
 import { useLayout } from "@/lib/layout"
+import { useChoices } from "@/lib/use-choices"
 import { cx, focusRing } from "@/lib/utils"
 import { behind, duration, hubOf, Mark, shapeOf, span, stake, STATE_WORD, timeLeft, type Shape } from "./shared"
 
@@ -114,19 +115,7 @@ function Orders({ trip, asOf }: { trip: Trip; asOf: string }) {
   const { order, ordered } = useAgent()
   const given = ordered.get(trip.trip_id)
   const { showChat } = useLayout()
-  const [got, setGot] = useState<OrderChoice[] | null>(null)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    let live = true
-    api
-      .choices(trip.trip_id, asOf)
-      .then((r) => live && (setGot(r), setFailed(false)))
-      .catch(() => live && setFailed(true))
-    return () => {
-      live = false
-    }
-  }, [trip.trip_id, asOf])
-  if (failed && !got) return null
+  const got = useChoices(trip.trip_id, asOf)
   return (
     <div id="truck-orders" className="mt-4" aria-busy={!got}>
       <h4 className="text-[12px] leading-[18px] text-mute">{given ? t("od_given", { what: t(`od_${given}`) }) : t("od_title")}</h4>
@@ -157,7 +146,7 @@ function Orders({ trip, asOf }: { trip: Trip; asOf: string }) {
                   {t(`od_${c.kind}`)}
                   {c.kind === "hold" && ` ${t("od_min", { n: c.minutes })}`}
                 </span>
-                <span className={cx("font-normal", (i > 0 || given) && "text-mute")}>{c.after ? t("od_left", { n: num(c.after) }) : t("od_left_none")}</span>
+                <span className={cx("font-normal", (i > 0 || given) && "text-mute")}>{!c.known ? t("od_unknown_short") : c.after ? t("od_left", { n: num(c.after) }) : t("od_left_none")}</span>
               </Close>
             </li>
           ))}

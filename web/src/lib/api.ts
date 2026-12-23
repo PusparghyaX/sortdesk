@@ -63,7 +63,7 @@ export type Moves = {
 
 export type OrderKind = "rush" | "hold" | "extra";
 /** What the lead could order for one truck: parcels that stay behind without it and with it. */
-export type OrderChoice = { kind: OrderKind; minutes: number; before: number; after: number; slows: number };
+export type OrderChoice = { kind: OrderKind; minutes: number; before: number; after: number; slows: number; /** false while the sorter is stopped */ known: boolean };
 export type Order = OrderChoice & {
   as_of: string;
   trip_id: number;

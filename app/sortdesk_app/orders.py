@@ -66,6 +66,7 @@ class Order(TypedDict):
     minutes: int
     before: int  # parcels that stay behind if nothing is done, and with the order
     after: int
+    known: bool  # false while the sorter is stopped: nobody can say what it brings
     options: dict[int, int]  # of a hold: what stays behind for each length on offer
     places: list[Place]
     slows: int  # minutes the other trucks' parcels wait longer, for sorting these first
@@ -114,6 +115,7 @@ class Choice(TypedDict):
     before: int
     after: int
     slows: int
+    known: bool
 
 
 def choices(conn: psycopg.Connection[Any], as_of: datetime, trip_id: int) -> list[Choice]:
@@ -124,7 +126,7 @@ def choices(conn: psycopg.Connection[Any], as_of: datetime, trip_id: int) -> lis
     kinds: tuple[OrderKind, ...] = ("rush", "hold", "extra")
     for kind in kinds:
         o, _ = compose(as_of, {**f, "kind": kind})
-        if o["after"] < o["before"]:
+        if o["after"] < o["before"] or (kind == "hold" and not o["known"]):
             found.append(
                 {
                     "kind": kind,
@@ -132,6 +134,7 @@ def choices(conn: psycopg.Connection[Any], as_of: datetime, trip_id: int) -> lis
                     "before": o["before"],
                     "after": o["after"],
                     "slows": o["slows"],
+                    "known": o["known"],
                 }
             )
     full = f["truck"].get("on_time") == "full"
@@ -168,6 +171,7 @@ def compose(as_of: datetime, f: OrderFacts) -> tuple[Order, str]:
     left = max(0.0, (cut - as_of) / timedelta(minutes=1))
     hub = truck["hub_en"] if en else truck["hub_th"]
     before, after, slows = missing, missing, 0
+    known = kind == "extra" or f["per_min"] > 0
     if kind == "rush":
         # only what is off the inbound trucks can jump the line; the rest has to be unloaded first
         on_floor = sum(p["parcels"] for p in f["places"] if p["on_floor"])
@@ -183,13 +187,18 @@ def compose(as_of: datetime, f: OrderFacts) -> tuple[Order, str]:
     elif kind == "hold":
         after = f["held"][f["minutes"]]
         new = _hhmm(cut + timedelta(minutes=f["minutes"]))
-        ask = (
-            f"please hold the {hub} truck {f['minutes']} minutes, cut-off {_hhmm(cut)} moves to {new}, "
-            f"so that {before - after:,} more parcels make it"
-            if en
-            else f"ขอเลื่อนรถไป{hub} ออกไป {f['minutes']} นาที จากตัดรอบ {_hhmm(cut)} เป็น {new} "
-            f"เพื่อให้ของทันรถเพิ่ม {before - after:,} ชิ้น"
-        )
+        if en:
+            reason = (
+                f"so that {before - after:,} more parcels make it"
+                if known
+                else f"the sorter is down with {waiting:,} parcels still to sort"
+            )
+            ask = f"please hold the {hub} truck {f['minutes']} minutes, cut-off {_hhmm(cut)} moves to {new}, {reason}"
+        else:
+            reason = (
+                f"เพื่อให้ของทันรถเพิ่ม {before - after:,} ชิ้น" if known else f"เพราะเครื่องคัดแยกหยุดอยู่ ยังรอคัด {waiting:,} ชิ้น"
+            )
+            ask = f"ขอเลื่อนรถไป{hub} ออกไป {f['minutes']} นาที จากตัดรอบ {_hhmm(cut)} เป็น {new} {reason}"
     else:
         before, after = max(missing, over), 0
         ask = (
@@ -207,6 +216,7 @@ def compose(as_of: datetime, f: OrderFacts) -> tuple[Order, str]:
         "minutes": f["minutes"] if kind == "hold" else 0,
         "before": before,
         "after": after,
+        "known": known,
         "options": f["held"],
         "places": f["places"],
         "slows": slows,

@@ -9,7 +9,7 @@ import { Button } from "@/components/Button"
 import { useAgent } from "@/components/AgentChat"
 import { Sent } from "@/components/Decide"
 import { Mascot } from "@/components/Mascot"
-import { stake } from "@/components/board/shared"
+import { behind, span, stake } from "@/components/board/shared"
 import type { Trip } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { briefing, isCalm, type Briefing as Found } from "@/lib/briefing"
@@ -17,6 +17,7 @@ import { useDeskUi } from "@/lib/desk-ui"
 import { hhmm, minutesBetween, num, localInput } from "@/lib/format"
 import { duration, useI18n, type Key } from "@/lib/i18n"
 import { useLayout } from "@/lib/layout"
+import { useChoices } from "@/lib/use-choices"
 import { useOutbox } from "@/lib/outbox"
 import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
@@ -44,6 +45,9 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
   const { setBoard, setPreview } = useDeskUi()
   const { showChat } = useLayout()
   const b = useBriefing()
+  // a truck that has its order is no longer the next thing to decide
+  const worst = b?.late.find((x) => !ordered.has(x.trip_id))
+  const best = useChoices(worst?.trip_id, data?.as_of ?? "")?.[0]
   if (!data || !b) return null
 
   const hub = (x: Trip) => (lang === "th" ? x.hub_th : x.hub_en)
@@ -53,8 +57,6 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
     run()
     showChat()
   }
-  // a truck that has its order is no longer the next thing to decide
-  const worst = b.late.find((x) => !ordered.has(x.trip_id))
   const full = b.full.filter((x) => !ordered.has(x.trip_id))
   const askWhy = (x: Trip) =>
     then(() => ask(t("board_q_why", { hub: hub(x), at: hhmm(x.cutoff), state: t(x.on_time === "full" ? "board_q_full" : "board_q_late") })))
@@ -86,16 +88,17 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
     todo.push({
       worth: b.sorter ? 0 : stake(worst),
       item: (
-        <Item key="worst" title={t("br_worst", { hub: hub(worst), at: hhmm(worst.cutoff) })}>
+        <Item key="worst" title={t(b.sorter ? "br_worst_waiting" : "br_worst", { hub: hub(worst), at: hhmm(worst.cutoff) })}>
           <p>
             {t(b.sorter ? "br_worst_wait" : "br_worst_left", { n: num(stake(worst)), all: num(worst.promised) })}
-            {!b.sorter && worst.sorted_by && ` ${t("br_worst_late", { d: duration(t, Math.max(1, minutesBetween(worst.cutoff, worst.sorted_by))) })}`}
+            {!b.sorter && worst.sorted_by && ` ${t("br_worst_late", { d: span(t, Math.max(1, behind(worst))) })}`}
           </p>
           <div className="mt-2.5 flex gap-2">
-            {/* with the sorter down nothing can be sorted first, but a truck can wait */}
-            <Button className="flex-1" variant={todo.length ? "secondary" : "primary"} onClick={then(() => order(b.sorter ? "hold" : "rush", worst))}>
-              {t(b.sorter ? "od_hold" : "od_rush")}
-            </Button>
+            {best && (
+              <Button className="flex-1" variant={todo.length ? "secondary" : "primary"} onClick={then(() => order(best.kind, worst))}>
+                {t(`od_${best.kind}`)}
+              </Button>
+            )}
             <Button className="flex-1" variant="secondary" onClick={askWhy(worst)}>
               {t("al_why")}
             </Button>
