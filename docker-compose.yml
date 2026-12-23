@@ -65,7 +65,9 @@ services:
       <<: [*env, *model]
       # the LINE endpoints answer n8n only; see the LINE section of the README
       SORTDESK_BOT_TOKEN: ${SORTDESK_BOT_TOKEN:-}
-      SORTDESK_DEMO_LOOP: ${SORTDESK_DEMO_LOOP:-2026-12-13T19:50/2026-12-13T22:30}
+      # what time it is on the floor (app/sortdesk_app/clock.py); empty is the recorded evening of 13 Dec
+      SORTDESK_CLOCK: ${SORTDESK_CLOCK:-}
+      SORTDESK_DATABASE: ${SORTDESK_DATABASE:-}
       SORTDESK_PUBLIC_URL: ${SORTDESK_PUBLIC_URL:-}
     command: uvicorn sortdesk_app.api:app --host 0.0.0.0 --port 8000 --reload --reload-dir app
     ports:

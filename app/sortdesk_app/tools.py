@@ -125,11 +125,12 @@ def heads(conn: psycopg.Connection[Any], as_of: datetime) -> dict[str, int]:
     return {r["role"]: r["heads"] for r in rows}
 
 
-# moves confirmed so far in the shift running at as_of
+# Moves confirmed so far in the shift running at as_of. The app writes these itself, at real times, so the
+# times go as text: a recorded day played at another date (clock.py) must not move them.
 CONFIRMED_SQL = """
 select moves
 from kpi.confirmed_move
-where moves_until = %(until)s and moves_from <= %(as_of)s
+where moves_until = %(until)s::timestamptz and moves_from <= %(as_of)s::timestamptz
 order by moves_from
 """
 
@@ -137,7 +138,7 @@ order by moves_from
 def confirmed_moves(conn: psycopg.Connection[Any], as_of: datetime) -> list[list[Move]]:
     """One list of moves per confirmation still in effect at `as_of` (timezone-aware)."""
     with conn.cursor() as cur:
-        cur.execute(CONFIRMED_SQL, {"as_of": as_of, "until": shift_end(as_of)})
+        cur.execute(CONFIRMED_SQL, {"as_of": as_of.isoformat(), "until": shift_end(as_of).isoformat()})
         rows: list[Any] = cur.fetchall()
     return [r["moves"] for r in rows]
 

@@ -9,7 +9,7 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Awaitable, Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -24,8 +24,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StrictBool
 
-from . import causes, db, desk, limits, line, line_webhook, outbox, summary, tools
-from .agent import BANGKOK, Floor, State, build_graph, lang_of
+from . import causes, clock, db, desk, limits, line, line_webhook, outbox, summary, tools
+from .agent import Floor, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
 from .planner import Move, Outlook, Step, after_moves, plan
 
@@ -48,7 +48,7 @@ async def limit_requests(request: Request, call_next: Callable[[Request], Awaita
 
 
 def _lookup(as_of: datetime, hours: int, limit: int) -> list[tools.TripRisk]:
-    with db.connect() as conn:
+    with db.connect(as_of) as conn:
         trips = tools.trips_by_risk(conn, as_of, hours=hours, limit=limit)
         # a full truck whose parcels are all sorted has nothing else to explain
         behind = [t for t in trips if t.get("on_time") in ("late", "stopped", "tight") or _late_and_full(t)]
@@ -74,7 +74,7 @@ def _heads(conn: psycopg.Connection[Any], as_of: datetime) -> tuple[dict[str, in
 
 
 def _staffing(as_of: datetime) -> Floor:
-    with db.connect() as conn:
+    with db.connect(as_of) as conn:
         queues = tools.queues(conn, as_of)
         heads, counted = _heads(conn, as_of)
     confirmed = [m for moves in counted for m in moves]
@@ -82,12 +82,20 @@ def _staffing(as_of: datetime) -> Floor:
 
 
 def _outlook(as_of: datetime) -> Outlook:
-    with db.connect() as conn:
+    with db.connect(as_of) as conn:
         return tools.outlook(conn, as_of)
 
 
+class TooOld(Exception):
+    """The plan is for a moment that has passed while the clock runs."""
+
+
 def _queue(thread_id: str, message: str, effect: outbox.Effect | None) -> int:
-    return outbox.add(thread_id, message, effect)
+    if effect and clock.too_old_to_decide(datetime.fromisoformat(effect["since"])):
+        raise TooOld
+    outbox_id = outbox.add(thread_id, message, effect)
+    _overviews.clear()  # the heads in them do not count this move
+    return outbox_id
 
 
 def configured_model() -> tuple[str, Model] | None:
@@ -227,10 +235,6 @@ if outbox.keep_minutes() is not None:
     threading.Thread(target=_prune_outbox_every, args=(300,), daemon=True, name="outbox-prune").start()
 
 
-def _local(ts: datetime) -> datetime:
-    return ts.replace(tzinfo=BANGKOK) if ts.tzinfo is None else ts
-
-
 def _config(thread_id: str) -> RunnableConfig:
     return {"configurable": {"thread_id": thread_id}}
 
@@ -239,10 +243,23 @@ def _config(thread_id: str) -> RunnableConfig:
 def health() -> dict[str, Any]:
     try:
         with db.connect() as conn:
-            first, last = tools.data_range(conn)
+            reading = clock.reading(*tools.data_range(conn))
     except Exception as exc:  # the page shows this instead of a blank screen
         raise HTTPException(status_code=503, detail=f"database not ready: {type(exc).__name__}") from exc
-    return {"first_cutoff": first, "last_cutoff": last, "simulated": True}
+    return {"first_cutoff": reading["first"], "last_cutoff": reading["last"], "simulated": True}
+
+
+@app.get("/api/clock")
+def clock_now() -> clock.Clock:
+    """What time it is on the floor, and how far back the page may look."""
+    if clock.live():
+        now = clock.now()
+        return clock.reading(now, now)  # the range follows the clock, so the database is not asked
+    try:
+        with db.connect() as conn:
+            return clock.reading(*tools.data_range(conn))
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"database not ready: {type(exc).__name__}") from exc
 
 
 def _limit_note(visitor: str, lang: str) -> str | None:
@@ -258,7 +275,7 @@ def _limit_note(visitor: str, lang: str) -> str | None:
 def _run_ask(question_text: str, as_of: datetime, hours: int, visitor: str) -> tuple[dict[str, Any], str]:
     """Answer one question, from the model when the limits allow, else from the fixed query."""
     thread_id = uuid.uuid4().hex
-    question: State = {"question": question_text, "as_of": _local(as_of).isoformat(), "hours": hours}
+    question: State = {"question": question_text, "as_of": clock.moment(as_of).isoformat(), "hours": hours}
     lang = lang_of(question_text)
     note = _limit_note(visitor, lang)
     try:
@@ -292,7 +309,7 @@ def moves(req: MovesRequest) -> MovesResponse:
     thread_id = uuid.uuid4().hex
     try:
         state = graph.invoke(
-            {"kind": "moves", "as_of": _local(req.as_of).isoformat(), "lang": req.lang}, _config(thread_id)
+            {"kind": "moves", "as_of": clock.moment(req.as_of).isoformat(), "lang": req.lang}, _config(thread_id)
         )
     except psycopg.Error as exc:
         _keep(thread_id, waits=False)
@@ -312,6 +329,9 @@ def decide(thread_id: str, decision: Decision) -> DecisionResponse:
         except outbox.Stale as exc:
             detail = "กะนี้มีการยืนยันย้ายคนที่คำแนะนำนี้ไม่ได้นับ กดเสนอใหม่ด้วยเวลาหลังการยืนยันล่าสุด"
             raise HTTPException(status_code=409, detail=detail) from exc
+        except TooOld as exc:
+            detail = "คำแนะนำนี้เป็นของเวลาที่ผ่านไปแล้ว กลับมาที่เวลาตอนนี้แล้วกดเสนอใหม่"
+            raise HTTPException(status_code=409, detail=detail) from exc
         except Exception as exc:
             raise HTTPException(status_code=503, detail="บันทึกไม่สำเร็จ ลองถามใหม่อีกครั้ง") from exc
         finally:
@@ -324,9 +344,10 @@ def decide(thread_id: str, decision: Decision) -> DecisionResponse:
 @app.get("/api/summary")
 def shift_summary(as_of: AsOf, lang: Lang = "th") -> dict[str, Any]:
     """The end-of-shift summary at `as_of`. Reading only, nothing is sent."""
+    at = clock.moment(as_of)
     try:
-        with db.connect() as conn:
-            return dict(summary.end_of_shift(conn, _local(as_of), lang))
+        with db.connect(at) as conn:
+            return dict(summary.end_of_shift(conn, at, lang))
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 
@@ -335,6 +356,7 @@ class Overview(BaseModel):
     """Everything the control-room page shows before anyone asks a question."""
 
     as_of: str
+    clock: clock.Clock
     summary: dict[str, Any]
     trips: list[tools.TripRisk]
     loading: list[desk.LoadingTruck]
@@ -345,17 +367,56 @@ class Overview(BaseModel):
     simulated: bool
 
 
-def _in_own_connection(fn: Any, *args: Any, **kwargs: Any) -> Any:
-    with db.connect() as conn:
-        return fn(conn, *args, **kwargs)
+def _in_own_connection(fn: Any, at: datetime, *args: Any) -> Any:
+    with db.connect(at) as conn:
+        return fn(conn, at, *args)
 
 
-@app.get("/api/overview")
-def overview(as_of: AsOf) -> Overview:
-    at = _local(as_of)
+class _Overviews:
+    """The overviews of the last few minutes. While the clock runs everyone looks at the same minute, so one
+    page's read serves them all; a second page asking for the same minute waits for the first one's read."""
+
+    KEEP = 12
+    FOR = 90.0  # seconds: confirmed messages are also removed after a while, without passing through here
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._read: dict[datetime, tuple[float, Future[dict[str, Any]]]] = {}
+
+    def get(self, at: datetime, read: Callable[[datetime], dict[str, Any]]) -> dict[str, Any]:
+        with self._lock:
+            since, future = self._read.get(at, (0.0, None))
+            mine = future is None or time.monotonic() - since > self.FOR
+            if mine:
+                future = Future()
+                self._read.pop(at, None)
+                self._read[at] = (time.monotonic(), future)
+                while len(self._read) > self.KEEP:
+                    del self._read[next(iter(self._read))]
+        assert future is not None
+        if mine:
+            try:
+                future.set_result(read(at))
+            except BaseException as exc:
+                future.set_exception(exc)
+                with self._lock:
+                    if self._read.get(at, (0.0, None))[1] is future:
+                        del self._read[at]
+        return future.result()
+
+    def clear(self) -> None:
+        with self._lock:
+            self._read.clear()
+
+
+_overviews = _Overviews()
+
+
+def _read_overview(at: datetime) -> dict[str, Any]:
     start, end = summary.shift_period(at)
     # each query reads the parcel table on its own; separate connections let them run side by side
-    jobs = {
+    jobs: dict[str, tuple[Any, ...]] = {
+        "range": (lambda conn, _: tools.data_range(conn), at),
         "summary": (summary.end_of_shift, at),
         "trips": (tools.trips_by_risk, at, 3, 1000),
         "loading": (desk.loading_trucks, at),
@@ -364,14 +425,21 @@ def overview(as_of: AsOf) -> Overview:
         "heads": (_heads, at),
         "board": (tools.shift_board, at, start, end),
     }
+    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        done = {name: pool.submit(_in_own_connection, job[0], *job[1:]) for name, job in jobs.items()}
+        return {name: future.result() for name, future in done.items()}
+
+
+@app.get("/api/overview")
+def overview(as_of: AsOf) -> Overview:
+    at = clock.moment(as_of)
     try:
-        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-            done = {name: pool.submit(_in_own_connection, *job) for name, job in jobs.items()}
-            got = {name: future.result() for name, future in done.items()}
+        got = _overviews.get(at, _read_overview) if clock.live() else _read_overview(at)
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     return Overview(
         as_of=at.isoformat(),
+        clock=clock.reading(*got["range"]),
         summary=dict(got["summary"]),
         trips=got["trips"],
         loading=got["loading"],
@@ -396,7 +464,7 @@ class PlanPreview(BaseModel):
 @app.get("/api/plan")
 def plan_preview(as_of: AsOf) -> PlanPreview:
     """The same plan /api/moves would suggest at `as_of`, without a draft to confirm."""
-    at = _local(as_of)
+    at = clock.moment(as_of)
     try:
         floor, outlook = _staffing(at), _outlook(at)
     except psycopg.Error as exc:
@@ -419,7 +487,7 @@ class TruckCauses(BaseModel):
 @app.get("/api/trucks/{trip_id}/causes")
 def truck_causes(trip_id: int, as_of: AsOf, lang: Lang = "th") -> TruckCauses:
     """Why this truck's parcels are still waiting, in words. The rules are the assistant's; no model is asked."""
-    trip = next((t for t in _lookup(_local(as_of), 3, 1000) if t["trip_id"] == trip_id), None)
+    trip = next((t for t in _lookup(clock.moment(as_of), 3, 1000) if t["trip_id"] == trip_id), None)
     if trip is None:
         raise HTTPException(status_code=404, detail="ไม่มีรถคันนี้ในอีก 3 ชั่วโมงข้างหน้า")
     return TruckCauses(trip_id=trip_id, causes=[causes.words(c, lang) for c in trip.get("causes", [])])
@@ -440,20 +508,8 @@ line_events = line_webhook.Seen()
 
 
 def now() -> datetime:
-    """The moment a LINE question is about.
-
-    The demo's data is a few simulated days, so SORTDESK_DEMO_LOOP names a stretch of one of
-    them, "start/end", and the clock plays that stretch over and over through the real day.
-    Unset, it is the real time.
-    """
-    real = datetime.now(BANGKOK).replace(second=0, microsecond=0)
-    loop = os.environ.get("SORTDESK_DEMO_LOOP", "").strip()
-    if not loop:
-        return real
-    start, end = (_local(datetime.fromisoformat(part)) for part in loop.split("/"))
-    length = max(1, int((end - start).total_seconds() // 60))
-    minute = real.hour * 60 + real.minute
-    return start + timedelta(minutes=minute % length)
+    """The moment a LINE question is about: the page's (clock.py)."""
+    return clock.moment(clock.now())
 
 
 def _bot(authorization: str | None) -> None:
@@ -587,7 +643,7 @@ def line_summary(authorization: str | None = Header(default=None)) -> LineReport
     _bot(authorization)
     ended, _ = summary.shift_period(now() + timedelta(microseconds=1))  # at 23:00 sharp the evening has ended
     try:
-        with db.connect() as conn:
+        with db.connect(ended) as conn:
             report = summary.end_of_shift(conn, ended)
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc

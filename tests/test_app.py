@@ -66,7 +66,7 @@ def client(monkeypatch):
         seen.setdefault("queued", []).append(message)
         return len(seen["queued"])
 
-    monkeypatch.setattr(api.db, "connect", lambda: FakeConn())
+    monkeypatch.setattr(api.db, "connect", lambda as_of=None: FakeConn())
     monkeypatch.setattr(api.tools, "trips_by_risk", fake_trips)
     monkeypatch.setattr(api.outbox, "add", fake_add)
     monkeypatch.setattr(api.tools, "confirmed_moves", lambda conn, as_of: [])
