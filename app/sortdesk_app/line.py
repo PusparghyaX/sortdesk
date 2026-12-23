@@ -12,10 +12,12 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any, Literal, TypeVar
 
+from typing_extensions import TypedDict
+
 from .agent import BANGKOK, ROLE_IN, Floor, lang_of, list_moves
 from .assistant import Number
 from .causes import words as cause_words
-from .planner import ROLES, Plan, still_behind
+from .planner import ROLES, Plan, hours_to_clear
 from .summary import Summary
 from .tools import TripRisk
 
@@ -38,10 +40,13 @@ WORDS: dict[str, dict[str, str]] = {
         "sources": "ดูจาก {0}",
         "more_trucks": "และอีก {0} คัน ดูได้บนบอร์ด",
         "open": "เปิดบอร์ด",
-        "risk_title": "{0} คันน่าจะไม่ทันรอบ",
-        "risk_alt": "{0} คันน่าจะไม่ทันรอบ: {1}",
+        "risk_title": "รถ {0} คันน่าจะไม่ทันรอบ",
+        "risk_alt": "รถ {0} คันน่าจะไม่ทันรอบ: {1}",
+        "risk_means": "มีของที่จะคัดไม่เสร็จหรือขึ้นไม่ได้ก่อนรถออก",
+        "risk_because": "สาเหตุหลัก: {0}",
         "cutoff": "ตัดรอบ {0}",
-        "late": "ช้ากว่ารอบ {0}",
+        "late": "คัดเสร็จราว {0} ช้าไป {1}",
+        "unsorted": "ยังไม่ได้คัด {0} จาก {1} ชิ้น",
         "stopped": "สายพานหยุด ยังบอกเวลาเสร็จไม่ได้",
         "full": "รถเต็ม ของขึ้นไม่ได้ราว {0} ชิ้น",
         "waiting": "รอคัด {0} ชิ้น",
@@ -57,16 +62,24 @@ WORDS: dict[str, dict[str, str]] = {
         "moves_none": "ตอนนี้ยังไม่ต้องย้ายใคร",
         "moves_no_help": "ของราว {0} ชิ้นน่าจะไม่ทันรถถึง {1} แต่ย้ายคนไม่ได้ช่วยให้ทันขึ้น",
         "moves_on_time": "ของที่รอคัดน่าจะทันรถทุกคันถึง {0}",
-        "moves_effect": "ของที่ไม่ทันรถ ถึง {0}",
+        "moves_until": "ของที่น่าจะไม่ทันรถก่อน {0}",
+        "moves_clear": "เวลาที่{0}ใช้ทำของที่รออยู่",
+        "moves_hours": "{0:.1f} ชม.",
+        "moves_nobody": "ไม่มีคนทำ",
+        "moves_stay": "ถ้าไม่ย้าย",
+        "moves_go": "ถ้าย้ายตามนี้",
+        "moves_why": "{0}มีของรอนานกว่า แต่ของต้องผ่าน{1}ก่อนขึ้นรถ เติมคนตรงนี้จึงช่วยให้ทันรถมากกว่า",
         "moves_confirm": "ยังไม่ได้สั่งย้าย หัวหน้ากะยืนยันได้บนบอร์ด",
         "moves_open": "ไปยืนยันบนบอร์ด",
         "people": "{0} คน",
         "pieces": "{0} ชิ้น",
         "queue_title": "คิวตอนนี้",
-        "queue_slow": "{0}ช้าสุด ใช้เวลาอีกราว {1} ชม.",
         "queue_nobody": "{0}มีของรอ แต่ไม่มีคนทำ",
-        "queue_fine": "ทุกจุดเคลียร์ได้ภายใน 1 ชม.",
-        "queue_row": "{0} ชิ้น · {1} คน",
+        "queue_fine": "ทุกจุดทำของที่รออยู่เสร็จได้ภายใน 1 ชม.",
+        "queue_path": "ของไปทีละจุด: ขนลง แล้วป้อนสายพานหรือคัดมือ แล้วขึ้นรถ",
+        "queue_people": "{0} คน",
+        "queue_time": "{0} คน ใช้เวลาอีกราว {1} ชม.",
+        "queue_note": "เวลาคิดจากคนและของที่รออยู่ตอนนี้ ไม่รวมของที่จะเข้ามาเพิ่ม",
         "help": (
             "ถามได้เลยครับ เช่น\n"
             "• รถไปเชียงใหม่ทันไหม\n"
@@ -89,10 +102,13 @@ WORDS: dict[str, dict[str, str]] = {
         "sources": "From {0}",
         "more_trucks": "and {0} more on the board",
         "open": "Open the board",
+        "risk_means": "Some parcels will not be sorted, or will not fit, before the truck leaves",
+        "risk_because": "Main reason: {0}",
         "risk_title": "Likely to miss the cut-off: {0}",
         "risk_alt": "Likely to miss the cut-off ({0}): {1}",
         "cutoff": "cut-off {0}",
-        "late": "sorted {0} after the cut-off",
+        "late": "sorted by about {0}, {1} too late",
+        "unsorted": "{0} of {1} parcels not sorted",
         "stopped": "sorter stopped, no finish time yet",
         "full": "truck full, about {0} parcels will not fit",
         "waiting": "{0} waiting",
@@ -108,16 +124,24 @@ WORDS: dict[str, dict[str, str]] = {
         "moves_none": "Nobody needs to move right now",
         "moves_no_help": "About {0} parcels look likely to miss a truck by {1}, but moving people would not help",
         "moves_on_time": "Waiting parcels should make every truck up to {0}",
-        "moves_effect": "Parcels missing a truck by {0}",
+        "moves_until": "Parcels likely to miss a truck by {0}",
+        "moves_clear": "Time to clear {0}",
+        "moves_hours": "{0:.1f} h",
+        "moves_nobody": "nobody there",
+        "moves_stay": "If nobody moves",
+        "moves_go": "With these moves",
+        "moves_why": "Parcels wait longer at {0}, but they pass {1} before a truck, so people there save more",
         "moves_confirm": "Nothing has been ordered. The shift lead confirms on the board",
         "moves_open": "Confirm on the board",
         "people": "{0}",
         "pieces": "{0}",
         "queue_title": "Queues now",
-        "queue_slow": "Slowest: {0}, about {1} h to clear",
         "queue_nobody": "Nobody is working {0}, and parcels wait there",
         "queue_fine": "Every stage clears within an hour",
-        "queue_row": "{0} parcels · {1} people",
+        "queue_path": "Parcels go through unloading, then induct or manual sort, then loading",
+        "queue_people": "{0} people",
+        "queue_time": "{0} people, about {1} h to clear",
+        "queue_note": "Hours are for what waits now, without what is still to come",
         "help": (
             "Just ask, for example:\n"
             "• Will the Chiang Mai truck make it?\n"
@@ -316,9 +340,8 @@ def _why_late(trip: TripRisk, lang: str) -> str:
         said = words["full"].format(f"{trip['left_behind']:,}")
     else:
         late = max(1, round((by - trip["cutoff"]).total_seconds() / 60)) if by else 0
-        said = words["late"].format(_span(late, lang))
-    waiting = words["waiting"].format(f"{trip['waiting_sort']:,}")
-    return f"{said} · {waiting}" if trip["waiting_sort"] else said
+        said = words["late"].format(_hhmm(by.astimezone(BANGKOK) if by else None), _span(late, lang))
+    return said
 
 
 def alert_message(trips: list[TripRisk], as_of: datetime, board_url: str | None, lang: str = "th") -> Message:
@@ -349,7 +372,18 @@ def alert_message(trips: list[TripRisk], as_of: datetime, board_url: str | None,
                             _t(words["cutoff"].format(_hhmm(trip["cutoff"])), "sm", MUTE, align="end", flex=2),
                         ],
                     },
-                    _t(_why_late(trip, lang), "sm", RED, wrap=True),
+                    *(
+                        [
+                            _t(
+                                words["unsorted"].format(f"{trip['waiting_sort']:,}", f"{trip['promised']:,}"),
+                                color=RED,
+                                wrap=True,
+                            )
+                        ]
+                        if trip["waiting_sort"]
+                        else []
+                    ),
+                    _t(_why_late(trip, lang), color=MUTE if trip["waiting_sort"] else RED, wrap=True),
                     *(_t(w, "xs", MUTE, wrap=True) for w in reason if not shared),
                 ],
             },
@@ -360,7 +394,8 @@ def alert_message(trips: list[TripRisk], as_of: datetime, board_url: str | None,
     )
     body = [
         _title(words["risk_title"].format(len(trips))),
-        *([_t(reasons[0], color=MUTE, wrap=True)] if shared else []),
+        _t(words["risk_means"], color=MUTE, wrap=True),
+        *([_t(words["risk_because"].format(reasons[0]), color=MUTE, wrap=True)] if shared else []),
         *rows,
         *(_t(m, "xs", FAINT) for m in more),
         _t(words["tap"], "xxs", FAINT, wrap=True),
@@ -393,7 +428,7 @@ def risk_message(trips: list[TripRisk], as_of: datetime, board_url: str | None, 
     return _card(body, words["calm_title"], lang, as_of, _to_board(board_url, words["open"]))
 
 
-def moves_message(plan: Plan, as_of: datetime, board_url: str | None, lang: str = "th") -> Message:
+def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | None, lang: str = "th") -> Message:
     """Who the planner would move now. Reading only: the shift lead confirms on the board."""
     words, role, until = WORDS[lang], ROLE_IN[lang], _hhmm(plan["until"].astimezone(BANGKOK))
     before, after = plan["missed_before"], plan["missed_after"]
@@ -411,32 +446,60 @@ def moves_message(plan: Plan, as_of: datetime, board_url: str | None, lang: str 
         ),
     ]
     if before != after:
-        body += [_rule(), _row(words["moves_effect"].format(until), words["pieces"].format(f"{before:,} → {after:,}"))]
+        body += [
+            _rule(),
+            _t(words["moves_until"].format(until), "xs", FAINT, wrap=True),
+            _row(words["moves_stay"], words["pieces"].format(f"{before:,}")),
+            _row(words["moves_go"], words["pieces"].format(f"{after:,}")),
+        ]
+    else:  # no more parcels make their truck, so say what the moves are for
+        for move in {m["to_role"]: m for m in plan["moves"]}.values():
+            was = move["hours_before"]
+            body += [
+                _rule(),
+                _t(words["moves_clear"].format(role[move["to_role"]]), "xs", FAINT, wrap=True),
+                _row(words["moves_stay"], words["moves_nobody"] if was is None else words["moves_hours"].format(was)),
+                _row(words["moves_go"], words["moves_hours"].format(move["hours_after"])),
+            ]
+    slowest = max(ROLES, key=lambda r: _hours(floor, r))
+    # the queue card may show the longest wait where people are taken from, so say why; manual sort is a way
+    # around the belt, so the reason holds only from the doors to the belt
+    if after < before and slowest == "unload" and {"unload"} <= {m["from_role"] for m in plan["moves"]}:
+        if all(m["to_role"] == "induct" for m in plan["moves"]):
+            body.append(_t(words["moves_why"].format(role["unload"], role["induct"]), "xs", MUTE, wrap=True))
     body.append(_t(words["moves_confirm"], "xs", FAINT, wrap=True))
     alt = f"{title}: {list_moves(plan['moves'], lang)}"
     return _card(body, alt, lang, as_of, _to_board(board_url, words["moves_open"], main=True))
 
 
+def _hours(floor: Floor, role: str) -> float:
+    return hours_to_clear(role, floor["queues"].get(role, 0), floor["heads"].get(role, 0))
+
+
 def queue_message(floor: Floor, as_of: datetime, board_url: str | None, lang: str = "th") -> Message:
-    """Parcels waiting and people working at each stage, with the slowest one named."""
+    """What waits at each stage, with how many people work it and how long they need."""
     words, role = WORDS[lang], ROLE_IN[lang]
-    behind = still_behind(floor["queues"], floor["heads"], [])
-    slow = max(behind, key=lambda b: float("inf") if b["hours"] is None else b["hours"], default=None)
-    if slow is None:
-        said = words["queue_fine"]
-    elif slow["hours"] is None:
-        said = words["queue_nobody"].format(role[slow["role"]])
-    else:
-        said = words["queue_slow"].format(role[slow["role"]], slow["hours"])
-    body = [_title(words["queue_title"]), _t(said, color=RED if slow else MUTE, wrap=True), _rule()]
+    hours = {r: _hours(floor, r) for r in ROLES}
+    empty = [r for r in ROLES if hours[r] == float("inf")]
+    behind = any(h > 1 for h in hours.values())
+    body = [_title(words["queue_title"]), _t(words["queue_path"], "xs", MUTE, wrap=True)]
+    if empty:
+        body.append(_t(words["queue_nobody"].format(role[empty[0]]), color=RED, wrap=True))
+    elif not behind:
+        body.append(_t(words["queue_fine"], color=MUTE, wrap=True))
     for r in ROLES:
-        value = words["queue_row"].format(f"{floor['queues'].get(r, 0):,}", floor["heads"].get(r, 0))
-        body.append(_row(role[r], value, RED if slow and slow["role"] == r else INK))
+        heads, timed = floor["heads"].get(r, 0), 0.1 <= hours[r] < float("inf")
+        said = words["queue_time"].format(heads, f"{hours[r]:.1f}") if timed else words["queue_people"].format(heads)
+        waits = words["pieces"].format(f"{floor['queues'].get(r, 0):,}")
+        body += [_rule(), _row(role[r], waits), _t(said, "xs", RED if r in empty else MUTE, margin="xs", wrap=True)]
+    if any(0.1 <= h < float("inf") for h in hours.values()):
+        body += [_rule(), _t(words["queue_note"], "xxs", FAINT, wrap=True)]
     buttons = [
-        *([_button(_says(ASKS[lang]["moves"], words["who"]), main=True)] if slow else []),
+        *([_button(_says(ASKS[lang]["moves"], words["who"]), main=True)] if behind else []),
         *_to_board(board_url, words["open"]),
     ]
-    return _card(body, f"{words['queue_title']}: {said}", lang, as_of, buttons)
+    alt = ", ".join(f"{role[r]} {floor['queues'].get(r, 0):,}" for r in ROLES)
+    return _card(body, f"{words['queue_title']}: {alt}", lang, as_of, buttons)
 
 
 def confirmed_message(message: str, approved_at: datetime) -> Message:
@@ -445,27 +508,53 @@ def confirmed_message(message: str, approved_at: datetime) -> Message:
     return {"type": "text", "text": f"{message}\n\nหัวหน้ากะยืนยันเมื่อ {at} น. · ข้อมูลจำลอง"[:TEXT_MAX]}
 
 
-def report_message(report: Summary, board_url: str | None) -> Message:
+class RightNow(TypedDict):
+    """What only matters while the shift is still running."""
+
+    to_sort: int  # of the parcels in the hub, not sorted yet
+    at_risk: int  # trucks in the next three hours that look likely to miss their cut-off
+
+
+def report_message(report: Summary, board_url: str | None, right_now: RightNow | None = None) -> Message:
     """The shift so far, or the whole shift once it has ended, as one card. Thai only, like the summary behind it."""
     as_of = report["as_of"].astimezone(BANGKOK)
     start = _hhmm(report["shift_start"].astimezone(BANGKOK))
     ended = as_of >= report["shift_end"].astimezone(BANGKOK)
     period = f"{start}–{_hhmm(report['shift_end'].astimezone(BANGKOK))}"
     title = f"สรุปกะ {period}" if ended else f"กะ {period} ถึงตอนนี้"
-    late = report["late_trucks"]
+    late, gone = report["late_trucks"], report["dispatched"]
+    # what was here when the shift began, so that the numbers below add up; to the hundred, because the
+    # count of what is in the hub looks back 48 hours and that window moves with the shift
+    before = round(report["backlog"] + gone - report["received"], -2)
     body: list[dict[str, Any]] = [
         _title(title),
         _rule(),
-        _row("เข้า", f"{report['received']:,} ชิ้น"),
-        _row("ออก", f"{report['dispatched']:,} ชิ้น"),
-        _row("ค้างในศูนย์", f"{report['backlog']:,} ชิ้น"),
-        _row("รถออกช้า", f"{len(late)} เที่ยว" if late else "ไม่มี", RED if late else INK),
+        *([_row("ค้างมาก่อนกะนี้", f"ราว {before:,} ชิ้น")] if before > 0 else []),
+        _row("เข้ามาในกะนี้", f"{report['received']:,} ชิ้น"),
+        _row("ออกไปกับรถแล้ว", f"{gone:,} ชิ้น" if gone or ended else "ยังไม่มี"),
+        _rule(),
+        _row("อยู่ในศูนย์" if ended else "อยู่ในศูนย์ตอนนี้", f"{report['backlog']:,} ชิ้น"),
     ]
+    if right_now:
+        on_trucks = report["queues"]["unload"]
+        body += [
+            _row("· บนรถเข้า รอขนลง", f"{on_trucks:,} ชิ้น", wide=5),
+            _row("· ขนลงแล้ว รอคัด", f"{max(0, right_now['to_sort'] - on_trucks):,} ชิ้น", wide=5),
+            _row("· คัดแล้ว รอขึ้นรถ", f"{max(0, report['backlog'] - right_now['to_sort']):,} ชิ้น"),
+        ]
+    body += [
+        _rule(),
+        _row("รถที่ออกไปแล้ว ช้ากว่าแผน", f"{len(late)} เที่ยว" if late else "ไม่มี", RED if late else INK, wide=6),
+    ]
+    if right_now:
+        risky = right_now["at_risk"]
+        body.append(_row("รถใน 3 ชม.ที่น่าจะไม่ทันรอบ", f"{risky} คัน" if risky else "ไม่มี", RED if risky else INK, wide=6))
     if report["full_trucks"]:
         body.append(_row("รถเต็ม ของขึ้นไม่หมด", f"{len(report['full_trucks'])} เที่ยว", RED))
     if report["staffing_gaps"]:
-        body.append(_row("คนน้อยกว่าแผน", "\n".join(report["staffing_gaps"])))
-    body.append(_row("ย้ายคนที่ยืนยัน", list_moves(report["moves"], "th") or "ไม่มี"))
+        body.append(_row("คนที่มา / ตามแผน", "\n".join(report["staffing_gaps"])))
+    if report["moves"]:
+        body.append(_row("ย้ายคนไปแล้ว", list_moves(report["moves"], "th")))
     if late:
         body.append(_rule())
     for truck in late[:SHOWN_TRUCKS]:
@@ -476,7 +565,8 @@ def report_message(report: Summary, board_url: str | None) -> Message:
         body.append(_t(WORDS["th"]["more_trucks"].format(len(late) - SHOWN_TRUCKS), "xs", FAINT))
     alt = f"{title}: เข้า {report['received']:,} ออก {report['dispatched']:,} ค้าง {report['backlog']:,} ชิ้น"
     alt += f" รถออกช้า {len(late)} เที่ยว"
-    return _card(body, alt, "th", as_of, _to_board(board_url, WORDS["th"]["open"]))
+    see = [_button(_says(ASKS["th"]["risk"], "ดูรถเสี่ยง"), main=True)] if right_now and right_now["at_risk"] else []
+    return _card(body, alt, "th", as_of, [*see, *_to_board(board_url, WORDS["th"]["open"])])
 
 
 def _mentioned(message: dict[str, Any]) -> bool:
