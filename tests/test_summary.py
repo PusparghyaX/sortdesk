@@ -219,6 +219,17 @@ def test_confirmed_moves_are_listed_for_their_own_shift_only(conn, clean_up_move
 
 
 @pytest.mark.db
+def test_people_moved_to_a_short_role_are_told_with_the_gap(conn):
+    end = datetime(2026, 12, 13, 23, 0, tzinfo=BANGKOK)
+    before = summary._staff_gaps(conn, end, end, [], "en")
+    if not any(g.startswith("induct ") for g in before):
+        pytest.skip("needs the loaded 13 December")
+    after = summary._staff_gaps(conn, end, end, [{"from_role": "manual_sort", "to_role": "induct", "people": 2}], "en")
+    [told] = [g for g in after if g.startswith("induct ")]
+    assert told in [f"{g} (2 moved in since)" for g in before]
+
+
+@pytest.mark.db
 def test_on_the_demo_an_earlier_moment_can_be_decided_after_a_later_one(conn, clean_up_moves, monkeypatch):
     # only the demo database lets the app delete, so this one connects as the loader
     monkeypatch.setenv("OUTBOX_DSN", os.environ.get("SORTDESK_DSN", "postgresql://postgres:postgres@localhost:5432/sortdesk"))
