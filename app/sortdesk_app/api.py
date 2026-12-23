@@ -38,6 +38,7 @@ from . import (
     line,
     line_menu,
     line_webhook,
+    notes,
     orders,
     outbox,
     outcome,
@@ -1068,6 +1069,35 @@ def account_change(account_id: int, req: AccountChange, _: Manager) -> accounts.
 def hub_name(req: Hub, _: Manager) -> Hub:
     accounts.name_hub(req.name)
     return req
+
+
+class NoteWritten(BaseModel):
+    shift_end: AsOf
+    note: Annotated[Text, Field(max_length=2000)]
+    seen: datetime | None = Field(default=None, description="written_at of the note on screen, none if it was empty")
+
+
+class NoteRead(BaseModel):
+    shift_end: AsOf
+    seen: datetime
+
+
+@app.get("/api/handover/note")
+def handover_note(shift_end: AsOf, _: Member) -> notes.Note | None:
+    return notes.read(clock.bangkok(shift_end))
+
+
+@app.put("/api/handover/note")
+def write_handover_note(req: NoteWritten, who: Member) -> notes.Note:
+    try:
+        return notes.write(clock.bangkok(req.shift_end), req.note, who["name"], req.seen)
+    except notes.Changed as exc:
+        raise HTTPException(status_code=409, detail="มีคนอื่นแก้บันทึกนี้ไปแล้ว") from exc
+
+
+@app.post("/api/handover/note/read")
+def read_handover_note(req: NoteRead, who: Member) -> notes.Note | None:
+    return notes.acknowledge(clock.bangkok(req.shift_end), who["name"], req.seen)
 
 
 # The page is the exported Next.js site in web/ (`make web`). It is mounted last so /api wins.

@@ -192,3 +192,47 @@ def test_at_a_hub_with_members_an_order_counts_for_everyone(people, monkeypatch)
             assert missed(TestClient(api.app)) == (0, [])  # on the demo a visitor's orders stay their own
         finally:
             admin.execute("delete from app.outbox where outbox_id > %s", (first,))
+
+
+@pytest.fixture
+def last_shift():
+    """The end of a shift no real note is about."""
+    end = "2001-01-01T15:00:00+07:00"
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
+        yield end
+        admin.execute("delete from app.handover_note where shift_end = %s", (end,))
+
+
+@pytest.mark.db
+def test_a_note_reaches_the_next_lead_and_the_writer_sees_it_was_read(people, last_shift):
+    lead, boss = client_of(f"{people}.lead"), client_of(f"{people}.boss")
+    about = {"shift_end": last_shift}
+    assert lead.get("/api/handover/note", params=about).json() is None
+    wrote = lead.put("/api/handover/note", json={**about, "note": "ช่อง 4 มีเสียงดัง"}).json()
+    got = boss.get("/api/handover/note", params=about).json()
+    assert got == wrote and got["read_by"] is None
+    boss.post("/api/handover/note/read", json={**about, "seen": got["written_at"]})
+    read = lead.get("/api/handover/note", params=about).json()
+    assert read["read_by"] == boss.get("/api/me").json()["user"]["name"]
+    # a changed note has not been read
+    again = lead.put("/api/handover/note", json={**about, "note": "ช่างมาแล้ว", "seen": read["written_at"]}).json()
+    assert again["read_by"] is None
+    boss.post("/api/handover/note/read", json={**about, "seen": got["written_at"]})
+    assert lead.get("/api/handover/note", params=about).json()["read_by"] is None
+
+
+@pytest.mark.db
+def test_two_people_writing_at_once_do_not_wipe_each_other(people, last_shift):
+    lead, boss = client_of(f"{people}.lead"), client_of(f"{people}.boss")
+    first = lead.put("/api/handover/note", json={"shift_end": last_shift, "note": "หนึ่ง"})
+    assert first.status_code == 200
+    blind = boss.put("/api/handover/note", json={"shift_end": last_shift, "note": "สอง"})
+    assert blind.status_code == 409
+    assert lead.get("/api/handover/note", params={"shift_end": last_shift}).json()["note"] == "หนึ่ง"
+
+
+@pytest.mark.db
+def test_a_note_is_only_for_people_who_signed_in(people, last_shift):
+    c = TestClient(api.app)
+    assert c.get("/api/handover/note", params={"shift_end": last_shift}).status_code == 401
+    assert c.put("/api/handover/note", json={"shift_end": last_shift, "note": "x"}).status_code == 401

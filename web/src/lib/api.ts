@@ -155,6 +155,9 @@ export type Handover = {
 
 export type OutboxRow = { outbox_id: number; message: string; approved_at: string; sent_at: string | null; ordered_by?: string | null };
 
+/** What a shift wrote to the next one (notes.py). */
+export type ShiftNote = { shift_end: string; note: string; written_by: string; written_at: string; read_by: string | null; read_at: string | null };
+
 export type Role = "lead" | "manager";
 export type Account = { account_id: number; username: string; name: string; role: Role; disabled: boolean };
 /** Who is looking, and whether signing in is possible here or needed (accounts.py). */
@@ -217,6 +220,9 @@ export const api = {
   addAccount: (x: { username: string; name: string; role: Role; password: string }) => call<Account>("/api/accounts", post(x)),
   changeAccount: (id: number, to: Partial<{ role: Role; disabled: boolean; password: string }>) => call<Account>(`/api/accounts/${id}`, post(to, "PATCH")),
   nameHub: (name: string) => call<unknown>("/api/hub", post({ name }, "PUT")),
+  note: (end: string) => call<ShiftNote | null>(`/api/handover/note?shift_end=${encodeURIComponent(end)}`),
+  writeNote: (shift_end: string, note: string, seen: string | null) => call<ShiftNote>("/api/handover/note", post({ shift_end, note, seen }, "PUT")),
+  readNote: (shift_end: string, seen: string) => call<ShiftNote | null>("/api/handover/note/read", post({ shift_end, seen })),
   outbox: () => call<OutboxRow[]>("/api/outbox"),
 };
 

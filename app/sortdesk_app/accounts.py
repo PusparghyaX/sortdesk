@@ -90,7 +90,7 @@ def ready() -> bool:
         return _ready[0]
     with outbox.connect() as conn:
         row = conn.execute(
-            "select coalesce(has_table_privilege(to_regclass('app.hub'), 'select'), false) as there"
+            "select coalesce(has_table_privilege(to_regclass('app.handover_note'), 'select'), false) as there"
         ).fetchone()
     _ready = (bool(row and row["there"]), time.monotonic())
     return _ready[0]
