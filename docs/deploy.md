@@ -38,7 +38,7 @@ why. The counts are kept in memory, so they start again when the service wakes; 
 own daily quota is the last limit, and the app already falls back when it runs out.
 Approved messages stay in the outbox table and are never sent, because anyone can press
 confirm on the demo. The LINE bot online only replies to people who write to it; its setup is
-in the README's LINE section.
+in [line.md](line.md).
 
 ## Setting it up
 

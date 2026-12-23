@@ -15,7 +15,7 @@ assumptions at the bottom are there too.
 
 ## The sort center
 
-One simulated hub, described in README.md and docs/assumptions.md: one cross-belt
+One simulated hub, described in docs/data.md and docs/assumptions.md: one cross-belt
 sorter, 60 destination hubs, three shifts, about 100,000 parcels on a normal day and
 about twice that on 13 and 14 Dec after the 12.12 sale. The demo scene is
 13 Dec at 20:40.

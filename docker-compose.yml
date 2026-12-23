@@ -63,7 +63,7 @@ services:
     <<: *dev
     environment:
       <<: [*env, *model]
-      # the LINE endpoints answer n8n only; see the LINE section of the README
+      # the LINE endpoints answer n8n only; see docs/line.md
       SORTDESK_BOT_TOKEN: ${SORTDESK_BOT_TOKEN:-}
       # what time it is on the floor (app/sortdesk_app/clock.py); empty is the recorded evening of 13 Dec
       SORTDESK_CLOCK: ${SORTDESK_CLOCK:-}
