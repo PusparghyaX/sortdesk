@@ -36,7 +36,7 @@ export const STATE_WORD: Record<OnTime, Key> = {
 
 /** Parcels that would stay behind if nothing changes; 0 for a truck that is fine. */
 export const stake = (x: Trip) =>
-  x.on_time === "full" ? (x.left_behind ?? 0) : x.on_time === "late" || x.on_time === "stopped" ? x.waiting_sort : 0
+  x.on_time === "full" ? Math.max(x.left_behind ?? 0, x.will_miss ?? 0) : x.on_time === "late" || x.on_time === "stopped" ? (x.will_miss ?? x.waiting_sort) : 0
 
 /** How loud a row may be: one row on the whole board is `top`, two are `next`, the rest stay calm. */
 export type Weight = "top" | "next" | "calm"

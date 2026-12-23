@@ -1,11 +1,12 @@
 import type { Overview, Plan, Trip } from "@/lib/api"
+import { stake } from "@/components/board/shared"
 import { minutesBetween } from "@/lib/format"
 import { bottleneck, type Stage } from "@/lib/pace"
 
 /** Fewer trucks than this at the doors is a normal queue. */
 const DOORS_BUSY = 3
 
-/** What the desk knows is wrong, in the order the lead should take it. */
+/** What the desk knows is wrong. */
 export type Briefing = {
   /** the sorter is stopped or slow now */
   sorter: { state: "down" | "slow"; since: string; minutes: number } | null
@@ -26,8 +27,8 @@ export function briefing(d: Overview, plan: Plan | null): Briefing {
   const doors = d.at_doors
   return {
     sorter: stop?.ongoing ? { state: stop.state, since: stop.start, minutes: minutesBetween(stop.start, d.as_of) } : null,
-    late: d.trips.filter((x) => x.on_time === "late" || x.on_time === "stopped").sort((a, b) => b.waiting_sort - a.waiting_sort),
-    full: d.trips.filter((x) => x.on_time === "full").sort((a, b) => (b.left_behind ?? 0) - (a.left_behind ?? 0)),
+    late: d.trips.filter((x) => x.on_time === "late" || x.on_time === "stopped").sort((a, b) => stake(b) - stake(a)),
+    full: d.trips.filter((x) => x.on_time === "full").sort((a, b) => stake(b) - stake(a)),
     stage: slow ? { name: slow, have: d.heads[slow] ?? 0, need: d.board.planned_heads[slow] ?? 0 } : null,
     moves: plan && plan.moves.length > 0 && plan.missed_after < plan.missed_before ? plan : null,
     doors:

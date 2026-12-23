@@ -8,6 +8,8 @@ export type Trip = {
   promised: number;
   not_arrived: number;
   waiting_sort: number;
+  /** of those, the ones the line does not reach by the cut-off; null while the sorter is stopped */
+  will_miss?: number | null;
   sorted: number;
   /** the desk's estimate (tools.on_time): full means more parcels for its destination than it holds */
   on_time: OnTime;
@@ -59,6 +61,27 @@ export type Moves = {
   draft: string | null;
 };
 
+export type OrderKind = "rush" | "hold" | "extra";
+/** What the lead could order for one truck: parcels that stay behind without it and with it. */
+export type OrderChoice = { kind: OrderKind; minutes: number; before: number; after: number; slows: number };
+export type Order = OrderChoice & {
+  as_of: string;
+  trip_id: number;
+  hub_th: string;
+  hub_en: string;
+  cutoff: string;
+  /** of a hold: what stays behind for each number of minutes on offer */
+  options: Record<string, number>;
+  text: string;
+  source: string;
+};
+export type OrderReply = { order: Order; thread_id: string; draft: string };
+type OrderAsk = { kind: OrderKind; trip_id: number; as_of: string; minutes: number; lang: "th" | "en" };
+/** What was on screen when the lead decided, so that a server that restarted can work it out again. */
+export type Seen = { draft: string; as_of: string; lang: "th" | "en"; order?: OrderAsk };
+export type Said = { question: string; answer: string };
+export type Clock = { now: string; live: boolean; first: string; last: string };
+
 export type LateTruck = {
   trip_id: number;
   destination: string;
@@ -88,8 +111,7 @@ export type Summary = {
   simulated: boolean;
 };
 
-export type Health = { first_cutoff: string; last_cutoff: string; simulated: boolean };
-export type OutboxRow = { message: string; sent_at: string | null };
+export type OutboxRow = { outbox_id: number; message: string; approved_at: string; sent_at: string | null };
 
 /** A refused call. `status` lets the page say why in its own language; the API's words are Thai. */
 export class ApiError extends Error {
@@ -114,17 +136,26 @@ const post = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+/** Fewer parcels than this left behind is a truck that cuts it close, not one that is lost. */
+const FEW = 10;
+const nearly = (x: Trip): Trip => (x.on_time === "late" && x.will_miss != null && x.will_miss < FEW ? { ...x, on_time: "tight" } : x);
+
 export const api = {
-  health: () => call<Health>("/api/health"),
-  ask: (question: string, as_of: string) => call<Answer>("/api/ask", post({ question, as_of })),
+  clock: () => call<Clock>("/api/clock"),
+  ask: (question: string, as_of: string, history: Said[]) => call<Answer>("/api/ask", post({ question, as_of, history })),
+  order: (ask: OrderAsk) => call<OrderReply>("/api/orders", post(ask)),
+  choices: (trip_id: number, as_of: string) => call<OrderChoice[]>(`/api/trucks/${trip_id}/orders?as_of=${encodeURIComponent(as_of)}`),
   moves: (as_of: string, lang: "th" | "en") => call<Moves>("/api/moves", post({ as_of, lang })),
   plan: (as_of: string) => call<Plan>(`/api/plan?as_of=${encodeURIComponent(as_of)}`),
   causes: (trip_id: number, as_of: string, lang: "th" | "en") =>
     call<{ trip_id: number; causes: string[] }>(`/api/trucks/${trip_id}/causes?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
-  overview: (as_of: string) => call<Overview>(`/api/overview?as_of=${encodeURIComponent(as_of)}`),
+  overview: async (as_of: string) => {
+    const d = await call<Overview>(`/api/overview?as_of=${encodeURIComponent(as_of)}`);
+    return { ...d, trips: d.trips.map(nearly) };
+  },
   summary: (as_of: string, lang: "th" | "en") => call<Summary>(`/api/summary?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
-  decide: (threadId: string, approve: boolean) =>
-    call<{ status: string; outbox_id: number | null }>(`/api/approvals/${threadId}`, post({ approve })),
+  decide: (threadId: string, approve: boolean, seen: Seen) =>
+    call<{ status: string; outbox_id: number | null }>(`/api/approvals/${threadId}`, post({ approve, seen })),
   outbox: () => call<OutboxRow[]>("/api/outbox"),
 };
 

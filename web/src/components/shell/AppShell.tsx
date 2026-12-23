@@ -17,6 +17,7 @@ import { headline, useBriefing } from "@/components/desk/Briefing"
 import { TimePicker } from "@/components/TimeControl"
 import { isCalm } from "@/lib/briefing"
 import { DeskUiProvider } from "@/lib/desk-ui"
+import { OutboxProvider } from "@/lib/outbox"
 import { LitTruckProvider } from "@/lib/truck"
 import { useI18n } from "@/lib/i18n"
 import { LayoutProvider, useLayout, useWide } from "@/lib/layout"
@@ -150,17 +151,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <LayoutProvider>
       <DeskUiProvider>
         <LitTruckProvider>
-          <AgentProvider>
-            <div className="flex h-dvh">
-              <div className="flex min-w-0 flex-1 flex-col">
-                <TitleBar />
-                <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
-                <AskBar />
+          <OutboxProvider>
+            <AgentProvider>
+              <div className="flex h-dvh">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <TitleBar />
+                  <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+                  <AskBar />
+                </div>
+                <AgentPanel />
               </div>
-              <AgentPanel />
-            </div>
-            <Sheets />
-          </AgentProvider>
+              <Sheets />
+            </AgentProvider>
+          </OutboxProvider>
         </LitTruckProvider>
       </DeskUiProvider>
     </LayoutProvider>

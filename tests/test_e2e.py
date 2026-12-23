@@ -205,7 +205,7 @@ def test_the_scene_from_question_to_confirmed_move(page, outbox):
         approval.get_by_role("button", name="ยืนยัน", exact=True).click()
     before, now = SCENE["floor"]["heads"], floor.value.response().json()["heads"]
     assert (now["manual_sort"], now["induct"]) == (before["manual_sort"] - 1, before["induct"] + 1)
-    expect(chat(page)).to_contain_text("ยืนยันแล้ว เก็บเข้าคิว")
+    expect(chat(page)).to_contain_text("ยืนยันแล้ว รอส่งเข้ากลุ่ม LINE")
     expect(approval).to_be_hidden()
     assert outbox.queued() == 1
     [(moves,)] = outbox.moves()
@@ -254,14 +254,14 @@ def test_a_full_truck_is_shown_and_asks_for_a_truck_not_for_people(page, outbox)
     expect(alert).to_contain_text("จุ 1,500 ขึ้นไม่ได้ 320")
     expect(alert).to_contain_text("ต้องเพิ่มรถ")
     expect(page.locator("#trips")).to_contain_text("เต็ม")
-    expect(alert.get_by_role("button", name="เพราะอะไร")).to_be_visible()
+    expect(alert.get_by_role("button", name="ขอรถเสริม")).to_be_visible()
 
 
 def test_the_assistant_warns_first_and_offers_the_moves(page, outbox):
     def one_truck_at_risk(route):
         body = route.fetch().json()
         late = {"on_time": "late", "sorted_by": "2026-12-13T23:59:00+07:00", "left_behind": 0}
-        trip = {**body["trips"][0], "hub_th": "ลำปาง", "promised": 900, "waiting_sort": 400, **late}
+        trip = {**body["trips"][0], "hub_th": "ลำปาง", "promised": 900, "waiting_sort": 400, "will_miss": 260, **late}
         body["board"]["outages"] = []
         route.fulfill(json={**body, "trips": [trip]})
 
@@ -269,7 +269,7 @@ def test_the_assistant_warns_first_and_offers_the_moves(page, outbox):
     page.get_by_role("button", name="เดินหน้า 15 นาที").click()  # reads the overview again
     alert = page.locator("#agent-alert")
     expect(alert).to_contain_text("ลำปาง", timeout=20_000)
-    expect(alert).to_contain_text("400 จาก 900")
+    expect(alert).to_contain_text("260 จาก 900")
     alert.get_by_role("button", name="ควรย้ายใคร").click()
     expect(page.locator("#ask-approval")).to_be_visible(timeout=20_000)
     expect(alert).to_be_hidden()  # the conversation takes its place
@@ -442,10 +442,60 @@ def test_a_refused_plan_is_closed_and_a_new_one_is_offered(page, outbox):
     expect(approval).to_be_visible(timeout=20_000)
     page.route("**/api/approvals/*", lambda route: route.fulfill(status=409, json={"detail": "stale"}))
     approval.get_by_role("button", name="ยืนยัน", exact=True).click()
-    expect(chat(page)).to_contain_text("แผนนี้ยืนยันไม่ได้แล้ว")
+    expect(chat(page)).to_contain_text("ยืนยันไม่ได้แล้ว")
     expect(approval).to_be_hidden()
     expect(page.get_by_role("group", name="สายคัดแยก")).not_to_contain_text("→")  # nobody is shown as moved
     assert outbox.queued() == 0
+
+
+def test_an_order_is_given_from_the_truck_and_shown_as_ordered(page, outbox):
+    truck = page.locator("#trips").get_by_role("button", name=re.compile(r"จะตกรอบ \d")).first
+    expect(truck).to_be_visible(timeout=20_000)
+    truck.click()
+    page.locator("#truck-orders").get_by_role("button", name="ขอเลื่อนรถ").click(timeout=20_000)
+    approval = page.locator("#ask-approval")
+    expect(approval).to_contain_text("ออกไป 20 นาที", timeout=20_000)
+    chat(page).get_by_role("button", name="30 นาที").click()
+    expect(approval).to_contain_text("ออกไป 30 นาที", timeout=20_000)
+    assert outbox.queued() == 0
+    approval.get_by_role("button", name="ยืนยัน", exact=True).click()
+    expect(chat(page)).to_contain_text("ยืนยันแล้ว รอส่งเข้ากลุ่ม LINE")
+    assert outbox.queued() == 1 and outbox.moves() == []
+
+    page.reload()  # the page opens at how things stand now, with what has been ordered
+    expect(page.locator("#ordered")).to_contain_text("ออกไป 30 นาที", timeout=20_000)
+    expect(page.locator("#agent-alert")).to_be_visible()
+
+
+def test_an_order_and_what_to_do_first_are_asked_for_in_words(page, outbox):
+    truck = page.locator("#trips").get_by_role("button", name=re.compile(r"จะตกรอบ \d")).first
+    expect(truck).to_be_visible(timeout=20_000)
+    hub = truck.get_attribute("aria-label").split(",")[0]
+    ask(page, f"เร่งคัดของ{hub}ให้หน่อย")
+    expect(page.locator("#ask-approval")).to_contain_text(f"ขอเร่งคัดของรถไป{hub}", timeout=20_000)
+    ask(page, "ตอนนี้ต้องทำอะไรก่อน")
+    expect(page.locator("#chat-briefing")).to_contain_text("จะตกรอบราว")
+    assert outbox.queued() == 0
+
+
+def test_the_real_time_is_followed_and_the_past_takes_no_orders(browser, site):
+    page = browser.new_page()
+    clock = {"now": "2026-12-13T20:40:00+07:00", "live": True, "first": "2026-12-06T20:40:00+07:00"}
+    page.route("**/api/clock", lambda route: route.fulfill(json={**clock, "last": clock["now"]}))
+    page.goto(site)
+    trigger = page.get_by_role("button", name="เลือกวันและเวลา")
+    expect(trigger).to_contain_text("20:40", timeout=20_000)
+    expect(page.get_by_role("button", name="ให้เวลาเดิน")).to_be_hidden()  # it runs by itself
+    expect(page.get_by_role("button", name="เดินหน้า 15 นาที")).to_be_disabled()
+    page.get_by_role("button", name="ย้อนกลับ 15 นาที").click()
+    expect(trigger).to_contain_text("20:25")
+    ask(page, MOVES)
+    approval = page.locator("#ask-approval")
+    expect(approval).to_contain_text("กำลังย้อนดูเวลาที่ผ่านมา", timeout=20_000)
+    expect(approval.get_by_role("button", name="ยืนยัน", exact=True)).to_be_hidden()
+    page.get_by_role("button", name="กลับมาตอนนี้").first.click()
+    expect(trigger).to_contain_text("20:4")
+    page.close()
 
 
 def test_the_clock_waits_for_a_plan_and_goes_on_after_it(page, outbox):

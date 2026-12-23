@@ -10,7 +10,7 @@ import { sortPace } from "@/lib/pace"
 import { cx, focusRing } from "@/lib/utils"
 import { Arriving, ArrivingSentence } from "./Arriving"
 import { Leaving, LeavingSentence } from "./Leaving"
-import { useSize } from "./shared"
+import { stake, useSize } from "./shared"
 
 /** narrower than this the board is a list */
 const LIST_BELOW = 560
@@ -36,7 +36,7 @@ export function TruckBoard({
   const phone = w > 0 && w < LIST_BELOW
   const pace = sortPace(data.board)
   const note = pace.down ? t("pace_down") : t("pace_note", { n: num(Math.round(pace.perMin)) })
-  const waiting = data.trips.some((x) => x.waiting_sort > 0)
+  const missing = data.trips.some((x) => stake(x) > 0)
 
   const tabs = (
     <div role="group" aria-label={t("trucks_pick")} className={cx("flex shrink-0 gap-0.5", !phone && "-ml-2.5")}>
@@ -72,7 +72,7 @@ export function TruckBoard({
           </p>
           {!phone && tab === "out" && (
             <p className="num shrink-0 whitespace-nowrap text-[12px] text-faint" title={t("pace_how")}>
-              {waiting && w >= 1000 && <span className="mr-4">{t("board_legend")}</span>}
+              {missing && w >= 1000 && <span className="mr-4">{t(pace.down ? "board_legend_wait" : "board_legend")}</span>}
               {note}
             </p>
           )}
