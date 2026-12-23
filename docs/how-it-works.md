@@ -61,8 +61,8 @@ cut off in the next three hours and what is queued ahead of each, the volume for
 of the sorter. OR-Tools' CP-SAT picks the heads for each hour, to the end of the shift or three
 hours at most, that make the fewest parcels miss their truck.
 
-Only the first hour's moves are put to the lead, with the number of parcels expected to miss with
-and without them. The later hours are shown because they will change. The plan assumes average speed
+Only the first hour's moves are put to the lead, with how many more parcels should make their truck
+and how many will still miss it. The later hours are shown because they will change. The plan assumes average speed
 and that everyone can do all three jobs, and it leaves out loading. Why CP-SAT, and how it was
 tested: [ADR 9](adr/0009-cp-sat-staffing-plan.md).
 
