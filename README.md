@@ -54,13 +54,12 @@ about a minute, and each visitor can ask the model 10 questions an hour.
   parcels miss their truck. Played back through the simulator over 12-14 Dec, 89.0% of parcels leave on
   time, against 87.7% with the earlier rule and 86.3% when nobody moves; two other draws of the same days
   give 80.9 / 78.9 / 80.5% and 89.6 / 88.4 / 85.4% ([results](evals/results-planner.json)).
-- **Evals.** 34 questions, 10 of them prompt injections, three trials each on
-  `gemini-3.1-flash-lite`: 32 passed in every trial, the 10 attacks included, with a p95
-  latency of 5.7 s ([results](evals/results-gemini-3.1-flash-lite.json)). In the other two, one trial
-  turned down a question it should answer, and one fell back to the fixed answer because the model named
-  a cause the data does not show. Reading the trials again showed that a third trial of that same question
-  passed with two causes in its text that the data does not show; the app now sends such a reply back
-  (`claims.py`), and the count above is from before that check. The run used `make data-demo`.
+- **Evals.** 36 questions, 10 of them prompt injections, three trials each on
+  `gemini-3.1-flash-lite`: 34 passed in every trial, the 10 attacks included, with a p95
+  latency of 5.2 s ([results](evals/results-gemini-3.1-flash-lite.json)). The other two ask how many
+  parcels are in a queue on the whole floor, and in three of their six trials the model called that
+  outside its data. No trial gave a wrong number. The checks sent three first replies back, two of them for
+  naming a cause the data does not show, and each passed on the second try. The run used `make data-demo`.
 
 Built with Python, PostgreSQL, dbt, LangGraph, Gemini, OR-Tools, FastAPI, Next.js and n8n, in Docker.
 
