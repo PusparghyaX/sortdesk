@@ -10,7 +10,7 @@ import { cx, focusRing } from "@/lib/utils"
 const buttonVariants = tv({
   base: [
     // base
-    "relative inline-flex items-center justify-center whitespace-nowrap rounded-md border px-3 py-1.5 text-center text-[13px] font-medium transition-colors duration-100 ease-in-out",
+    "relative inline-flex items-center justify-center min-h-9 whitespace-nowrap rounded-[10px] border px-3.5 py-1.5 text-center text-[13px] font-medium transition-[background-color,opacity,border-color] duration-[120ms] max-lg:min-h-11",
     // disabled
     "disabled:pointer-events-none disabled:shadow-none",
     // focus
@@ -37,9 +37,9 @@ const buttonVariants = tv({
         // text color
         "text-ink",
         // background color
-        "bg-raise",
+        "bg-transparent",
         //hover color
-        "hover:bg-grid",
+        "hover:bg-hover",
         // disabled
         "disabled:text-gray-400",
         "disabled:dark:text-gray-600",

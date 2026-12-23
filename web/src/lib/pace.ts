@@ -14,7 +14,7 @@ export function sortPace(board: Board): { perMin: number; down: boolean } {
 }
 
 /** Parcels per minute through one stage over the last 15 minutes the sorter was running. */
-function ratePerMin(board: Board, stage: "unload" | "induct" | "sort"): number {
+export function ratePerMin(board: Board, stage: "unload" | "induct" | "sort"): number {
   const flow = board.flow
   if (!flow.length) return 0
   const t0 = new Date(flow[0].at).getTime()

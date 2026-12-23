@@ -19,7 +19,7 @@ export function SessionLinks() {
   const { t } = useI18n()
   const { sessions, active, select, newSession } = useAgent()
   const { setSheet } = useLayout()
-  const row = "flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] transition-colors"
+  const row = "flex h-11 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] transition-colors"
   return (
     <div className="flex flex-col gap-1">
       <h2 className="px-2 text-xs text-faint">{t("s_list")}</h2>
@@ -91,7 +91,7 @@ export function LangSwitch({ className }: { className?: string }) {
           aria-pressed={lang === l}
           onClick={() => setLang(l)}
           className={cx(
-            "h-6 rounded px-1.5 transition-colors",
+            "h-8 min-w-8 rounded-lg px-1.5 transition-colors max-lg:h-11 max-lg:min-w-11",
             lang === l ? "bg-grid font-medium text-ink" : "text-faint hover:text-ink",
             focusRing,
           )}
@@ -110,12 +110,11 @@ export function ThemeButton({ className }: { className?: string }) {
     <button
       type="button"
       aria-label={t("theme")}
-      className={cx("inline-flex h-6 items-center gap-1.5 rounded px-1.5 text-faint transition-colors hover:bg-grid hover:text-ink", focusRing, className)}
+      className={cx("inline-flex size-8 items-center justify-center rounded-lg text-faint transition-colors hover:bg-hover max-lg:size-11 hover:text-ink", focusRing, className)}
       onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
     >
-      <Sun className="hidden size-3.5 dark:block" aria-hidden="true" />
-      <Moon className="size-3.5 dark:hidden" aria-hidden="true" />
-      <span>{t("theme_short")}</span>
+      <Sun className="hidden size-4 dark:block" aria-hidden="true" />
+      <Moon className="size-4 dark:hidden" aria-hidden="true" />
     </button>
   )
 }

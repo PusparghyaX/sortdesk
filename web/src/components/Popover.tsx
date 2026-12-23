@@ -1,6 +1,6 @@
 "use client"
 
-// A small popover on Radix (MIT), styled like the tooltip and drawer: flat, 1px border, 6 px radius.
+// A small popover on Radix (MIT), styled like the tooltip and drawer: one step above the page, with a soft shadow.
 import * as PopoverPrimitives from "@radix-ui/react-popover"
 import React from "react"
 import { cx } from "@/lib/utils"
@@ -18,8 +18,7 @@ const PopoverContent = React.forwardRef<
       sideOffset={sideOffset}
       align={align}
       className={cx(
-        "z-50 rounded-md border border-line bg-raise p-3 text-[13px] text-ink shadow-md outline-none",
-        "dark:shadow-none",
+        "z-50 rounded-2xl border border-line bg-pop p-3 text-[13px] text-ink shadow-[var(--tip-shadow)] outline-none",
         "data-[side=bottom]:animate-slideDownAndFade data-[side=top]:animate-slideUpAndFade",
         className,
       )}

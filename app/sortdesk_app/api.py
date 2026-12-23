@@ -24,10 +24,10 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StrictBool
 
-from . import causes, db, limits, line, line_webhook, outbox, summary, tools
+from . import causes, db, desk, limits, line, line_webhook, outbox, summary, tools
 from .agent import BANGKOK, Floor, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
-from .planner import Move, Outlook, Step, after_moves
+from .planner import Move, Outlook, Step, after_moves, plan
 
 app = FastAPI(title="sortdesk")
 # the overview is a few hundred KB of JSON; compressed it is a small part of that
@@ -337,7 +337,9 @@ class Overview(BaseModel):
     as_of: str
     summary: dict[str, Any]
     trips: list[tools.TripRisk]
+    loading: list[desk.LoadingTruck]
     inbound: list[tools.InboundTruck]
+    at_doors: desk.AtDoors
     heads: dict[str, int]
     board: tools.Board
     simulated: bool
@@ -356,7 +358,9 @@ def overview(as_of: AsOf) -> Overview:
     jobs = {
         "summary": (summary.end_of_shift, at),
         "trips": (tools.trips_by_risk, at, 3, 1000),
-        "inbound": (tools.inbound_trucks, at),
+        "loading": (desk.loading_trucks, at),
+        "inbound": (tools.inbound_trucks, at, 2, 60),
+        "at_doors": (desk.at_doors, at),
         "heads": (_heads, at),
         "board": (tools.shift_board, at, start, end),
     }
@@ -370,11 +374,55 @@ def overview(as_of: AsOf) -> Overview:
         as_of=at.isoformat(),
         summary=dict(got["summary"]),
         trips=got["trips"],
+        loading=got["loading"],
         inbound=got["inbound"],
+        at_doors=got["at_doors"],
         heads=got["heads"][0],
         board=got["board"],
         simulated=True,
     )
+
+
+class PlanPreview(BaseModel):
+    """What moving people would do, to show before anyone asks. Nothing waits for the lead because of it."""
+
+    as_of: str
+    moves: list[Move]
+    missed_before: int
+    missed_after: int
+    until: str
+
+
+@app.get("/api/plan")
+def plan_preview(as_of: AsOf) -> PlanPreview:
+    """The same plan /api/moves would suggest at `as_of`, without a draft to confirm."""
+    at = _local(as_of)
+    try:
+        floor, outlook = _staffing(at), _outlook(at)
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    best = plan(floor["queues"], floor["heads"], at, outlook)
+    return PlanPreview(
+        as_of=at.isoformat(),
+        moves=best["moves"],
+        missed_before=best["missed_before"],
+        missed_after=best["missed_after"],
+        until=best["until"].isoformat(),
+    )
+
+
+class TruckCauses(BaseModel):
+    trip_id: int
+    causes: list[str]
+
+
+@app.get("/api/trucks/{trip_id}/causes")
+def truck_causes(trip_id: int, as_of: AsOf, lang: Lang = "th") -> TruckCauses:
+    """Why this truck's parcels are still waiting, in words. The rules are the assistant's; no model is asked."""
+    trip = next((t for t in _lookup(_local(as_of), 3, 1000) if t["trip_id"] == trip_id), None)
+    if trip is None:
+        raise HTTPException(status_code=404, detail="ไม่มีรถคันนี้ในอีก 3 ชั่วโมงข้างหน้า")
+    return TruckCauses(trip_id=trip_id, causes=[causes.words(c, lang) for c in trip.get("causes", [])])
 
 
 # LINE. Two ways in. With n8n (integrations/n8n), n8n checks LINE's signature and does all the

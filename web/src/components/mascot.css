@@ -1,0 +1,147 @@
+/*
+ * The assistant's character. Poses are transforms with transitions, so any state can turn into any other midway.
+ * Only the blink, the breath and the scan are keyframes; the scan's width is a registered number that can ease to nothing.
+ */
+@property --m-swing {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+.mascot {
+  --m-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --m-swing: 0;
+  display: block;
+  flex-shrink: 0;
+  container-type: inline-size;
+  transition: --m-swing 450ms ease-out;
+}
+.mascot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* material: lit from above, so the lid is the lightest face */
+/* the light theme's orange is darkened for text; as a lit object it would look brown, so it is lifted there */
+.mascot { --m-orange: #ff6a1a; }
+.dark .mascot { --m-orange: var(--acc); }
+.mascot-c1 { stop-color: color-mix(in oklab, var(--acc-light), #fff 14%); }
+.mascot-c2 { stop-color: color-mix(in oklab, var(--acc-light), var(--m-orange) 40%); }
+.mascot-c3 { stop-color: color-mix(in oklab, var(--m-orange), var(--acc-light) 28%); }
+.mascot-c4 { stop-color: color-mix(in oklab, var(--m-orange), var(--acc-light) 4%); }
+.mascot-c5 { stop-color: color-mix(in oklab, var(--m-orange), var(--acc-deep) 30%); }
+
+.mascot-body,
+.mascot-lid,
+.mascot-eyes,
+.mascot-open {
+  transition: transform 420ms var(--m-ease);
+}
+.mascot-body,
+.mascot-breathe {
+  transform-origin: 24px 45.5px;
+}
+.mascot-glow,
+.mascot-spill,
+.mascot-beam,
+.mascot-dim {
+  opacity: 0;
+  transition: opacity 420ms ease-out;
+}
+.mascot-glow { opacity: 0.4; }
+
+.mascot-eyes {
+  transform: translate(calc(var(--m-x) * 3.4px), calc(var(--m-y) * 2.6px));
+}
+.mascot-smile,
+.mascot-lash {
+  fill: none;
+  stroke: #160a04;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  opacity: 0;
+  transform: scaleY(0.2);
+  transition: transform 260ms var(--m-ease), opacity 90ms linear;
+}
+.mascot-lash { stroke-width: 2.4; }
+.mascot-open { transition: transform 260ms var(--m-ease), opacity 90ms linear; }
+
+/* --- poses --- */
+.mascot[data-pose="listening"] .mascot-lid { transform: translateY(-1px); }
+.mascot[data-pose="listening"] :is(.mascot-glow, .mascot-spill) { opacity: 1; }
+.mascot[data-pose="listening"] .mascot-open { transform: scale(1.06, 1.12); }
+
+.mascot[data-pose="thinking"] { --m-swing: 1; }
+.mascot[data-pose="thinking"] .mascot-glow { opacity: 0; }
+.mascot[data-pose="thinking"] .mascot-beam { opacity: 1; }
+.mascot[data-pose="thinking"] .mascot-open { transform: scale(0.8, 0.94); }
+
+.mascot[data-pose="alert"] .mascot-body { transform: rotate(-7deg) translateY(-0.6px); }
+.mascot[data-pose="alert"] .mascot-lid { transform: translateY(-2.2px); }
+.mascot[data-pose="alert"] .mascot-open { transform: scale(1.14, 1.18); }
+.mascot:is([data-pose="alert"], [data-pose="focus"]) :is(.mascot-glow, .mascot-spill) { opacity: 1; }
+.mascot[data-pose="focus"] .mascot-lid { transform: translateY(-0.8px); }
+.mascot[data-pose="focus"] .mascot-open { transform: scale(1.08, 1.04); }
+
+.mascot[data-pose="done"] .mascot-body { transform: translateY(-1.4px); }
+.mascot[data-pose="done"] .mascot-lid { transform: translateY(-1.4px); }
+.mascot[data-pose="done"] :is(.mascot-glow, .mascot-spill) { opacity: 1; }
+.mascot:is([data-pose="done"], [data-pose="sleep"]) .mascot-open {
+  opacity: 0;
+  transform: scaleY(0.15);
+}
+.mascot[data-pose="done"] .mascot-smile,
+.mascot[data-pose="sleep"] .mascot-lash {
+  opacity: 1;
+  transform: none;
+}
+
+.mascot[data-pose="sleep"] .mascot-body { transform: scale(1.012, 0.975); }
+.mascot[data-pose="sleep"] .mascot-glow { opacity: 0; }
+.mascot[data-pose="sleep"] .mascot-dim { opacity: 0.16; }
+.mascot[data-pose="sleep"] .mascot-eyes { transform: translateY(1.5px); }
+
+/* --- size: under 28px only the silhouette, the lid as a lighter tone, and the eyes are left, and the eyes grow a little --- */
+.mascot-plain { display: none; }
+@container (max-width: 27.9px) {
+  .mascot-plain { display: inline; }
+  .mascot-fine { display: none; }
+  .mascot-bar { transform: scale(1.18, 1); }
+  .mascot-smile, .mascot-lash { stroke-width: 3.8; }
+  .mascot-eyes { translate: 0 -2.5px; }
+}
+
+/* --- life --- */
+@keyframes mascot-breathe {
+  50% { transform: scale(0.994, 1.012); }
+}
+/* uneven on purpose, with one double blink; each takes about 170ms of the 13s */
+@keyframes mascot-blink {
+  0%, 17.4%, 18.8%, 51%, 52.4%, 53.2%, 54.6%, 84%, 85.4%, 100% { transform: none; }
+  18%, 51.6%, 53.8%, 84.6% { transform: scaleY(0.08); }
+}
+/* a reader's sweep: quick across, a rest at each end; the light and the eyes go together */
+@keyframes mascot-run {
+  0%, 8% { transform: translateX(calc(var(--m-swing) * var(--m-reach) * -1)); }
+  46%, 58% { transform: translateX(calc(var(--m-swing) * var(--m-reach))); }
+  96%, 100% { transform: translateX(calc(var(--m-swing) * var(--m-reach) * -1)); }
+}
+.mascot-eyes .mascot-run { --m-reach: 4.6px; }
+.mascot-beam .mascot-run { --m-reach: 15px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mascot[data-scan] .mascot-run { animation: mascot-run 1.9s cubic-bezier(0.5, 0, 0.3, 1) infinite; }
+  .mascot:is([data-pose="idle"], [data-pose="listening"]) .mascot-blink {
+    animation: mascot-blink 13s linear var(--m-offset) infinite;
+  }
+  @container (min-width: 28px) {
+    .mascot-breathe { animation: mascot-breathe 5.2s ease-in-out var(--m-offset) infinite; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot,
+  .mascot * { transition: none !important; }
+  .mascot .mascot-body { transform: none !important; }
+}

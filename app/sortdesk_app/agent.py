@@ -128,6 +128,11 @@ TRIP_ID = re.compile(r"trip[ _-]?id", re.IGNORECASE)  # the field's name, howeve
 FIELD_NAME = re.compile(r"[a-z]+(?:_[a-z]+)+")  # waiting_sort, short_staffed: how the data spells it, not people
 
 
+# a question about one truck by its place ("รถไปชลบุรี", "the truck to Chon Buri"), and how far ahead to look for it
+ONE_TRUCK = re.compile(r"ไป\s*[\u0e00-\u0e7f]|\b(?:to|for)\s+[A-Z]")
+LATER_HOURS = 12
+
+
 def lang_of(question: str) -> str:
     """ "en" for a question written in English, otherwise "th" (the desk's own language)."""
     if THAI.search(question):
@@ -140,13 +145,18 @@ def _told(trip: TripRisk) -> list[Cause]:
     return trip.get("causes", [])[:2]
 
 
-def _risk_text(top: TripRisk, lang: str) -> str:
-    """The first truck of trips_by_risk, in a sentence or two: what it carries and whether it makes it."""
+def _risk_text(top: TripRisk, lang: str, asked: bool = False) -> str:
+    """The first truck of trips_by_risk, in a sentence or two: what it carries and whether it makes it.
+    `asked` when the question named this truck, so it is not called the one most at risk."""
     cutoff, waiting, promised = _hhmm(top["cutoff"]), f"{top['waiting_sort']:,}", f"{top['promised']:,}"
     state, by = top.get("on_time"), top.get("sorted_by")
     if lang == "en":
         hub = top["hub_en"]
-        if state is None:  # a list that was not estimated: the most parcels waiting comes first
+        if asked:
+            text = f"the {cutoff} truck to {hub} "
+            text += "is expected to make its cut-off, with" if state in ("ok", "done") else "has"
+            text += f" {waiting} of {promised} parcels still to sort"
+        elif state is None:  # a list that was not estimated: the most parcels waiting comes first
             text = f"the truck with the most parcels still to sort goes to {hub}, cut-off {cutoff}"
             text += f", {waiting} of {promised} waiting"
         elif state in ("ok", "done", "short"):
@@ -173,7 +183,11 @@ def _risk_text(top: TripRisk, lang: str) -> str:
             return f"{text}. Why: {why}. Faster sorting will not get them on, an extra truck will"
         return f"{text}. What holds them up: {why}" if why else text
     hub = top["hub_th"]
-    if state is None:
+    if asked:
+        text = f"รถไป{hub} ตัดรอบ {cutoff}"
+        text += " คาดว่าทันรอบ" if state in ("ok", "done") else ""
+        text += f" ยังรอคัด {waiting} จาก {promised} ชิ้น"
+    elif state is None:
         text = f"รถที่ยังมีของรอคัดมากที่สุดคือรถไป{hub} ตัดรอบ {cutoff} ยังรอคัด {waiting} จาก {promised} ชิ้น"
     elif state in ("ok", "done", "short"):
         text = f"ยังไม่มีรถที่คาดว่าจะไม่ทัน คันที่ตัดรอบถัดไปคือรถไป{hub} ตัดรอบ {cutoff}"
@@ -204,22 +218,23 @@ def _all_sorted(trips: list[TripRisk]) -> bool:
 def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3) -> Answer:
     """The answer built without the model, in the question's language, about the first truck in `trips`."""
     lang = lang_of(question)
+    asked = bool(trips) and _names(question, trips[0])
     if lang == "en":
         when = f"At {_hhmm(as_of)}"
         if not trips:
             text = f"{when} no truck cuts off in the next {hours} hours."
-        elif _all_sorted(trips):
+        elif not asked and _all_sorted(trips):
             text = f"{when} every truck cutting off in the next {hours} hours has all its parcels sorted."
         else:
-            text = f"{when} {_risk_text(trips[0], lang)}."
+            text = f"{when} {_risk_text(trips[0], lang, asked)}."
     else:
         when = f"ณ {_hhmm(as_of)}"
         if not trips:
             text = f"{when} ไม่มีรถที่ตัดรอบภายใน {hours} ชั่วโมงข้างหน้า"
-        elif _all_sorted(trips):
+        elif not asked and _all_sorted(trips):
             text = f"{when} รถทุกคันที่ตัดรอบภายใน {hours} ชั่วโมงข้างหน้าคัดของครบแล้ว"
         else:
-            text = f"{when} {_risk_text(trips[0], lang)}"
+            text = f"{when} {_risk_text(trips[0], lang, asked)}"
     evidence = [trucks_result(trips, hours, lang)]
     return {
         "question": question,
@@ -323,6 +338,13 @@ def _names(text: str, trip: TripRisk) -> bool:
     so they only count after ไป."""
     th = trip["hub_th"] if len(trip["hub_th"]) > 4 else f"ไป{trip['hub_th']}"
     return th in text or trip["hub_en"].casefold() in text.casefold()
+
+
+def about(question: str, trips: list[TripRisk]) -> list[TripRisk]:
+    """`trips` with the trucks the question names first; of two to the same place, the one at the time it gives."""
+    named = [t for t in trips if _names(question, t)]
+    named.sort(key=lambda t: _hhmm(t["cutoff"]) not in question)
+    return named + [t for t in trips if t not in named]
 
 
 def _misnamed(text: str, trip_id: int | None, numbers: list[Number], state: State) -> str | None:
@@ -671,7 +693,15 @@ def build_graph(
     `outlook(as_of)` is what the staffing plan looks ahead to."""
 
     def lookup_node(state: State) -> State:
-        return {"trips": lookup(datetime.fromisoformat(state["as_of"]), state["hours"], 5)}
+        # every destination, so any truck can be asked about
+        trips = lookup(datetime.fromisoformat(state["as_of"]), state["hours"], 60)
+        if not any(_names(state["question"], t) for t in trips) and ONE_TRUCK.search(state["question"]):
+            # it may ask about a truck that cuts off later; another truck's numbers would be a wrong answer
+            later = lookup(datetime.fromisoformat(state["as_of"]), LATER_HOURS, 1000)
+            named = [t for t in later if _names(state["question"], t)]
+            if named:
+                return {"trips": about(state["question"], named)[:5], "hours": LATER_HOURS}
+        return {"trips": about(state["question"], trips)[:5]}
 
     def staffing_node(state: State) -> State:
         as_of = datetime.fromisoformat(state["as_of"])

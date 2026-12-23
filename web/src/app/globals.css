@@ -9,50 +9,54 @@
    * means "behind". Light mode has its own steps rather than flipped dark ones.
    */
   :root {
-    --side: #f4f4f5;
-    --bg: #fafafa;
+    --side: #ececea;
+    --bg: #f4f4f3;
     --raise: #ffffff;
-    --grid: #f0f0f1;
-    --line: rgba(23, 23, 23, 0.08);
-    --ink: #171717;
-    --mute: #525252;
-    --faint: #6b6b70;
-    --acc: #e8620f;
-    --acc-strong: #b4500c;
-    --acc-light: #ff9a52;
-    --acc-deep: #b4500c;
-    --acc-ink: #b4500c;
-    --acc-bg: rgba(232, 98, 15, 0.09);
-    --on-acc: #ffffff;
-    --red: #dc2626;
-    --good: #15803d;
-    --band: rgba(220, 38, 38, 0.06);
-    --tip-shadow: 0 8px 28px rgba(0, 0, 0, 0.09);
-    --past: #c9c9ce;
-    --area: 0.16;
+    --pop: #ffffff;
+    --grid: #ebebe9;
+    --hover: rgba(23, 23, 22, 0.05);
+    --line: rgba(23, 23, 22, 0.09);
+    --ink: #171716;
+    --mute: #53514d;
+    --faint: #6b6964;
+    --acc: #e85a0c;
+    --acc-strong: #ff6a1a;
+    --acc-light: #ff8a4a;
+    --acc-deep: #a8400a;
+    --acc-ink: #b0440a;
+    --acc-bg: rgba(232, 90, 12, 0.1);
+    --on-acc: #160a03;
+    --red: #b83232;
+    --watch: #85600f;
+    --good: #24765a;
+    --band: rgba(184, 50, 50, 0.08);
+    --tip-shadow: 0 12px 40px rgba(20, 18, 14, 0.14);
+    --past: #c4c2bd;
   }
   .dark {
-    --side: #0f0f10;
-    --bg: #141415;
-    --raise: #19191b;
-    --grid: #232325;
-    --line: rgba(237, 237, 237, 0.08);
-    --ink: #ededed;
-    --mute: #a1a1a6;
-    --faint: #85858b;
-    --acc: #f2701e;
-    --acc-strong: #f2701e;
-    --acc-light: #ff9a52;
+    --side: #111110;
+    --bg: #0c0c0b;
+    --raise: #161615;
+    --pop: #1d1d1c;
+    --grid: #232322;
+    --hover: rgba(245, 244, 242, 0.06);
+    --line: rgba(245, 244, 242, 0.08);
+    --ink: #f5f4f2;
+    --mute: #aba9a5;
+    --faint: #878580;
+    --acc: #ff6a1a;
+    --acc-strong: #ff6a1a;
+    --acc-light: #ff9a5c;
     --acc-deep: #c2540e;
-    --acc-ink: #f2701e;
-    --acc-bg: rgba(242, 112, 30, 0.12);
-    --on-acc: #1b1206;
-    --red: #e5484d;
-    --good: #4cc38a;
-    --band: rgba(229, 72, 77, 0.07);
-    --tip-shadow: none;
-    --past: #55555b;
-    --area: 0.26;
+    --acc-ink: #ff8240;
+    --acc-bg: rgba(255, 106, 26, 0.13);
+    --on-acc: #160a03;
+    --red: #f2777a;
+    --watch: #d9b25f;
+    --good: #6dbe9b;
+    --band: rgba(242, 119, 122, 0.1);
+    --tip-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+    --past: #55534f;
   }
 
   /* The chat panel's width lives on <html> so a saved layout is right on the first paint, before React runs. */
@@ -62,7 +66,7 @@
     -webkit-text-size-adjust: 100%;
   }
   html[data-chat="open"] {
-    --chat-w: var(--chat-size, 340px);
+    --chat-w: var(--chat-size, 372px);
   }
   body {
     background: var(--bg);
@@ -75,179 +79,16 @@
   .num {
     font-variant-numeric: tabular-nums;
   }
+  /* the few large figures: the clock and the shift's totals */
+  .fig {
+    font-family: var(--font-figure), var(--font-thai), sans-serif;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.015em;
+  }
 }
 
 @layer components {
   html[data-chat="closed"] .chat-panel {
     display: none;
-  }
-
-  /* --- the desk --- */
-
-  /* floor plan, drawn in SVG; every colour comes from the tokens above */
-  .plan text {
-    font-family: inherit;
-  }
-  .plan .zf {
-    fill: var(--bg);
-    stroke: var(--line);
-  }
-  .plan .zn {
-    font-size: 12px;
-    font-weight: 500;
-    fill: var(--ink);
-  }
-  .plan .zp,
-  .plan .zq,
-  .plan .note {
-    font-size: 11px;
-    fill: var(--mute);
-  }
-  .plan .cap {
-    font-size: 11px;
-    fill: var(--faint);
-  }
-  .plan .red {
-    fill: var(--red);
-  }
-  .plan .good {
-    fill: var(--good);
-  }
-  .plan .pd {
-    fill: var(--mute);
-  }
-  .plan .pd-miss {
-    fill: none;
-    stroke: var(--faint);
-    stroke-width: 1.2;
-    stroke-dasharray: 2 1.6;
-  }
-  .plan .pd-miss.red {
-    fill: none;
-    stroke: var(--red);
-  }
-  .plan .stuck {
-    fill: var(--band);
-    stroke: var(--red);
-    stroke-width: 1;
-  }
-  .plan .stuck-tag {
-    fill: var(--red);
-  }
-  .plan .stuck-word {
-    font-size: 11px;
-    font-weight: 500;
-    fill: var(--raise);
-  }
-  /* parcels riding the sorter, as on the logo's belt */
-  .plan .ride {
-    fill: none;
-    stroke: var(--raise);
-    stroke-width: 5;
-    stroke-dasharray: 7 27;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .plan .belt-run.on {
-      animation: belt-run 14s linear infinite;
-    }
-    .plan .ride.on {
-      animation: ride 1.6s linear infinite;
-    }
-  }
-  @keyframes belt-run {
-    to {
-      transform: translateX(var(--run));
-    }
-  }
-  @keyframes ride {
-    to {
-      stroke-dashoffset: -34;
-    }
-  }
-  .plan .qb {
-    fill: var(--grid);
-  }
-  .plan .qf {
-    fill: var(--faint);
-  }
-  .plan .qf.red {
-    fill: var(--red);
-  }
-  .plan .door {
-    fill: var(--grid);
-  }
-  .plan .door.good {
-    fill: var(--good);
-  }
-  .plan .door.watch {
-    fill: var(--acc);
-  }
-  .plan .door.red {
-    fill: var(--red);
-  }
-  .plan .belt {
-    fill: var(--grid);
-    stroke: var(--faint);
-    stroke-width: 1;
-  }
-  .plan .roll {
-    stroke: var(--line);
-    stroke-width: 1;
-  }
-  .plan .parcel {
-    fill: var(--faint);
-    opacity: 0.85;
-  }
-  .plan .loop {
-    fill: var(--raise);
-    stroke: var(--acc);
-    stroke-width: 10;
-  }
-  .plan .loop.red {
-    fill: var(--raise);
-    stroke: var(--red);
-  }
-  .plan .chute {
-    stroke: var(--grid);
-    stroke-width: 4;
-  }
-  .plan .conv {
-    stroke: var(--faint);
-    stroke-width: 1.5;
-    fill: none;
-  }
-
-  /* the trucks list drops its bar, which repeats the figures, as its card gets narrower (the card, not the window) */
-  .trucks {
-    container-type: inline-size;
-  }
-  .truck-row {
-    display: grid;
-    grid-template-columns: 76px minmax(0, 1.2fr) minmax(48px, 1fr) 38px minmax(96px, auto);
-    column-gap: 12px;
-    align-items: center;
-  }
-  @container (max-width: 420px) {
-    .truck-row {
-      grid-template-columns: 76px minmax(0, 1fr) auto;
-    }
-    .truck-row .truck-bar,
-    .truck-row .truck-pct {
-      display: none;
-    }
-  }
-
-  /* a list that scrolls fades out at its end instead of cutting a row in half */
-  .fade-end {
-    padding-bottom: 12px;
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
-  }
-
-  /* the figure at the end of the line stays readable where the line passes behind it */
-  .flow-now {
-    paint-order: stroke;
-    stroke: var(--raise);
-    stroke-width: 5px;
-    stroke-linejoin: round;
   }
 }

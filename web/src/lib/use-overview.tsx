@@ -1,13 +1,17 @@
 "use client"
 
-import { createContext, useContext, useEffect, useState } from "react"
-import { api, type Overview } from "@/lib/api"
+import { createContext, useContext, useEffect, useRef, useState } from "react"
+import { api, type Overview, type Plan } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { useI18n } from "@/lib/i18n"
+import { clockMinutes, minutesBetween } from "@/lib/format"
 import { why } from "@/lib/why"
-import { OUTBOX_CHANGED } from "@/components/Outbox"
+import { OUTBOX_CHANGED } from "@/lib/events"
 
-type Ctx = { data: Overview | null; error: string | null; loading: boolean; reload: () => void }
+/** While the clock plays, the plan is worked out again this often; it changes slowly and costs a solver run. */
+const PLAN_EVERY = 5
+
+type Ctx = { data: Overview | null; plan: Plan | null; error: string | null; loading: boolean; reload: () => void }
 const Shared = createContext<Ctx | null>(null)
 
 /**
@@ -40,6 +44,28 @@ export function OverviewProvider({ children }: { children: React.ReactNode }) {
     }
   }, [asOf, version, t])
 
+  const [plan, setPlan] = useState<Plan | null>(null)
+  const planned = useRef<{ at: string; version: number } | null>(null)
+  useEffect(() => {
+    if (!asOf) return
+    const last = planned.current
+    const passed = last ? clockMinutes(asOf) - clockMinutes(last.at) : NaN
+    if (last && last.version === version && passed >= 0 && passed < PLAN_EVERY) return
+    let current = true
+    const timer = setTimeout(() => {
+      planned.current = { at: asOf, version }
+      // without a plan the briefing only leaves out the moves
+      api
+        .plan(asOf)
+        .then((p) => setPlan((now) => (planned.current?.at === asOf ? p : now)))
+        .catch(() => current && setPlan(null))
+    }, 350)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [asOf, version])
+
   // a confirmed move changes how many people the floor has in each role
   useEffect(() => {
     const bump = () => setVersion((v) => v + 1)
@@ -47,7 +73,11 @@ export function OverviewProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener(OUTBOX_CHANGED, bump)
   }, [])
 
-  return <Shared.Provider value={{ data, error, loading, reload: () => setVersion((v) => v + 1) }}>{children}</Shared.Provider>
+  // a plan for another moment is not shown as this one's while the new one is on its way
+  const age = plan && data ? minutesBetween(plan.as_of, data.as_of) : NaN
+  const current = age >= 0 && age <= PLAN_EVERY ? plan : null
+
+  return <Shared.Provider value={{ data, plan: current, error, loading, reload: () => setVersion((v) => v + 1) }}>{children}</Shared.Provider>
 }
 
 export function useOverview(): Ctx {
