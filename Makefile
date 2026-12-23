@@ -1,10 +1,12 @@
 # Everything runs in containers; the host only needs Docker.
 RUN = docker compose run --rm dev
 DEMO_DAYS ?= 14
+LIVE_DB = sortdesk_live
+LIVE_CLOCK = 2026-11-04T07:00/2026-11-18T07:00
 
 WEB = docker compose run --rm web
 
-.PHONY: web web-check build db data data-small data-demo kpi app demo demo-db demo-update down lint test check eval eval-causes eval-risk eval-planner
+.PHONY: web web-check build db data data-small data-demo data-live kpi app app-live demo demo-db demo-live demo-update down lint test check eval eval-causes eval-risk eval-planner
 
 build:         ## the image with all Python dependencies
 	docker compose build dev
@@ -21,6 +23,12 @@ data-small: db ## 7 days, for a quick look (does not reach 13 Dec)
 data-demo: db  ## up to the demo scene on 13 Dec
 	$(RUN) python -m sortdesk_sim --days $(DEMO_DAYS)
 
+data-live: db  ## the round-the-clock days the online demo plays, in a database of their own
+	docker compose exec -T db sh -c "psql -U postgres -Atc \"select 1 from pg_database where datname = '$(LIVE_DB)'\" | grep -q 1 || createdb -U postgres $(LIVE_DB)"
+	cat db/init/*.sql | docker compose exec -T db psql -U postgres -d $(LIVE_DB) -v ON_ERROR_STOP=1 -q
+	docker compose run --rm -e SORTDESK_DSN=postgresql://postgres:postgres@db:5432/$(LIVE_DB) dev python -m sortdesk_sim --live
+	docker compose run --rm -e PGDATABASE=$(LIVE_DB) --workdir /work/dbt dev dbt build --profiles-dir .
+
 kpi: db        ## build and test the dbt models in the kpi schema
 	docker compose run --rm --workdir /work/dbt dev dbt build --profiles-dir .
 
@@ -33,12 +41,18 @@ web-check:     ## type check and lint the page
 app: db web    ## the API and page on http://localhost:8000
 	docker compose up app
 
+app-live: db web  ## the page at the real time, on the data of make data-live
+	SORTDESK_CLOCK=$(LIVE_CLOCK) SORTDESK_DATABASE=$(LIVE_DB) docker compose up app
+
 demo: build data-demo kpi web  ## everything from nothing, then leave the page running
 	docker compose up -d app
 	@echo "sortdesk (simulated data): http://localhost:8000"
 
 demo-db: db    ## copy the KPI data to the online demo's database (docs/deploy.md)
 	sh deploy/load-demo-db.sh
+
+demo-live: db  ## add the round-the-clock days to the online demo, beside what is there
+	sh deploy/load-live-db.sh
 
 demo-update: db  ## add newer indexes and columns to a demo database without copying it again
 	sh deploy/update-demo-db.sh

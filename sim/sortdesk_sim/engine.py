@@ -33,7 +33,7 @@ from .reference import (
     Reference,
     build_reference,
 )
-from .scenario import CAMPAIGN_FACTOR, HOURLY_ARRIVAL, WEEKDAY_FACTOR, Scenario
+from .scenario import WEEKDAY_FACTOR, Scenario
 
 SORTER_PPH = 13_000
 SORTER_EFFICIENCY = 0.85
@@ -68,19 +68,19 @@ def _shift_instances(days: int):
 def simulate(sc: Scenario | None = None) -> SimResult:
     sc = sc or Scenario()
     rng = np.random.default_rng(sc.seed)
-    ref = build_reference(rng)
+    ref = build_reference(rng, sc.waves, sc.hourly_arrival)
     D = sc.days
     H_END = D * 1440  # minutes; nothing after this is written
     T = H_END + 1440  # one extra day to flush queues
     incidents = _resolve_incidents(sc, ref, rng)
 
     # ---------------------------------------------------------------- demand
-    hourly = np.array(HOURLY_ARRIVAL, float)
+    hourly = np.array(sc.hourly_arrival, float)
     hourly /= hourly.sum()
     day_volume, day_expected = [], []
     for d in range(D):
         day = sc.start + timedelta(days=d)
-        expected = sc.base_daily * WEEKDAY_FACTOR[day.weekday()] * CAMPAIGN_FACTOR.get(day, 1.0)
+        expected = sc.base_daily * WEEKDAY_FACTOR[day.weekday()] * sc.campaign.get(day, 1.0)
         day_expected.append(expected)
         day_volume.append(int(expected * rng.lognormal(0, 0.04)))
 
@@ -103,14 +103,15 @@ def simulate(sc: Scenario | None = None) -> SimResult:
         if inc["type"] != "late_inbound":
             continue
         d = inc["day_idx"]
-        cand = np.where((trips_in[:, 0] >= d * 1440 + 17 * 60) & (trips_in[:, 0] < d * 1440 + 22 * 60))[0]
+        h0, h1 = inc.get("hours", (17, 22))
+        cand = np.where((trips_in[:, 0] >= d * 1440 + h0 * 60) & (trips_in[:, 0] < d * 1440 + h1 * 60))[0]
         chosen = rng.choice(cand, size=min(inc["n_trips"], len(cand)), replace=False)
         lo, hi = inc["delay"]
         for k in chosen:
             trips_in[k, 1] = trips_in[k, 0] + int(rng.integers(lo, hi + 1))
             late_trip_incident[k] = inc["incident_id"]
         inc["target"] = ",".join(f"IN-{k + 1}" for k in sorted(chosen))
-    trips_in[:, 1] = np.maximum(trips_in[:, 1], 0)
+    trips_in[:, 1] = np.clip(trips_in[:, 1], 0, H_END - 1)  # every truck arrives inside the simulated days
 
     # ---------------------------------------------------------------- parcels
     N = int(trips_in[:, 2].sum())
@@ -150,6 +151,7 @@ def simulate(sc: Scenario | None = None) -> SimResult:
     attendance, labor_plan = [], []
     present_ids = {}  # (inst, role) -> np.array of staff ids
     yard_bl = sort_bl = 0.0
+    least = {"unload": 4, "induct": 2, "manual_sort": 2} | sc.least_heads
     for inst, d, s, start in insts:
         hrs = [(start // 60 + k) for k in range(8)]
         f = np.array([fc[min(max(h, 0), D * 24 - 1)] for h in hrs])
@@ -157,13 +159,17 @@ def simulate(sc: Scenario | None = None) -> SimResult:
         # The planner works hour by hour from the forecast and carries the
         # backlog it expects into the next shift, so a forecast miss leaves
         # every following shift short.
-        n_unl, yard_bl = _plan_heads(yard_bl, f, UNLOAD_PPH_PER_DOCK / 2, 4, min(POOL_PER_SHIFT["unload"], 2 * N_DOCKS))
-        n_ind, sort_bl = _plan_heads(sort_bl, f, 1700 * 0.95, 2, POOL_PER_SHIFT["induct"],
-                                     max_rate=SORTER_PPH * SORTER_EFFICIENCY, stations=N_INDUCT)
+        most_unl = min(POOL_PER_SHIFT["unload"], 2 * N_DOCKS)
+        n_unl, yard_bl = _plan_heads(yard_bl, f, UNLOAD_PPH_PER_DOCK / 2, least["unload"], most_unl,
+                                     leave=sc.plan_leaves)
+        n_ind, sort_bl = _plan_heads(sort_bl, f, 1700 * 0.95, least["induct"], POOL_PER_SHIFT["induct"],
+                                     max_rate=SORTER_PPH * SORTER_EFFICIENCY, stations=N_INDUCT,
+                                     leave=sc.plan_leaves)
+        n_man = math.ceil(peak * 0.06 / MANUAL_PPH) + 1
         plan = {
             "unload": n_unl,
             "induct": n_ind,
-            "manual_sort": int(np.clip(math.ceil(peak * 0.06 / MANUAL_PPH) + 1, 2, POOL_PER_SHIFT["manual_sort"])),
+            "manual_sort": int(np.clip(n_man, least["manual_sort"], POOL_PER_SHIFT["manual_sort"])),
             "load": int(np.clip(math.ceil(total / (8 * 1500)) + 4, 4, POOL_PER_SHIFT["load"])),
         }
         lo, hi = max(start, 0), min(start + 480, T)
@@ -516,8 +522,8 @@ def simulate(sc: Scenario | None = None) -> SimResult:
     return SimResult(sc, ref, tables)
 
 
-def _plan_heads(backlog, fc_hours, rate_per_head, lo, hi, max_rate=None, stations=None):
-    """Fewest heads that leave at most 2,000 parcels waiting at shift end."""
+def _plan_heads(backlog, fc_hours, rate_per_head, lo, hi, max_rate=None, stations=None, leave=2000):
+    """Fewest heads that leave at most `leave` parcels waiting at shift end."""
     for k in range(lo, hi + 1):
         rate = min(k, stations or k) * rate_per_head
         if max_rate:
@@ -525,7 +531,7 @@ def _plan_heads(backlog, fc_hours, rate_per_head, lo, hi, max_rate=None, station
         b = backlog
         for f in fc_hours:
             b = max(0.0, b + f - rate)
-        if b <= 2000 or k == hi:
+        if b <= leave or k == hi:
             return k, b
     return hi, b
 

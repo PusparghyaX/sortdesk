@@ -39,6 +39,13 @@ class Scenario:
     incidents: list[dict] = field(default_factory=list)
     # people moved between roles, to ask "what if": from_min, until_min, from_role, to_role, people
     staff_moves: list[dict] = field(default_factory=list)
+    hourly_arrival: list[float] = field(default_factory=lambda: list(HOURLY_ARRIVAL))
+    campaign: dict[date, float] = field(default_factory=lambda: dict(CAMPAIGN_FACTOR))
+    # when trucks leave for each region, for a hub that ships around the clock; None is evenings only
+    waves: dict[str, tuple[int, ...]] | None = None
+    # the staffing plan: how many parcels it lets a shift leave waiting, and the fewest people per role
+    plan_leaves: int = 2000
+    least_heads: dict[str, int] = field(default_factory=dict)
 
     @property
     def t0(self) -> datetime:

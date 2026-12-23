@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from .engine import simulate
+from .live import live_scenario
 from .scenario import Scenario, default_incidents
 from .writer import write
 
@@ -18,10 +19,15 @@ def main() -> None:
     ap.add_argument("--base-daily", type=int, default=100_000)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--dsn", default=os.environ.get("SORTDESK_DSN", "postgresql://postgres:postgres@localhost:5432/sortdesk"))
+    ap.add_argument("--live", action="store_true", help="the days the online demo plays at the real time (live.py)")
     args = ap.parse_args()
 
     t = time.time()
-    res = simulate(Scenario(days=args.days, base_daily=args.base_daily, seed=args.seed, incidents=default_incidents()))
+    if args.live:
+        scenario = live_scenario(args.base_daily)
+    else:
+        scenario = Scenario(days=args.days, base_daily=args.base_daily, seed=args.seed, incidents=default_incidents())
+    res = simulate(scenario)
     print(f"simulated {len(res.tables['parcels']['trip']):,} parcels in {time.time() - t:.0f}s")
     sql = [p.read_text() for p in sorted((ROOT / "db" / "init").glob("*.sql"))]
     write(res, args.dsn, sql, log=lambda m: print(f"  writing {m}"))

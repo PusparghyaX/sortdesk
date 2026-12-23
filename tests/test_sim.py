@@ -1,6 +1,10 @@
+from datetime import datetime, time, timedelta
+from pathlib import Path
+
 import numpy as np
 import pytest
 from sortdesk_sim.engine import EV, simulate
+from sortdesk_sim.live import DAYS, PLAY_FROM, PLAY_UNTIL, START, live_scenario
 from sortdesk_sim.scenario import Scenario, default_incidents
 
 
@@ -92,3 +96,32 @@ def test_people_moved_in_a_what_if_run_change_the_flow_and_nothing_else(res):
         int(((d["induct"] >= move["from_min"] * 60) & (d["induct"] < move["until_min"] * 60)).sum()) for d in (a, b)
     ]
     assert inducted[1] < inducted[0]
+
+
+def test_the_live_days_always_have_trucks_to_make():
+    """The online demo plays these days at the real time, so no hour may be empty."""
+    sc = live_scenario(base_daily=5_000)
+    tables = simulate(sc).tables
+    cutoffs = np.array([t["cutoff_min"] for t in tables["out_trips"] if not t["cancelled"]])
+    begin, until = (
+        (datetime.fromisoformat(t) - datetime.combine(START, time())) // timedelta(minutes=1)
+        for t in (PLAY_FROM, PLAY_UNTIL)
+    )
+    ahead = [((cutoffs >= m) & (cutoffs < m + 180)).sum() for m in range(begin, until, 30)]
+    assert min(ahead) >= 5
+    # whole weeks, so that a recorded Monday is played on a Monday; and days left after the end to look ahead to
+    assert (until - begin) % (7 * 1440) == 0
+    assert until + 1440 <= DAYS * 1440
+
+
+def test_every_live_truck_arrives_inside_the_days():
+    tables = simulate(live_scenario(base_daily=5_000)).tables
+    assert tables["trips_in"]["actual"].max() < DAYS * 1440
+    assert (tables["events"]["event"] == EV["arrive"]).sum() == len(tables["parcels"]["trip"])
+
+
+def test_the_live_demo_plays_the_days_the_simulator_makes():
+    """render.yaml and the Makefile name the same stretch as the scenario."""
+    root = Path(__file__).parent.parent
+    for name in ("render.yaml", "Makefile"):
+        assert f"{PLAY_FROM}/{PLAY_UNTIL}" in (root / name).read_text()
