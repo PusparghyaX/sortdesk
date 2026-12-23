@@ -676,7 +676,9 @@ def test_the_menu_is_set_once_and_replaced_when_it_changes(rich_menus):
 
 def test_the_menus_tiles_cover_the_picture_and_say_what_the_bot_knows():
     made, head = line_menu.menu(BOARD), line_menu.PICTURE.read_bytes()
-    assert (int.from_bytes(head[16:20]), int.from_bytes(head[20:24])) == (made["size"]["width"], made["size"]["height"])
+    frame = head.index(b"\xff\xc0")  # where a JPEG keeps its height and width
+    size = int.from_bytes(head[frame + 7 : frame + 9]), int.from_bytes(head[frame + 5 : frame + 7])
+    assert size == (made["size"]["width"], made["size"]["height"])
     assert len(head) <= 1_000_000 and len(made["chatBarText"]) <= 14
     boxes = [a["bounds"] for a in made["areas"]]
     assert sum(b["width"] * b["height"] for b in boxes) == line_menu.WIDTH * line_menu.HEIGHT
