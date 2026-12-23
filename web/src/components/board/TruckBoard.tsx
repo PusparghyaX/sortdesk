@@ -20,12 +20,15 @@ export function TruckBoard({
   tab,
   onTab,
   onAsk,
+  onOpen,
   className,
 }: {
   data: Overview
   tab: "out" | "in"
   onTab: (t: "out" | "in") => void
   onAsk: (question: string) => void
+  /** something on the board was pressed */
+  onOpen: () => void
   className?: string
 }) {
   const { t } = useI18n()
@@ -56,7 +59,7 @@ export function TruckBoard({
   )
 
   return (
-    <section id="trips" className={cx("flex min-h-0 min-w-0 flex-col", className)}>
+    <section id="trips" onClickCapture={onOpen} className={cx("flex min-h-0 min-w-0 flex-col", className)}>
       <div ref={ref} className="flex min-h-0 flex-1 flex-col">
         <h2 className="sr-only">{t(tab === "out" ? "trucks_next" : "trucks_in")}</h2>
         <header className={cx("mb-1.5 flex shrink-0", phone ? "mb-4 flex-col gap-3" : "h-[28px] items-center gap-4")}>

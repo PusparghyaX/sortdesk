@@ -11,7 +11,7 @@ import { useTheme } from "next-themes"
 import type { Move, Overview } from "@/lib/api"
 import { hhmm, num } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
-import { useLitTruck } from "@/lib/truck"
+import { unlit, useLitTruck } from "@/lib/truck"
 import { cx, focusRing } from "@/lib/utils"
 import type { Anchor, FloorEngine } from "./engine"
 import { STATIONS, type Box, type Hit, type Role, type Station } from "./layout"
@@ -130,10 +130,11 @@ export function FloorScene({ data, playing, selected, onSelect, onTruck, onAsk, 
   const [anchors, setAnchors] = useState<Record<Station, Anchor> | null>(null)
   const [lefts, setLefts] = useState<number[] | null>(null)
   const [widths, setWidths] = useState<number[]>([])
-  const { lit, setLit } = useLitTruck()
+  const { lit, setLit, pinned } = useLitTruck()
   const [point, setPoint] = useState<{ hit: Hit; at: Box } | null>(null)
   const [label, setLabel] = useState<Station | null>(null)
-  const [open, setOpen] = useState<{ key: string; at: Box } | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
+  const mine = useRef("")
   const hover = label ?? (point && point.hit.kind !== "truck" ? point.hit.station : null)
   const [mode, setMode] = useState<"wait" | "live" | "plain">("wait")
   const pick = useRef(onSelect)
@@ -149,15 +150,21 @@ export function FloorScene({ data, playing, selected, onSelect, onTruck, onAsk, 
   const onHover = useCallback(
     (hit: Hit | null, at: Box | null) => {
       setPoint(hit && at ? { hit, at } : null)
-      setLit(hit?.kind === "truck" ? hit.key : null)
+      // a row on the board may have been lit just before the pointer is told to have left
+      const last = mine.current
+      mine.current = hit?.kind === "truck" ? hit.key : ""
+      setLit(mine.current || unlit(last))
     },
     [setLit],
   )
   const onPress = useCallback(
-    (hit: Hit | null, at: Box | null) => {
-      if (hit?.kind !== "truck" || !at) return toggle(hit?.kind === "truck" ? null : (hit?.station ?? null))
+    (hit: Hit | null) => {
+      if (hit?.kind !== "truck") {
+        setOpen(null)
+        return toggle(hit?.station ?? null)
+      }
       pick.current(null)
-      setOpen({ key: hit.key, at })
+      setOpen((now) => (now === hit.key ? null : hit.key))
       turn.current(hit.key.startsWith("in") ? "in" : "out")
     },
     [toggle],
@@ -221,9 +228,13 @@ export function FloorScene({ data, playing, selected, onSelect, onTruck, onAsk, 
     engine.current?.setSize(size.w, size.h, { top: 0, bottom: RAIL })
     setAnchors(engine.current?.anchors() ?? null)
   }, [mode, size])
+  // where the trucks stand is known only once the engine has the new state or size
+  const [placed, setPlaced] = useState(0)
   useEffect(() => {
-    if (mode === "live") engine.current?.setState(state)
-  }, [mode, state])
+    if (mode !== "live") return
+    engine.current?.setState(state)
+    setPlaced((n) => n + 1)
+  }, [mode, state, anchors])
   useEffect(() => {
     if (mode === "live") engine.current?.setPlaying(playing)
   }, [mode, playing])
@@ -232,17 +243,23 @@ export function FloorScene({ data, playing, selected, onSelect, onTruck, onAsk, 
   }, [mode, hover, selected])
 
   useEffect(() => {
-    if (mode === "live") engine.current?.setLit(lit ?? open?.key ?? null)
-  }, [mode, lit, open])
+    if (mode === "live") engine.current?.setLit(lit ?? open ?? pinned)
+  }, [mode, lit, open, pinned])
 
   // a row pointed at on the board gets the same label over its truck, when the truck is in the picture
   const tip = useMemo(() => {
-    if (mode !== "live" || open) return null
-    if (point) return point.hit.kind !== "truck" && point.hit.station === selected ? null : point
+    if (mode !== "live" || open || pinned) return null
+    if (point && point.hit.kind !== "truck") return point.hit.station === selected ? null : point
     const at = lit && engine.current?.truckAt(lit)
     return lit && at ? { hit: { kind: "truck", key: lit } as Hit, at } : null
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new state may have moved the truck
-  }, [mode, open, point, selected, lit, state])
+  }, [mode, open, pinned, point, selected, lit, placed])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the same
+  const panel = useMemo(() => (mode === "live" && open ? (engine.current?.truckAt(open) ?? null) : null), [mode, open, placed])
+  // the clock went on and the truck has left
+  useEffect(() => {
+    if (open && !panel) setOpen(null)
+  }, [open, panel])
 
   useEffect(() => {
     if (process.env.NODE_ENV === "production") return
@@ -318,7 +335,7 @@ export function FloorScene({ data, playing, selected, onSelect, onTruck, onAsk, 
         )}
       </div>
       {tip && <Tip data={data} hit={tip.hit} at={tip.at} width={size.w} />}
-      {open && <TruckPanel data={data} id={open.key} at={open.at} onClose={() => setOpen(null)} onAsk={onAsk} />}
+      {open && panel && <TruckPanel data={data} id={open} at={panel} onClose={() => setOpen(null)} onAsk={onAsk} />}
     </div>
   )
 }

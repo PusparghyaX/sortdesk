@@ -95,6 +95,8 @@ export default function Desk() {
           </div>
           <TruckBoard
             data={data}
+            // one thing open at a time
+            onOpen={() => setStation(null)}
             tab={board}
             onTab={setBoard}
             onAsk={askAbout}

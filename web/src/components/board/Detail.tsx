@@ -168,6 +168,7 @@ export function LoadingDetail({ truck: x, asOf }: { truck: LoadingTruck; asOf: s
       facts={[
         { label: t("board_f_sorted"), value: x.promised - x.unsorted, fill: "var(--faint)" },
         { label: t("board_f_missed"), value: x.unsorted, fill: "var(--ink)", strong: x.unsorted > 0 },
+        ...(x.capacity ? [{ label: t("board_f_cap"), value: x.capacity }] : []),
       ]}
       of={Math.max(1, x.promised)}
     />

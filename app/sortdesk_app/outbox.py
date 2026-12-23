@@ -53,7 +53,7 @@ class Effect(TypedDict):
     moves: list[Move]
     since: str
     until: str
-    seen: int  # confirmed moves of that shift that the suggestion had counted
+    seen: int  # confirmations that shift had when the suggestion was made
 
 
 class Stale(Exception):
@@ -77,6 +77,10 @@ def add(thread_id: str, message: str, effect: Effect | None = None, channel: str
             assert count is not None
             if count["n"] != effect["seen"]:
                 raise Stale
+            if keep_minutes() is not None:
+                # on the demo every visitor starts the same evening over: deciding at an earlier moment
+                # replaces what was decided for a later one, or the same people would be moved twice
+                conn.execute("delete from app.outbox where moves_until = %s and moves_from > %s", (until, since))
         row = conn.execute(
             "insert into app.outbox (thread_id, channel, message, moves, moves_from, moves_until) "
             "values (%s, %s, %s, %s, %s, %s) returning outbox_id",

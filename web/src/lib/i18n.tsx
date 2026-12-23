@@ -65,6 +65,8 @@ const dict = {
   confirm: { th: "ยืนยัน", en: "Confirm" },
   cancel: { th: "ยกเลิก", en: "Cancel" },
   confirmed_msg: { th: "ยืนยันแล้ว เก็บเข้าคิวส่ง", en: "Confirmed and queued to be sent." },
+  refused_msg: { th: "แผนนี้ยืนยันไม่ได้แล้ว เพราะมีการย้ายคนไปก่อนหน้า", en: "This plan can no longer be confirmed: people were moved in the meantime." },
+  mp_own: { th: "ยังเลือกจุดหรือจำนวนคนเองไม่ได้ แผนนี้คือการย้ายที่ช่วยรถได้มากที่สุดตอนนี้", en: "I can't move people to order yet. This is the plan that gets the most parcels onto their trucks now." },
   cancelled_msg: { th: "ยกเลิกแล้ว ไม่มีอะไรถูกส่ง", en: "Cancelled. Nothing was sent." },
   stage_unload: { th: "ขนลง", en: "Unload" },
   stage_induct: { th: "ป้อนสายพาน", en: "Induct" },
@@ -78,6 +80,7 @@ const dict = {
   no_late: { th: "ไม่มีรถออกช้า", en: "No late trucks" },
   no_cause: { th: "ข้อมูลที่มีไม่ได้บอกสาเหตุ", en: "The data gives no cause" },
   moves_none: { th: "ไม่มีการยืนยันย้ายคนในกะนี้", en: "No moves confirmed this shift" },
+  person_one: { th: "1 คน", en: "1 person" },
   people: { th: "{n} คน", en: "{n} people" },
   copy: { th: "คัดลอก", en: "Copy" },
   // --- the frame ---

@@ -11,7 +11,7 @@ import type { Trip } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { briefing, isCalm, type Briefing as Found } from "@/lib/briefing"
 import { useDeskUi } from "@/lib/desk-ui"
-import { hhmm, minutesBetween, num } from "@/lib/format"
+import { hhmm, minutesBetween, num, localInput } from "@/lib/format"
 import { duration, useI18n, type Key } from "@/lib/i18n"
 import { useLayout } from "@/lib/layout"
 import { useOverview } from "@/lib/use-overview"
@@ -90,7 +90,7 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
               <s className="text-faint decoration-1">{num(b.moves.missed_before)}</s>{" "}
               <strong className="font-semibold text-ink">{t("parcels_n", { n: num(b.moves.missed_after) })}</strong>
             </p>
-            <Button className="mt-2.5 w-full" onClick={then(() => act("moves"))}>
+            <Button className="mt-2.5 w-full" onClick={then(() => act("moves", b.moves ? localInput(b.moves.as_of) : undefined))}>
               {t("al_move")}
             </Button>
           </Item>
@@ -108,7 +108,7 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
                 <Button className="flex-1" onClick={askWhy(worst)}>
                   {t("al_why")}
                 </Button>
-                <Button className="flex-1" variant="secondary" onClick={then(() => act("moves"))}>
+                <Button className="flex-1" variant="secondary" onClick={then(() => act("moves", b.moves ? localInput(b.moves.as_of) : undefined))}>
                   {t("al_move")}
                 </Button>
               </div>

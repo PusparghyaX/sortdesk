@@ -18,12 +18,19 @@ export function TruckPanel({ data, id, at, onClose, onAsk }: { data: Overview; i
   const inbound = data.inbound.find((x) => truckKey("in", x.trip_id) === id)
   const hub = trip ?? loading
   const name = hub ? (lang === "th" ? hub.hub_th : hub.hub_en) : inbound ? t("in_from", { o: inbound.origin_code }) : null
-  // the clock went on and the truck has left
   if (!name) return null
   return (
     <Popover open onOpenChange={(open) => !open && onClose()}>
       <PopoverAnchor className="pointer-events-none absolute w-px" style={{ left: at.x, top: at.top, height: at.bottom - at.top }} />
-      <PopoverContent align="center" sideOffset={8} collisionPadding={12} aria-label={name} className={panel}>
+      <PopoverContent
+        align="center"
+        sideOffset={8}
+        collisionPadding={12}
+        aria-label={name}
+        // a press on the floor is the floor's to answer: it may open the next truck
+        onInteractOutside={(e) => (e.target as HTMLElement).tagName === "CANVAS" && e.preventDefault()}
+        className={panel}
+      >
         {trip ? (
           <TripDetail trip={trip} asOf={asOf} onAsk={onAsk} />
         ) : loading ? (

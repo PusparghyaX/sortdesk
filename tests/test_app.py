@@ -70,6 +70,7 @@ def client(monkeypatch):
     monkeypatch.setattr(api.tools, "trips_by_risk", fake_trips)
     monkeypatch.setattr(api.outbox, "add", fake_add)
     monkeypatch.setattr(api.tools, "confirmed_moves", lambda conn, as_of: [])
+    monkeypatch.setattr(api.tools, "confirmations", lambda conn, as_of: 0)
     c = TestClient(api.app)
     c.seen = seen
     return c

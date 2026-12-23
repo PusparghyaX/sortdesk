@@ -14,7 +14,9 @@ export function stationFacts(t: T, data: Overview, station: Station): StationFac
   const rows: StationFact[] = []
   const stuck = bottleneck(data) === station
   if (station === "sorter") {
-    rows.push({ about: "rate", label: t("st_rate"), value: t("st_per_min", { n: num(Math.round(ratePerMin(board, "sort"))) }) })
+    // the pace is of the minutes it ran, so a stopped sorter has none to give
+    if (!board.outages.some((o) => o.ongoing && o.state === "down"))
+      rows.push({ about: "rate", label: t("st_rate"), value: t("st_per_min", { n: num(Math.round(ratePerMin(board, "sort"))) }) })
     for (const o of board.outages.slice(-3))
       rows.push({
         about: "machine",

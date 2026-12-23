@@ -8,12 +8,22 @@ export type Side = "in" | "out"
 /** Inbound and outbound trucks are numbered apart, so the side is part of the name. */
 export const truckKey = (side: Side, id: number) => `${side}:${id}`
 
-type Ctx = { lit: string | null; setLit: (key: string | null) => void }
+type Ctx = {
+  lit: string | null
+  setLit: React.Dispatch<React.SetStateAction<string | null>>
+  /** the truck whose detail is open on the board; it stays lit while the pointer is elsewhere */
+  pinned: string | null
+  setPinned: React.Dispatch<React.SetStateAction<string | null>>
+}
+/** Puts out one truck's light, unless another has been lit since: leaving one place and entering the next
+ *  may be told in either order. */
+export const unlit = (key: string) => (now: string | null) => (now === key ? null : now)
 const Lit = createContext<Ctx | null>(null)
 
 export function LitTruckProvider({ children }: { children: React.ReactNode }) {
   const [lit, setLit] = useState<string | null>(null)
-  const value = useMemo(() => ({ lit, setLit }), [lit])
+  const [pinned, setPinned] = useState<string | null>(null)
+  const value = useMemo(() => ({ lit, setLit, pinned, setPinned }), [lit, pinned])
   return <Lit.Provider value={value}>{children}</Lit.Provider>
 }
 

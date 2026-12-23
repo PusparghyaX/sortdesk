@@ -142,6 +142,20 @@ def confirmed_moves(conn: psycopg.Connection[Any], as_of: datetime) -> list[list
     return [r["moves"] for r in rows]
 
 
+CONFIRMATIONS_SQL = "select count(*)::int as n from kpi.confirmed_move where moves_until = %(until)s"
+
+
+def confirmations(conn: psycopg.Connection[Any], as_of: datetime) -> int:
+    """How many confirmations the shift running at `as_of` has, also those made for a later moment of it.
+
+    Not for the agent or the page to show: it is how outbox.add() knows that nothing was confirmed since a
+    suggestion was made. Looking back at an earlier moment must not make every suggestion there look old."""
+    with conn.cursor() as cur:
+        cur.execute(CONFIRMATIONS_SQL, {"until": shift_end(as_of)})
+        row: Any = cur.fetchone()
+    return int(row["n"])
+
+
 # trucks are planned a day further than parcels come in, and on that day the floor would look dead
 RANGE_SQL = """
 select min(cutoff) as first, least(max(cutoff), (select max(arrived_at) from kpi.parcel_progress)) as last

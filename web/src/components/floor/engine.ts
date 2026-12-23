@@ -240,6 +240,8 @@ export class FloorEngine {
   private fade = new THREE.Color()
   private held: Held = { x: 0, y: 0, z: 0, yaw: 0, on: 0 }
   private tmp = newPose()
+  private mouse: { clientX: number; clientY: number } | null = null
+  private driving = false
   private down: { x: number; y: number } | null = null
 
   constructor(private canvas: HTMLCanvasElement, private opt: Options) {
@@ -342,6 +344,7 @@ export class FloorEngine {
     const first = !this.state
     this.state = s
     if (this.built) this.place(first)
+    this.repick()
     this.wake()
   }
 
@@ -363,10 +366,10 @@ export class FloorEngine {
     this.wake()
   }
 
-  /** Where a truck stands on the page, or null when it is not in the picture. */
+  /** Where a truck stands on the page, or is on its way to, or null when it is not in the picture. */
   truckAt(key: string): Box | null {
     const v = this.vehicles.find((o) => o.key === key && o.to === 0)
-    return v ? this.frame(this.truckBounds(v)) : null
+    return v ? this.frame(this.truckBounds({ ...v, x: v.tx })) : null
   }
 
   setVisible(v: boolean) {
@@ -426,7 +429,13 @@ export class FloorEngine {
   }
   private move = (e: PointerEvent) => {
     if (e.pointerType === "touch") return
-    const hit = this.pick(e)
+    this.mouse = { clientX: e.clientX, clientY: e.clientY }
+    this.repick()
+  }
+  /** What is under the pointer now: it may lie still while trucks come and go. */
+  private repick() {
+    if (!this.mouse) return
+    const hit = this.pick(this.mouse)
     const over = hit ? (hit.h.kind === "truck" ? hit.h.key : `${hit.h.kind} ${hit.h.station}`) : ""
     // the label stays where it is while the pointer moves about on one thing
     if (over === this.over) return
@@ -435,6 +444,7 @@ export class FloorEngine {
     this.opt.onHover(hit?.h ?? null, hit?.at ?? null)
   }
   private leave = () => {
+    this.mouse = null
     this.over = ""
     this.opt.onHover(null, null)
   }
@@ -961,6 +971,9 @@ export class FloorEngine {
     }
     for (const b of [truckBox, truckCab, truckDark, truckLamp, pins, gauges]) b.end()
     if (parked) this.gl.shadowMap.needsUpdate = true
+    // the last truck has just come to a stop
+    if (this.driving && !parked) this.repick()
+    this.driving = parked
     this.vehicles = this.vehicles.filter((v) => !(v.to > 0 && v.off >= v.to))
 
     // soft contact shade under the equipment

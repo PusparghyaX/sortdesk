@@ -10,7 +10,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
-from sortdesk_app import api, db, summary, tools
+from sortdesk_app import api, db, outbox, summary, tools
 from sortdesk_app.agent import BANGKOK
 from sortdesk_app.planner import NOTHING_COMING
 
@@ -216,6 +216,38 @@ def test_confirmed_moves_are_listed_for_their_own_shift_only(conn, clean_up_move
     assert ending["confirmations"] == 1 and ending["moves"] == suggestion["moves"]
     assert "ย้ายคนที่ยืนยันแล้ว 1 ครั้ง" in ending["text"]
     assert after["confirmations"] == 0  # 23:01 is the next shift
+
+
+@pytest.mark.db
+def test_an_earlier_moment_can_be_decided_after_a_later_one(conn, clean_up_moves, monkeypatch):
+    monkeypatch.setattr(api.tools, "queues", lambda c, at: {"unload": 0, "induct": 7000, "manual_sort": 0})
+    monkeypatch.setattr(api.tools, "heads", lambda c, at: {"unload": 4, "induct": 3, "manual_sort": 2})
+    due = {"cutoff": datetime(2031, 1, 5, 21, 40, tzinfo=BANGKOK), "waiting": 3500, "ahead": 7000}
+    monkeypatch.setattr(api.tools, "outlook", lambda c, at: {**NOTHING_COMING, "trucks": [due]})
+    client = TestClient(api.app)
+    suggest = lambda at: client.post("/api/moves", json={"as_of": f"2031-01-05T{at}"}).json()["thread_id"]  # noqa: E731
+    confirm = lambda thread: client.post(f"/api/approvals/{thread}", json={"approve": True}).status_code  # noqa: E731
+    assert confirm(suggest("20:56")) == 200
+    # the clock is set back: the page starts every visit at the same moment
+    first, second = suggest("20:41"), suggest("20:41")
+    assert confirm(first) == 200
+    assert confirm(second) == 409  # made before the last confirmation, so it did not count it
+
+
+@pytest.mark.db
+def test_on_the_demo_an_earlier_decision_replaces_the_later_ones(clean_up_moves, monkeypatch):
+    # only the demo database lets the app delete, so this one connects as the loader
+    monkeypatch.setenv("OUTBOX_DSN", os.environ.get("SORTDESK_DSN", "postgresql://postgres:postgres@localhost:5432/sortdesk"))
+    monkeypatch.setenv("SORTDESK_OUTBOX_KEEP_MINUTES", "30")
+    until = datetime(2031, 1, 5, 23, 0, tzinfo=BANGKOK).isoformat()
+    add = lambda name, since, seen: outbox.add(  # noqa: E731
+        name, "m", {"moves": [], "since": f"2031-01-05T{since}:00+07:00", "until": until, "seen": seen}
+    )
+    add("replay-late", "20:56", 0)
+    add("replay-early", "20:41", 1)
+    with outbox._connect() as c:
+        left = c.execute("select thread_id from app.outbox where moves_until = %s", (until,)).fetchall()
+    assert [r["thread_id"] for r in left] == ["replay-early"]
 
 
 @pytest.mark.db
