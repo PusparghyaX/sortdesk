@@ -2,7 +2,8 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
-from sortdesk_app.planner import ROLES, after_moves, plan, shift_end, still_behind
+from sortdesk_app.agent import _moves_text, _moves_text_en
+from sortdesk_app.planner import ROLES, advise, after_moves, plan, shift_end, still_behind
 
 AT = datetime(2026, 12, 13, 20, 40, tzinfo=ZoneInfo("Asia/Bangkok"))
 
@@ -119,3 +120,24 @@ def test_moves_change_who_is_where_without_touching_the_original():
     move = {"from_role": "manual_sort", "to_role": "induct", "people": 1, "hours_before": 1.4, "hours_after": 1.0}
     assert after_moves(heads, [move]) == {"induct": 4, "manual_sort": 1}
     assert heads == {"induct": 3, "manual_sort": 2}
+
+
+def test_nobody_is_asked_to_move_for_a_queue_that_clears_within_the_hour():
+    # the planner would send the third manual sorter to the docks; no truck gains from it
+    ask = floor(4000, 0, 0), floor(6, 3, 3), AT, outlook([truck(170, 50, 4000)], [1000] * 12)
+    assert plan(*ask)["moves"] and plan(*ask)["missed_before"] == 0
+    best = advise(*ask)
+    assert best["moves"] == [] and best["steps"][0]["heads"] == floor(6, 3, 3)
+
+
+def test_a_move_that_saves_parcels_or_a_long_queue_is_still_advised():
+    late = floor(0, 7000, 0), floor(4, 3, 2), AT, outlook([truck(60, 3500, 7000)])
+    assert advise(*late) == plan(*late) and advise(*late)["moves"]
+    long = floor(9000, 0, 0), floor(4, 3, 1), AT
+    assert advise(*long) == plan(*long) and advise(*long)["moves"]
+
+
+@pytest.mark.parametrize("write", [_moves_text, _moves_text_en])
+def test_no_move_never_hides_parcels_that_will_miss(write):
+    best = plan(floor(0, 0, 0), floor(4, 3, 2), AT) | {"missed_before": 40, "missed_after": 40}
+    assert "40" in write("20:40", [], [], best)

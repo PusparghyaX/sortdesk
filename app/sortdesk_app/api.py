@@ -27,7 +27,7 @@ from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StrictBo
 from . import causes, clock, db, desk, limits, line, line_menu, line_webhook, outbox, summary, tools
 from .agent import Floor, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
-from .planner import Move, Outlook, Step, after_moves, plan
+from .planner import Move, Outlook, Step, advise, after_moves
 
 app = FastAPI(title="sortdesk")
 # the overview is a few hundred KB of JSON; compressed it is a small part of that
@@ -470,7 +470,7 @@ def plan_preview(as_of: AsOf) -> PlanPreview:
         floor, outlook = _staffing(at), _outlook(at)
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
-    best = plan(floor["queues"], floor["heads"], at, outlook)
+    best = advise(floor["queues"], floor["heads"], at, outlook)
     return PlanPreview(
         as_of=at.isoformat(),
         moves=best["moves"],
@@ -557,7 +557,7 @@ def _line_card(card: line.Card, lang: str, at: datetime) -> line.Message:
     floor = _staffing(at)
     if card == "queue":
         return line.queue_message(floor, at, BOARD_URL, lang)
-    return line.moves_message(plan(floor["queues"], floor["heads"], at, _outlook(at)), at, BOARD_URL, lang)
+    return line.moves_message(advise(floor["queues"], floor["heads"], at, _outlook(at)), at, BOARD_URL, lang)
 
 
 def _line_reply(event: dict[str, Any]) -> list[line.Message]:
