@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Button } from "@/components/Button"
 import { api } from "@/lib/api"
 import { useI18n } from "@/lib/i18n"
+import { why } from "@/lib/why"
 
 /** Nothing leaves until the lead presses confirm; the paused answer is decided once. */
 export function Approval({
@@ -27,7 +28,7 @@ export function Approval({
       await api.decide(threadId, approve)
       message = approve ? t("confirmed_msg") : t("cancelled_msg")
     } catch (e) {
-      message = t("failed", { why: e instanceof Error ? e.message : String(e) })
+      message = t("failed", { why: why(e, t) })
     }
     setBusy(false)
     onDone(message)

@@ -18,10 +18,14 @@ models:
       - name: from_ts
         data_tests: [not_null]
   - name: truck
-    description: One row per outbound truck with its destination and cut-off time.
+    description: One row per outbound truck with its destination, cut-off time and how many parcels it holds.
     columns:
       - name: trip_id
         data_tests: [not_null, unique]
+      - name: hub_id
+        data_tests: [not_null]
+      - name: capacity
+        data_tests: [not_null]
       - name: cutoff
         data_tests: [not_null]
   - name: inbound_truck

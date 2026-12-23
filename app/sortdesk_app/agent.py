@@ -42,12 +42,14 @@ from .assistant import (
 from .causes import Cause, words
 from .claims import mislabelled, untold
 from .outbox import Effect
-from .planner import NOTHING_COMING, Behind, Move, Outlook, Plan, Step, plan, shift_end, still_behind
+from .planner import NOTHING_COMING, Behind, FullTruck, Move, Outlook, Plan, Step, plan, shift_end, still_behind
 from .tools import RISK_ORDER, SOURCE, TripRisk
 
 BANGKOK = ZoneInfo("Asia/Bangkok")
 ANSWER_SECONDS = 30
 ROLE_TH = {"unload": "ขนลง", "induct": "ป้อนสายพาน", "manual_sort": "คัดมือ"}
+ROLE_EN = {"unload": "unloading", "induct": "induct", "manual_sort": "manual sort"}
+ROLE_IN = {"th": ROLE_TH, "en": ROLE_EN}
 MOVES_SOURCE = (
     "kpi.parcel_progress, kpi.truck, kpi.staff_on_shift, kpi.confirmed_move, kpi.volume_plan, kpi.sorter_outage"
 )
@@ -91,6 +93,7 @@ class State(TypedDict, total=False):
     question: str
     as_of: str
     hours: int
+    lang: str  # of a moves answer; a question brings its own
     trips: list[TripRisk]
     evidence: Annotated[list[dict[str, Any]], operator.add]  # every result the model was given
     messages: Annotated[list[Message], operator.add]  # the conversation with the model
@@ -166,6 +169,8 @@ def _risk_text(top: TripRisk, lang: str) -> str:
         if top["not_arrived"]:
             text += f", and {top['not_arrived']:,} have not reached the centre yet"
         why = " and ".join(words(c, lang) for c in _told(top))
+        if state == "full":
+            return f"{text}. Why: {why}. Faster sorting will not get them on, an extra truck will"
         return f"{text}. What holds them up: {why}" if why else text
     hub = top["hub_th"]
     if state is None:
@@ -186,7 +191,14 @@ def _risk_text(top: TripRisk, lang: str) -> str:
     if top["not_arrived"]:
         text += f" และยังไม่ถึงศูนย์อีก {top['not_arrived']:,} ชิ้น"
     why = " และ".join(words(c, lang) for c in _told(top))
+    if state == "full":
+        return f"{text} สาเหตุคือ{why} เร่งคัดไม่ช่วยส่วนนี้ ต้องเพิ่มรถ"
     return f"{text} สาเหตุคือ{why}" if why else text
+
+
+def _all_sorted(trips: list[TripRisk]) -> bool:
+    waits = trips[0]["waiting_sort"] or any(t["not_arrived"] or t.get("on_time") == "full" for t in trips)
+    return not waits
 
 
 def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3) -> Answer:
@@ -196,7 +208,7 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
         when = f"At {_hhmm(as_of)}"
         if not trips:
             text = f"{when} no truck cuts off in the next {hours} hours."
-        elif trips[0]["waiting_sort"] == 0 and all(t["not_arrived"] == 0 for t in trips):
+        elif _all_sorted(trips):
             text = f"{when} every truck cutting off in the next {hours} hours has all its parcels sorted."
         else:
             text = f"{when} {_risk_text(trips[0], lang)}."
@@ -204,7 +216,7 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
         when = f"ณ {_hhmm(as_of)}"
         if not trips:
             text = f"{when} ไม่มีรถที่ตัดรอบภายใน {hours} ชั่วโมงข้างหน้า"
-        elif trips[0]["waiting_sort"] == 0 and all(t["not_arrived"] == 0 for t in trips):
+        elif _all_sorted(trips):
             text = f"{when} รถทุกคันที่ตัดรอบภายใน {hours} ชั่วโมงข้างหน้าคัดของครบแล้ว"
         else:
             text = f"{when} {_risk_text(trips[0], lang)}"
@@ -223,13 +235,21 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
 
 
 def draft_message(as_of: datetime, trips: list[TripRisk]) -> str | None:
-    """The message to the sorting team, or None when nothing is waiting.
+    """The message to the floor, or None when nothing is waiting: sort this truck's parcels first, or, for a
+    full truck, get another one.
 
     TODO: decide when a truck is worth a message. Any waiting parcel counts for now.
     """
-    if not trips or trips[0]["waiting_sort"] == 0:
+    if not trips:
         return None
     top = trips[0]
+    if top.get("on_time") == "full":
+        return (
+            f"ณ {_hhmm(as_of)} รถไป{top['hub_th']} ตัดรอบ {_hhmm(top['cutoff'])} จุได้ {top['capacity']:,} ชิ้น "
+            f"ของที่คัดทันยังขึ้นไม่ได้อีกราว {top['left_behind']:,} ชิ้น ขอให้หารถเสริมไปปลายทางนี้"
+        )
+    if top["waiting_sort"] == 0:
+        return None
     return (
         f"ณ {_hhmm(as_of)} รถไป{top['hub_th']} ตัดรอบ {_hhmm(top['cutoff'])} "
         f"ยังรอคัด {top['waiting_sort']:,} ชิ้น ขอให้ทีมคัดเร่งของเที่ยวนี้"
@@ -482,21 +502,33 @@ def _add_model_path(graph: StateGraph, model: Model, model_name: str, lookup: Lo
     graph.add_conditional_edges("check", _after_check, ["approval", "model", "lookup", END])
 
 
-def _list_moves(moves: list[Move]) -> str:
-    return " และ ".join(f"{ROLE_TH[m['from_role']]} → {ROLE_TH[m['to_role']]} {m['people']} คน" for m in moves)
+def _people(n: int, lang: str) -> str:
+    return f"{n} คน" if lang != "en" else "1 person" if n == 1 else f"{n} people"
 
 
-def _describe_moves(moves: list[Move]) -> str:
+def list_moves(moves: list[Move], lang: str) -> str:
+    role = ROLE_IN[lang]
+    named = [f"{role[m['from_role']]} → {role[m['to_role']]} {_people(m['people'], lang)}" for m in moves]
+    return (" and " if lang == "en" else " และ ").join(named)
+
+
+def _describe_moves(moves: list[Move], lang: str) -> str:
     """ "ย้าย คัดมือ 1 คนไปป้อนสายพาน (เคลียร์ใน 1.4 → 0.9 ชม.)", grouped by where people go."""
-    parts = []
+    parts, role, en = [], ROLE_IN[lang], lang == "en"
     for target in dict.fromkeys(m["to_role"] for m in moves):
         into = [m for m in moves if m["to_role"] == target]
-        givers = " และ ".join(f"{ROLE_TH[m['from_role']]} {m['people']} คน" for m in into)
-        before = into[0]["hours_before"]
-        was, now = "ไม่มีคนทำ" if before is None else f"{before} ชม.", into[0]["hours_after"]
-        faster = f" (เวลาเคลียร์คิว {was} → {now} ชม.)" if before != now else ""
-        parts.append(f"ย้าย{givers}ไป{ROLE_TH[target]}{faster}")
-    return " ".join(parts)
+        before, now = into[0]["hours_before"], into[0]["hours_after"]
+        if en:
+            givers = " and ".join(f"{_people(m['people'], lang)} from {role[m['from_role']]}" for m in into)
+            was = "nobody there" if before is None else f"{before} h"
+            faster = f" (time to clear the queue {was} → {now} h)" if before != now else ""
+            parts.append(f"move {givers} to {role[target]}{faster}")
+        else:
+            givers = " และ ".join(f"{role[m['from_role']]} {m['people']} คน" for m in into)
+            was = "ไม่มีคนทำ" if before is None else f"{before} ชม."
+            faster = f" (เวลาเคลียร์คิว {was} → {now} ชม.)" if before != now else ""
+            parts.append(f"ย้าย{givers}ไป{role[target]}{faster}")
+    return (", and " if en else " ").join(parts)
 
 
 def _compose_trucks(state: State) -> State:
@@ -507,44 +539,90 @@ def _compose_trucks(state: State) -> State:
     }
 
 
+def _moves_text_en(when: str, moves: list[Move], behind: list[Behind], best: Plan) -> str:
+    until = _hhmm(best["until"])
+    if not moves and not behind:
+        return f"{when} nobody needs to move: every stage clears its queue within an hour"
+    if moves:
+        text = f"{when} suggested: {_describe_moves(moves, 'en')}"
+    elif best["missed_before"]:
+        text = f"{when} moving people would not help. About {best['missed_before']:,} parcels will miss their truck"
+    else:
+        text = f"{when} nobody needs to move yet: every truck until {until} should get its parcels"
+    if best["missed_before"] and moves:
+        text += (
+            f"\nParcels expected to miss their truck by {until}: "
+            f"{best['missed_before']:,} down to {best['missed_after']:,}"
+        )
+    elif moves:
+        text += f"\nThis makes room for the parcels planned to come in by {until}"
+    for stage in behind:
+        need = "has nobody" if stage["hours"] is None else f"still needs {stage['hours']} h"
+        full = " (every station is taken, more people would not help)" if stage["full"] else ""
+        text += f"\n{ROLE_EN[stage['role']].capitalize()} {need}{full}"
+    return text
+
+
 def _moves_text(when: str, moves: list[Move], behind: list[Behind], best: Plan) -> str:
     if not moves and not behind:
         return f"{when} ไม่ต้องย้ายคน ทุกจุดเคลียร์คิวได้ในหนึ่งชั่วโมง"
     if moves:
-        text = f"{when} แนะนำ: {_describe_moves(moves)}"
+        text = f"{when} แนะนำ: {_describe_moves(moves, 'th')}"
     elif best["missed_before"]:
-        text = f"{when} ไม่มีการย้ายคนที่ช่วยได้มากกว่านี้ คาดว่าของ {best['missed_before']:,} ชิ้นจะไม่ทันรถ"
+        text = f"{when} ย้ายคนตอนนี้ไม่ช่วย คาดว่าของ {best['missed_before']:,} ชิ้นจะไม่ทันรถ"
     else:
         text = f"{when} ยังไม่ต้องย้ายคน คาดว่าของทันรถทุกคันถึง {_hhmm(best['until'])}"
     if best["missed_before"] and moves:
         text += (
-            f" · คาดว่าของที่ไม่ทันรถถึง {_hhmm(best['until'])} ลดจาก {best['missed_before']:,}"
+            f"\nคาดว่าของที่ไม่ทันรถถึง {_hhmm(best['until'])} ลดจาก {best['missed_before']:,}"
             f" เหลือ {best['missed_after']:,} ชิ้น"
         )
     elif moves:
-        text += f" · เผื่อพัสดุที่จะเข้าตามแผนถึง {_hhmm(best['until'])}"
+        text += f"\nเผื่อพัสดุที่จะเข้าตามแผนถึง {_hhmm(best['until'])}"
     for stage in behind:
         need = "ไม่มีคนทำ" if stage["hours"] is None else f"ยังต้องใช้ {stage['hours']} ชม."
         full = " (สถานีเต็มแล้ว เพิ่มคนไม่ช่วย)" if stage["full"] else ""
-        text += f" · {ROLE_TH[stage['role']]}{need}{full}"
+        text += f"\n{ROLE_TH[stage['role']]}{need}{full}"
     return text
+
+
+def _full_trucks(full: list[FullTruck], lang: str) -> str:
+    """What moving people cannot fix, so the lead does not read the plan as the whole answer."""
+    if not full:
+        return ""
+    # what one truck leaves behind is what the next one to the same place starts with, so the last says it all
+    parcels = sum({t["hub_en"]: t["left_behind"] for t in full}.values())
+    if lang == "en":
+        trucks = "1 truck is" if len(full) == 1 else f"{len(full)} trucks are"
+        return (
+            f"\n{trucks} full and about {parcels:,} sorted parcels will not fit: that takes an extra truck, not people"
+        )
+    return f"\nรถเต็ม {len(full)} คัน ของที่คัดทันยังขึ้นไม่ได้อีกราว {parcels:,} ชิ้น ส่วนนี้ต้องเพิ่มรถ ย้ายคนไม่ช่วย"
 
 
 def _compose_moves(state: State) -> State:
     as_of = datetime.fromisoformat(state["as_of"])
+    lang = "en" if state.get("lang") == "en" else "th"
+    en = lang == "en"
     floor = state["floor"]
     queues, heads, confirmed = floor["queues"], floor["heads"], floor["confirmed"]
-    when = f"ณ {_hhmm(as_of)}"
+    when = f"At {_hhmm(as_of)}" if en else f"ณ {_hhmm(as_of)}"
     best: Plan | None = None
     if not heads:
-        text = f"{when} ไม่มีข้อมูลคนเข้างาน จึงแนะนำการย้ายคนไม่ได้"
+        none_in = "there is no data on who is working, so no move can be suggested"
+        text = f"{when} {none_in}" if en else f"{when} ไม่มีข้อมูลคนเข้างาน จึงแนะนำการย้ายคนไม่ได้"
     else:
         best = plan(queues, heads, as_of, state["outlook"])
-        text = _moves_text(when, best["moves"], still_behind(queues, heads, best["moves"]), best)
+        write = _moves_text_en if en else _moves_text
+        text = write(when, best["moves"], still_behind(queues, heads, best["moves"]), best)
+    text += _full_trucks(state["outlook"].get("full", []), lang)
     moves = best["moves"] if best else []
     if confirmed:
-        text += f" · นับการย้ายที่ยืนยันแล้ว: {_list_moves(confirmed)}"
-    draft = f"{when} ขอให้{_describe_moves(moves)}" if moves else None
+        text += f"\n{'Already confirmed and counted' if en else 'นับการย้ายที่ยืนยันแล้ว'}: {list_moves(confirmed, lang)}"
+    draft = None
+    if moves:
+        asked = _describe_moves(moves, lang)
+        draft = f"{when} please {asked}" if en else f"{when} ขอให้{asked}"
     result: MovesAnswer = {
         "as_of": as_of.astimezone(BANGKOK).isoformat(),
         "text": text,

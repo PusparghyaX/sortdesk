@@ -1,4 +1,4 @@
-import type { Board, Overview, Trip } from "@/lib/api"
+import type { Board, OnTime, Overview, Trip } from "@/lib/api"
 
 /** Look back over this much running time for the sort rate. */
 const LOOK_BACK = 15 * 60
@@ -6,12 +6,11 @@ const LOOK_BACK = 15 * 60
 /**
  * How fast the line is sorting now: parcels per minute over the last 15 minutes it was running.
  * Minutes inside a sorter stop are skipped, so a stop that just ended doesn't drag the rate down.
- * `waiting` is what is waiting to be sorted at the last point of the shift.
  * `down` is true when the sorter is stopped right now.
  */
-export function sortPace(board: Board): { perMin: number; waiting: number; down: boolean } {
+export function sortPace(board: Board): { perMin: number; down: boolean } {
   const down = board.outages.some((o) => o.ongoing && o.state === "down")
-  return { perMin: ratePerMin(board, "sort"), waiting: board.flow.at(-1)?.waiting ?? 0, down }
+  return { perMin: ratePerMin(board, "sort"), down }
 }
 
 /** Parcels per minute through one stage over the last 15 minutes the sorter was running. */
@@ -35,33 +34,6 @@ function ratePerMin(board: Board, stage: "unload" | "induct" | "sort"): number {
     total += perSec.get(sec) ?? 0
   }
   return run ? (total * 60) / run : 0
-}
-
-export type OnTime = "late" | "tight" | "ok" | "done" | "short" | "stopped"
-/** A truck is tight when its parcels are estimated to be sorted less than this long before cut-off. */
-const TIGHT_MIN = 10
-
-/**
- * Whether a truck's parcels will be sorted before it cuts off, if the line keeps sorting as it does
- * now. Parcels go through roughly in the order they reached the centre, so the last of a truck's
- * waiting parcels is sorted once `ahead` parcels have been (from the API's queue_ahead; without it,
- * the whole waiting queue): `ahead / perMin` minutes from now. `done`: nothing left to sort.
- * `short`: everything here is sorted, but some of its parcels have not reached the centre yet.
- * `stopped`: parcels wait and the sorter isn't sorting, so there is no estimate.
- * `finish` is null when there is nothing to estimate.
- */
-export function onTime(
-  trip: { cutoff: string; waiting_sort: number; not_arrived: number },
-  pace: { perMin: number; waiting: number; down: boolean },
-  asOf: string,
-  ahead?: number,
-): { state: OnTime; finish: number | null } {
-  if (trip.waiting_sort === 0) return { state: trip.not_arrived > 0 ? "short" : "done", finish: null }
-  const cut = new Date(trip.cutoff).getTime()
-  if (pace.down || pace.perMin <= 0) return { state: "stopped", finish: null }
-  const finish = new Date(asOf).getTime() + ((ahead ?? pace.waiting) / pace.perMin) * 60000
-  const state = finish > cut ? "late" : finish > cut - TIGHT_MIN * 60000 ? "tight" : "ok"
-  return { state, finish }
 }
 
 const STAGES = ["unload", "induct", "manual_sort"] as const
@@ -91,12 +63,8 @@ export function bottleneck(d: Overview): Stage | null {
   return held.reduce((a, b) => (b.rate < a.rate ? b : a)).s
 }
 
-export type AtRisk = { trip: Trip; finish: number | null; state: OnTime }
-
-/** The trucks whose parcels won't be sorted by their cut-off, most at risk first, as the assistant ranks them. */
-export function atRisk(d: Overview): AtRisk[] {
-  const pace = sortPace(d.board)
-  return d.trips
-    .map((trip) => ({ trip, ...onTime(trip, pace, d.as_of, d.queue_ahead?.[trip.trip_id]) }))
-    .filter((x) => x.state === "late" || x.state === "stopped")
+/** The trucks that will leave parcels behind, most at risk first, as the API ranks them for the assistant too. */
+export function atRisk(d: Overview): Trip[] {
+  return d.trips.filter((x) => RISKY.has(x.on_time))
 }
+export const RISKY: ReadonlySet<OnTime> = new Set<OnTime>(["late", "stopped", "full"])

@@ -9,7 +9,14 @@ export type Trip = {
   not_arrived: number;
   waiting_sort: number;
   sorted: number;
+  /** the desk's estimate (tools.on_time): full means more parcels for its destination than it holds */
+  on_time: OnTime;
+  sorted_by: string | null;
+  /** null-ish when the database has no truck capacity */
+  capacity?: number;
+  left_behind?: number;
 };
+export type OnTime = "late" | "tight" | "ok" | "done" | "short" | "stopped" | "full";
 
 export type NumberSource = { value: string; source: string };
 
@@ -55,6 +62,7 @@ export type Moves = {
 export type LateTruck = {
   trip_id: number;
   destination: string;
+  destination_en: string;
   planned_departure: string;
   departed_at: string | null;
   late_minutes: number;
@@ -71,6 +79,8 @@ export type Summary = {
   queues: Record<string, number>;
   staffing_gaps: string[];
   late_trucks: LateTruck[];
+  /** left with sorted parcels still on the floor, the most left behind first */
+  full_trucks: { destination: string; destination_en: string; departed_at: string; capacity: number; left_behind: number }[];
   moves: Move[];
   confirmations: number;
   text: string;
@@ -81,10 +91,20 @@ export type Summary = {
 export type Health = { first_cutoff: string; last_cutoff: string; simulated: boolean };
 export type OutboxRow = { message: string; sent_at: string | null };
 
+/** A refused call. `status` lets the page say why in its own language; the API's words are Thai. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init);
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : `HTTP ${r.status}`);
+  if (!r.ok) throw new ApiError(typeof body.detail === "string" ? body.detail : `HTTP ${r.status}`, r.status);
   return body as T;
 }
 
@@ -97,17 +117,14 @@ const post = (body: unknown): RequestInit => ({
 export const api = {
   health: () => call<Health>("/api/health"),
   ask: (question: string, as_of: string) => call<Answer>("/api/ask", post({ question, as_of })),
-  moves: (as_of: string) => call<Moves>("/api/moves", post({ as_of })),
+  moves: (as_of: string, lang: "th" | "en") => call<Moves>("/api/moves", post({ as_of, lang })),
   overview: (as_of: string) => call<Overview>(`/api/overview?as_of=${encodeURIComponent(as_of)}`),
-  hourly: (as_of: string, hours: number) =>
-    call<HourPoint[]>(`/api/hourly?as_of=${encodeURIComponent(as_of)}&hours=${hours}`),
-  summary: (as_of: string) => call<Summary>(`/api/summary?as_of=${encodeURIComponent(as_of)}`),
+  summary: (as_of: string, lang: "th" | "en") => call<Summary>(`/api/summary?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
   decide: (threadId: string, approve: boolean) =>
     call<{ status: string; outbox_id: number | null }>(`/api/approvals/${threadId}`, post({ approve })),
   outbox: () => call<OutboxRow[]>("/api/outbox"),
 };
 
-export type HourPoint = { hour: string; received: number; dispatched: number; backlog: number }
 /** The shift every 5 minutes from its start, the last point at the chosen time. */
 export type FlowPoint = { at: string; received: number; sorted: number; dispatched: number; waiting: number }
 export type Outage = { start: string; end: string; ongoing: boolean; state: "down" | "slow" }
@@ -115,7 +132,7 @@ export type Board = {
   flow: FlowPoint[]
   /** parcels the plan expected to arrive by now */
   forecast: number
-  /** parcels promised to trucks planned to have left by now */
+  /** parcels promised to trucks that should have left by now, 10 minutes of grace included */
   due_out: number
   /** sorted, not yet on a truck */
   to_load: number
@@ -144,10 +161,6 @@ export type Overview = {
   summary: Summary
   trips: Trip[]
   inbound?: InboundTruck[]
-  /** per truck id: parcels waiting to be sorted up to and including that truck's last one */
-  queue_ahead?: Record<string, number>
-  hourly: HourPoint[]
-  first_departure: string | null
   heads: Record<string, number>
   board: Board
   simulated: boolean

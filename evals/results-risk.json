@@ -55,5 +55,35 @@
     "stopped": 7
    }
   }
+ },
+ "full": {
+  "0-30 min": {
+   "called_full": 312,
+   "right": 311,
+   "full_in_fact": 316,
+   "median_stayed": 408,
+   "median_error": 4
+  },
+  "30-60 min": {
+   "called_full": 310,
+   "right": 307,
+   "full_in_fact": 316,
+   "median_stayed": 408,
+   "median_error": 6
+  },
+  "60-120 min": {
+   "called_full": 609,
+   "right": 602,
+   "full_in_fact": 632,
+   "median_stayed": 408,
+   "median_error": 14
+  },
+  "120-180 min": {
+   "called_full": 581,
+   "right": 572,
+   "full_in_fact": 632,
+   "median_stayed": 406,
+   "median_error": 75
+  }
  }
 }

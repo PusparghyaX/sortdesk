@@ -8,7 +8,7 @@
 import { ArrowRight } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { useAgent } from "@/components/AgentChat"
-import type { Overview } from "@/lib/api"
+import type { Overview, Trip } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n, type Key, type Lang } from "@/lib/i18n"
 import { useLayout } from "@/lib/layout"
@@ -29,11 +29,18 @@ export function insights(d: Overview, t: T, lang: Lang): Line[] {
   const lines: Line[] = []
 
   const risky = atRisk(d)
-  if (risky.length) {
-    const top = risky[0].trip
-    const vars = { n: risky.length, hub: lang === "th" ? top.hub_th : top.hub_en, at: hhmm(top.cutoff) }
-    lines.push({ kind: "alert", text: t(risky.length > 1 ? "ins_miss" : "ins_miss_one", vars) })
+  const full = risky.filter((x) => x.on_time === "full")
+  const late = risky.filter((x) => x.on_time !== "full")
+  const first = (all: Trip[]) => ({ n: all.length, hub: lang === "th" ? all[0].hub_th : all[0].hub_en, at: hhmm(all[0].cutoff) })
+  if (late.length) {
+    lines.push({ kind: "alert", text: t(late.length > 1 ? "ins_miss" : "ins_miss_one", first(late)) })
     lines.push({ kind: "tip", text: t("ins_tip") })
+  }
+  if (full.length) {
+    const line: Line = { kind: "alert", text: t(full.length > 1 ? "ins_full" : "ins_full_one", first(full)) }
+    // whichever truck is most at risk opens the line
+    if (risky[0] === full[0]) lines.unshift(line)
+    else lines.push(line)
   }
 
   const gone = Math.max(0, minutesBetween(d.summary.shift_start, d.as_of))

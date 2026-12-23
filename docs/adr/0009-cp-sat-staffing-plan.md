@@ -30,5 +30,9 @@ Rejected: a longer hand-written rule. Each thing it had to weigh (trucks, arriva
 unloaders, the sorter's own limit) would have been another special case. Also rejected: planning the
 whole week, which SPEC.md leaves out.
 
+Also tried: telling the solver how much each truck holds. On the three draws of 12-14 Dec it gave the same
+share on two and a difference of 61 in about 39,400 missed parcels on the third, because people cannot make a truck
+bigger. So the plan leaves it out and the desk says separately which trucks need an extra one.
+
 Not in the model: who is trained for what, walking time, loading (the data has no loading speed), and
 how uncertain the forecast is.

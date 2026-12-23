@@ -13,7 +13,7 @@ no moves at all.
 
 import math
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, NotRequired
 from zoneinfo import ZoneInfo
 
 from ortools.sat.python import cp_model
@@ -76,6 +76,13 @@ class Due(TypedDict):
     ahead: int  # parcels sorted before its last one, itself included
 
 
+class FullTruck(TypedDict):
+    """A truck with more parcels sorted for its destination than it holds, in order of cut-off."""
+
+    hub_en: str
+    left_behind: int
+
+
 class Outlook(TypedDict):
     """What is coming that the queues do not show yet."""
 
@@ -83,6 +90,7 @@ class Outlook(TypedDict):
     arrivals: list[int]  # parcels the forecast expects in each step; missing steps count as none
     sorter_down: bool
     sorter_rate: int | None  # parcels per hour while the sorter runs slow, None at full speed
+    full: NotRequired[list[FullTruck]]  # no staffing plan gets more parcels on these
 
 
 class Step(TypedDict):

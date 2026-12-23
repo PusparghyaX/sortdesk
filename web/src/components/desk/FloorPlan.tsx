@@ -18,7 +18,7 @@ import type { Overview } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
 import { useAsOf } from "@/lib/as-of"
-import { bottleneck, onTime, sortPace } from "@/lib/pace"
+import { bottleneck, RISKY } from "@/lib/pace"
 import { cx } from "@/lib/utils"
 
 const H = "clamp(170px, calc(45dvh - 160px), 220px)" // on screen: shorter on a short window
@@ -165,12 +165,8 @@ export function FloorPlan({ data }: { data: Overview }) {
   const moving = playing && sorterNow !== "down"
 
   // the next trucks by cut-off, for the outbound doors, coloured as the truck list colours them:
-  // red when their parcels won't be sorted in time at the line's current pace
-  const pace = sortPace(data.board)
-  const level = (x: (typeof data.trips)[number]) => {
-    const s = onTime(x, pace, data.as_of, data.queue_ahead?.[x.trip_id]).state
-    return s === "late" || s === "stopped" ? "red" : s === "tight" || s === "short" ? "watch" : "good"
-  }
+  // red when parcels will be left behind, because they are sorted too late or the truck is full
+  const level = ({ on_time: s }: (typeof data.trips)[number]) => (RISKY.has(s) ? "red" : s === "tight" || s === "short" ? "watch" : "good")
   const next = [...data.trips].sort((a, b) => a.cutoff.localeCompare(b.cutoff)).slice(0, 4)
 
   // the trucks still at the inbound doors: the latest arrivals that hold the parcels waiting to be unloaded

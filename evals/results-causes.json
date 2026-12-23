@@ -2,41 +2,41 @@
  "set on": {
   "from": "2026-11-30",
   "to": "2026-12-13",
-  "trucks": 754,
-  "named": 195,
-  "right": 138,
-  "in_key": 140,
-  "found": 129,
+  "trucks": 260,
+  "named": 166,
+  "right": 123,
+  "in_key": 134,
+  "found": 123,
   "by_cause": {
    "late_inbound": {
-    "named": 11,
-    "right": 11,
-    "in_key": 8,
-    "found": 8
+    "named": 5,
+    "right": 5,
+    "in_key": 5,
+    "found": 5
    },
    "over_plan": {
-    "named": 38,
+    "named": 34,
     "right": 30,
     "in_key": 38,
     "found": 30
    },
    "short_staffed": {
-    "named": 90,
-    "right": 62,
-    "in_key": 62,
-    "found": 62
+    "named": 78,
+    "right": 60,
+    "in_key": 60,
+    "found": 60
    },
    "sorter_down": {
-    "named": 34,
-    "right": 32,
+    "named": 30,
+    "right": 28,
     "in_key": 30,
     "found": 28
    },
    "sorter_slow": {
-    "named": 22,
-    "right": 3,
-    "in_key": 1,
-    "found": 1
+    "named": 19,
+    "right": 0,
+    "in_key": 0,
+    "found": 0
    },
    "trip_cancelled": {
     "named": 0,
@@ -49,38 +49,38 @@
  "held out": {
   "from": "2026-12-14",
   "to": "2026-12-27",
-  "trucks": 825,
-  "named": 212,
-  "right": 165,
-  "in_key": 158,
-  "found": 122,
+  "trucks": 336,
+  "named": 202,
+  "right": 162,
+  "in_key": 162,
+  "found": 126,
   "by_cause": {
    "late_inbound": {
-    "named": 75,
-    "right": 75,
-    "in_key": 44,
-    "found": 44
+    "named": 72,
+    "right": 72,
+    "in_key": 52,
+    "found": 47
    },
    "over_plan": {
     "named": 68,
     "right": 68,
-    "in_key": 96,
+    "in_key": 95,
     "found": 68
    },
    "short_staffed": {
     "named": 28,
     "right": 16,
-    "in_key": 12,
+    "in_key": 8,
     "found": 5
    },
    "sorter_down": {
     "named": 28,
     "right": 6,
-    "in_key": 5,
-    "found": 5
+    "in_key": 6,
+    "found": 6
    },
    "sorter_slow": {
-    "named": 13,
+    "named": 6,
     "right": 0,
     "in_key": 0,
     "found": 0

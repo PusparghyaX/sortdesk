@@ -11,10 +11,10 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from .agent import BANGKOK, lang_of
+from .agent import BANGKOK, lang_of, list_moves
 from .assistant import Number
 from .causes import words as cause_words
-from .summary import ROLES_TH, Summary
+from .summary import Summary
 from .tools import TripRisk
 
 Message = dict[str, Any]
@@ -34,11 +34,12 @@ WORDS: dict[str, dict[str, str]] = {
         "more": "และอีก {0} รายการบนบอร์ด",
         "more_trucks": "และอีก {0} คัน ดูได้บนบอร์ด",
         "open": "เปิดบอร์ด",
-        "alert_title": "รถเสี่ยงไม่ทันตัดรอบ",
-        "alert_alt": "รถเสี่ยงไม่ทันตัดรอบ: {0}",
+        "alert_title": "รถที่พัสดุน่าจะตกรอบ",
+        "alert_alt": "รถที่พัสดุน่าจะตกรอบ: {0}",
         "cutoff": "ตัดรอบ {0}",
         "finish": "คาดว่าคัดเสร็จ {0}",
         "stopped": "สายพานหยุด ยังประมาณเวลาเสร็จไม่ได้",
+        "full": "รถเต็ม ขึ้นไม่ได้อีกราว {0} ชิ้น",
         "waiting": "รอคัด {0} ชิ้น",
         "why": "สาเหตุ: {0}",
         "help": (
@@ -49,7 +50,7 @@ WORDS: dict[str, dict[str, str]] = {
         ),
         "hello_group": "สวัสดีครับ ผม sortdesk แท็กชื่อผมแล้วถามเรื่องรถหรือคิวได้เลย หรือพิมพ์ /ช่วย เพื่อดูวิธีใช้",
         "id": "รหัสของห้องนี้คือ\n{0}\n\nใส่ค่านี้ใน LINE_ALERT_TO ของ n8n แล้วแจ้งเตือนจะเข้าห้องนี้",
-        "no_alert": "ตอนนี้ยังไม่มีรถที่เสี่ยงไม่ทันตัดรอบครับ",
+        "no_alert": "ตอนนี้ยังไม่มีรถที่พัสดุน่าจะตกรอบครับ",
         "only_text": "ตอนนี้ผมอ่านได้แค่ข้อความครับ ลองพิมพ์คำถามมาแทนได้เลย",
     },
     "en": {
@@ -59,11 +60,12 @@ WORDS: dict[str, dict[str, str]] = {
         "more": "and {0} more on the board",
         "more_trucks": "and {0} more trucks on the board",
         "open": "Open the board",
-        "alert_title": "Trucks at risk of missing cut-off",
-        "alert_alt": "At risk of missing cut-off: {0}",
+        "alert_title": "Trucks likely to leave parcels behind",
+        "alert_alt": "Likely to leave parcels behind: {0}",
         "cutoff": "cut-off {0}",
         "finish": "sorted by about {0}",
         "stopped": "the sorter has stopped, no finish time yet",
+        "full": "truck full, about {0} will not fit",
         "waiting": "{0} parcels waiting",
         "why": "Why: {0}",
         "help": (
@@ -75,7 +77,7 @@ WORDS: dict[str, dict[str, str]] = {
         ),
         "hello_group": "Hi, I'm sortdesk. Tag me with a question about trucks or queues, or send /help.",
         "id": "This chat's ID is\n{0}\n\nPut it in n8n's LINE_ALERT_TO to send alerts here.",
-        "no_alert": "No truck is at risk of missing its cut-off right now.",
+        "no_alert": "No truck looks likely to leave parcels behind right now.",
         "only_text": "I can only read text for now. Try typing your question.",
     },
 }
@@ -199,8 +201,8 @@ def answer_message(answer: dict[str, Any], board_url: str | None) -> Message:
 
 
 def at_risk(trips: list[TripRisk]) -> list[TripRisk]:
-    """The trucks worth a push message: estimated to miss the cut-off, or held up by a stopped sorter."""
-    return [t for t in trips if t.get("on_time") in ("late", "stopped")]
+    """The trucks worth a push message: estimated to miss the cut-off, held up by a stopped sorter, or full."""
+    return [t for t in trips if t.get("on_time") in ("late", "stopped", "full")]
 
 
 def alert_message(trips: list[TripRisk], as_of: datetime, board_url: str | None, lang: str = "th") -> Message:
@@ -210,9 +212,12 @@ def alert_message(trips: list[TripRisk], as_of: datetime, board_url: str | None,
     rows: list[dict[str, Any]] = []
     for i, trip in enumerate(trips[:SHOWN_TRUCKS]):
         waiting = words["waiting"].format(f"{trip['waiting_sort']:,}")
+        state = trip.get("on_time")
         late = (
             words["stopped"]
-            if trip.get("on_time") == "stopped"
+            if state == "stopped"
+            else words["full"].format(f"{trip['left_behind']:,}")
+            if state == "full"
             else words["finish"].format(_hhmm(trip.get("sorted_by")))
         )
         rows += [
@@ -246,7 +251,8 @@ def alert_message(trips: list[TripRisk], as_of: datetime, board_url: str | None,
                     "color": MUTE,
                     "wrap": True,
                 }
-                for c in trip.get("causes", [])[:1]
+                # that it is full is already said
+                for c in [c for c in trip.get("causes", []) if c["code"] != "truck_full"][:1]
             ),
         ]
     if len(trips) > SHOWN_TRUCKS:
@@ -293,12 +299,11 @@ def report_message(report: Summary, board_url: str | None) -> Message:
         _row("ค้างในศูนย์", f"{report['backlog']:,} ชิ้น"),
         _row("รถออกช้า", f"{len(late)} เที่ยว" if late else "ไม่มี", RED if late else INK),
     ]
+    if report["full_trucks"]:
+        body.append(_row("รถเต็ม ของขึ้นไม่หมด", f"{len(report['full_trucks'])} เที่ยว", RED))
     if report["staffing_gaps"]:
         body.append(_row("คนน้อยกว่าแผน", ", ".join(report["staffing_gaps"])))
-    moves = ", ".join(
-        f"{ROLES_TH[m['from_role']]} → {ROLES_TH[m['to_role']]} {m['people']} คน" for m in report["moves"]
-    )
-    body.append(_row("ย้ายคนที่ยืนยัน", moves or "ไม่มี"))
+    body.append(_row("ย้ายคนที่ยืนยัน", list_moves(report["moves"], "th") or "ไม่มี"))
     if late:
         body.append({"type": "separator"})
     for truck in late[:SHOWN_TRUCKS]:

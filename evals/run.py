@@ -136,6 +136,84 @@ group by 1
 """
 
 
+# whether each truck is full, from the raw scans: the trucks to the same places that are still here, and
+# every parcel for those places that has not left, in the order the line has them
+HUB_TRUCKS_TRUTH = """
+select o.trip_id, o.dest_hub_id as hub, o.cutoff, o.planned_departure, r.capacity,
+    (select min(ts) from ops.scan_event e where e.event = 'depart' and e.trip_id = o.trip_id) as departed
+from ops.outbound_trip o join ref.outbound_route r using (route_id)
+where o.dest_hub_id in (select dest_hub_id from ops.outbound_trip where trip_id = any(%(trips)s))
+  and o.cutoff > %(as_of)s - interval '3 hours'
+  and o.cutoff <= (select max(cutoff) from ops.outbound_trip where trip_id = any(%(trips)s))
+order by o.cutoff
+"""
+HUB_PARCELS_TRUTH = """
+with s as (
+    select p.dest_hub_id as hub, min(e.ts) filter (where e.event = 'arrive') as arrived,
+        (array_agg(e.event::text order by e.ts desc)
+            filter (where e.event in ('sort', 'noread', 'missort')))[1] as last,
+        max(e.ts) filter (where e.event = 'sort') as sorted_at, bool_or(e.event = 'depart') as gone
+    from ops.scan_event e join ops.parcel p using (parcel_id)
+    where e.ts > %(as_of)s - interval '48 hours' and e.ts <= %(as_of)s
+    group by p.parcel_id, p.dest_hub_id
+)
+select hub, arrived, case when last = 'sort' then sorted_at end as sorted_at
+from s where arrived is not null and not gone
+order by arrived
+"""
+# what happened: parcels sorted by a truck's cut-off for its destination that did not leave on it or before
+STAYED_TRUTH = """
+with s as (
+    select p.dest_hub_id as hub, max(e.ts) filter (where e.event = 'sort') as sorted_at,
+        max(e.trip_id) filter (where e.event = 'depart') as went
+    from ops.scan_event e join ops.parcel p using (parcel_id)
+    where e.ts > %(as_of)s - interval '48 hours'
+    group by p.parcel_id, p.dest_hub_id
+)
+select o.trip_id, count(*) as stayed
+from ops.outbound_trip o join s on s.hub = o.dest_hub_id and s.sorted_at <= o.cutoff
+left join ops.outbound_trip w on w.trip_id = s.went
+where o.trip_id = any(%(trips)s) and (s.went is null or w.cutoff > o.cutoff)
+group by 1
+"""
+
+
+def left_behind(conn, as_of: datetime, trips: list[int], pace: dict) -> dict[int, dict]:
+    """What tools.truck_space estimates, worked out one parcel at a time."""
+    here: dict[int, list] = {}
+    line = []
+    for p in conn.execute(HUB_PARCELS_TRUTH, {"as_of": as_of}):
+        here.setdefault(p["hub"], []).append(p)
+        if p["sorted_at"] is None:
+            line.append(p)
+    # parcels off one inbound truck are in the line together, evenly mixed
+    batches: dict[datetime, list] = {}
+    for p in line:
+        batches.setdefault(p["arrived"], []).append(p)
+    before, share = 0, {}
+    for at in sorted(batches):
+        share[at] = (before, len(batches[at]))
+        before += len(batches[at])
+    room, gone = {}, {}
+    for t in conn.execute(HUB_TRUCKS_TRUTH, {"as_of": as_of, "trips": trips}).fetchall():
+        minutes = (t["cutoff"] - as_of).total_seconds() / 60
+        left_already = t["departed"] is not None and t["departed"] <= as_of
+        if minutes <= 0 and (left_already or (as_of - t["planned_departure"]).total_seconds() >= 3600):
+            continue
+        reach = 0 if pace["down"] else pace["per_min"] * max(0, minutes)
+        load = 0.0
+        for p in here.get(t["hub"], []):
+            if p["sorted_at"] is not None:
+                load += p["sorted_at"] <= t["cutoff"]
+            else:
+                ahead, size = share[p["arrived"]]
+                load += min(1, max(0, (reach - ahead) / size))
+        load = max(0, round(load) - gone.get(t["hub"], 0))
+        gone[t["hub"]] = gone.get(t["hub"], 0) + min(load, t["capacity"])
+        room[t["trip_id"]] = {"capacity": t["capacity"], "left_behind": max(0, load - t["capacity"])}
+    return {t: room[t] for t in trips if t in room}
+
+
 def by_risk(conn, as_of: datetime, trucks: list[dict]) -> list[dict]:
     """The trucks most at risk first, each with its on_time state, from the raw scans."""
     start = tools.shift_start(as_of)
@@ -147,8 +225,9 @@ def by_risk(conn, as_of: datetime, trucks: list[dict]) -> list[dict]:
     pace = {"per_min": got["sorted"] / minutes if minutes else 0.0, "waiting": got["waiting"],
             "down": any(d["ongoing"] for d in downs)}  # fmt: skip
     ahead = {int(k): v for k, v in got["ahead"].items()}
+    room = left_behind(conn, as_of, [t["trip_id"] for t in trucks], pace)
     rows = []
-    for t in trucks:
+    for t in (t | room.get(t["trip_id"], {}) for t in trucks):
         state, by = tools.on_time(t, pace, as_of, ahead.get(t["trip_id"]))
         rows.append({**t, "on_time": state, "sorted_by": by})
     return sorted(rows, key=lambda t: (tools.RISK_ORDER[t["on_time"]], t["cutoff"], -t["waiting_sort"], t["trip_id"]))
@@ -162,6 +241,11 @@ def truth_for(conn, as_of: datetime) -> dict:
     trucks = conn.execute(TRUCK_TRUTH, args).fetchall()
     key = {r["trip_id"]: {CODE[t] for t in r["types"]}
            for r in conn.execute(CAUSE_TRUTH, {"trips": [t["trip_id"] for t in trucks]})}  # fmt: skip
+    # that a truck was full is no incident, so it is not in the answer key; the scans show it
+    stayed = conn.execute(STAYED_TRUTH, args | {"trips": [t["trip_id"] for t in trucks]}).fetchall()
+    for r in stayed:
+        if r["stayed"] >= tools.FULL_LEAST:
+            key.setdefault(r["trip_id"], set()).add("truck_full")
     trucks = [{**t, "causes": sorted(key.get(t["trip_id"], set()))} for t in trucks]
     return {"trucks": trucks, "risk": by_risk(conn, as_of, trucks), "floor": values}
 

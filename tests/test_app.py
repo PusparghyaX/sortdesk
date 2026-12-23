@@ -275,7 +275,7 @@ def test_a_time_outside_the_calendar_we_can_count_in_is_refused(client, year):
     at = f"{year}-12-31T23:59"
     assert client.post("/api/ask", json={"question": "?", "as_of": at}).status_code == 422
     assert client.post("/api/moves", json={"as_of": at}).status_code == 422
-    for path in ("overview", "summary", "hourly"):
+    for path in ("overview", "summary"):
         assert client.get(f"/api/{path}", params={"as_of": at}).status_code == 422
 
 

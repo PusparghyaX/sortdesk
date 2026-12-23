@@ -43,7 +43,7 @@ export default function Desk() {
 
           <div className="contents lg:grid lg:gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <FlowChart board={data.board} shiftEnd={data.summary.shift_end} className="h-[340px] max-lg:order-3 lg:h-auto lg:min-h-0" />
-            <TruckList trips={data.trips} inbound={data.inbound ?? []} ahead={data.queue_ahead ?? {}} late={data.summary.late_trucks ?? []} board={data.board} asOf={data.as_of} className="max-lg:order-1" />
+            <TruckList trips={data.trips} inbound={data.inbound ?? []} late={data.summary.late_trucks ?? []} board={data.board} asOf={data.as_of} className="max-lg:order-1" />
           </div>
         </>
       ) : (

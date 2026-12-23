@@ -63,6 +63,8 @@ _CAUSES = {
     r"(?:planned|expected|forecast|the (?:plan|forecast))|(?:over|above|exceed\w*) (?:the )?(?:plan|forecast)"
     r"|against a plan of",
     "late_inbound": r"รถ(?:ขา)?เข้า[^.\n]{0,30}?(?:ช้า|ล่าช้า|สาย(?!พาน))|inbound trucks?[^.\n]{0,30}?(?:late|delay)",
+    "truck_full": r"รถ(?:[^.\n]{0,12})เต็ม|เต็มคัน|(?:เกิน|มากกว่า)(?:ที่)?รถจุ|truck (?:is|will be|was) (?:already )?full"
+    r"|(?:not|n't) fit\b|(?:over|beyond|exceeds?) (?:its |the truck's )?capacity",
     "rework": r"อ่านป้าย|อ่านไม่ออก|คัดผิด|คัดใหม่|mis-?sort|unreadable|(?:not|cannot) be read|read or sorted again",
 }
 CAUSE_WORDS = {code: re.compile(pattern, re.I) for code, pattern in _CAUSES.items()}
