@@ -1,104 +1,193 @@
 """Turns LINE events into LINE messages, so the chat can be tested without LINE or n8n.
 
-n8n receives the webhook, checks LINE's signature and sends the reply. It hands each event
-here as it came from LINE; what comes back is the `messages` list of a LINE reply, empty
-when the bot should stay quiet. Message objects follow the Messaging API reference:
+An event comes in as LINE sent it, from the app's own webhook or from n8n; what comes back is the
+`messages` list of a LINE reply, empty when the bot should stay quiet. The menu under the chat sends
+the same words a person could type (COMMANDS), so the two can't drift apart. Message objects follow
+the Messaging API reference:
 https://developers.line.biz/en/reference/messaging-api/#message-objects
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal, TypeVar
 
-from .agent import BANGKOK, lang_of, list_moves
+from .agent import BANGKOK, ROLE_IN, Floor, lang_of, list_moves
 from .assistant import Number
 from .causes import words as cause_words
+from .planner import ROLES, Plan, still_behind
 from .summary import Summary
 from .tools import TripRisk
 
 Message = dict[str, Any]
+K = TypeVar("K", bound=str)
+Card = Literal["risk", "moves", "queue", "shift"]
 Asker = Callable[[str, str], dict[str, Any]]  # (question, who) -> the /api/ask answer
+Cards = Callable[[Card, str], Message]  # (which, language) -> the card as it is right now
 
-ORANGE, RED, INK, MUTE, FAINT = "#e8620f", "#dc4a4f", "#171717", "#525252", "#737373"
-# LINE's own limits: 5,000 characters of text, 400 of altText, 20 of a quick reply label
-TEXT_MAX, ALT_MAX = 5000, 400
-SHOWN_NUMBERS = 6
+# the page's colours in its light theme; orange is only for what the assistant suggests doing
+ORANGE, RED, INK, MUTE, FAINT, LINE_GREY = "#d9510a", "#b83232", "#171716", "#53514d", "#7a7872", "#e4e4e1"
+# LINE's own limits: 5,000 characters of text, 400 of altText, 20 of a button's label
+TEXT_MAX, ALT_MAX, LABEL_MAX = 5000, 400, 20
 SHOWN_TRUCKS = 5
+SHOWN_NEXT = 3
 
 WORDS: dict[str, dict[str, str]] = {
     "th": {
-        "brand": "sortdesk · ข้อมูลจำลอง",
-        "at": "ณ {0} น.",
-        "sources": "ที่มาของตัวเลข",
-        "more": "และอีก {0} รายการบนบอร์ด",
+        "at": "{0} น.",
+        "sources": "ดูจาก {0}",
         "more_trucks": "และอีก {0} คัน ดูได้บนบอร์ด",
         "open": "เปิดบอร์ด",
-        "alert_title": "รถที่พัสดุน่าจะตกรอบ",
-        "alert_alt": "รถที่พัสดุน่าจะตกรอบ: {0}",
+        "risk_title": "{0} คันน่าจะไม่ทันรอบ",
+        "risk_alt": "{0} คันน่าจะไม่ทันรอบ: {1}",
         "cutoff": "ตัดรอบ {0}",
-        "finish": "คาดว่าคัดเสร็จ {0}",
-        "stopped": "สายพานหยุด ยังประมาณเวลาเสร็จไม่ได้",
-        "full": "รถเต็ม ขึ้นไม่ได้อีกราว {0} ชิ้น",
+        "late": "ช้ากว่ารอบ {0}",
+        "stopped": "สายพานหยุด ยังบอกเวลาเสร็จไม่ได้",
+        "full": "รถเต็ม ของขึ้นไม่ได้ราว {0} ชิ้น",
         "waiting": "รอคัด {0} ชิ้น",
-        "why": "สาเหตุ: {0}",
+        "ask_why": "ทำไมรถไป{0}ไม่ทัน",
+        "tap": "แตะชื่อปลายทางเพื่อถามว่าเพราะอะไร",
+        "who": "ควรย้ายใคร",
+        "calm_title": "ยังไม่มีรถที่น่าจะไม่ทันรอบ",
+        "calm_next": "ตัดรอบถัดไป",
+        "calm_none": "ไม่มีรถตัดรอบใน 3 ชั่วโมงข้างหน้า",
+        "calm_sorted": "คัดครบแล้ว",
+        "calm_tight": "เฉียดรอบ รอคัด {0}",
+        "moves_title": "ควรย้าย {0} คนตอนนี้",
+        "moves_none": "ตอนนี้ยังไม่ต้องย้ายใคร",
+        "moves_no_help": "ของราว {0} ชิ้นน่าจะไม่ทันรถถึง {1} แต่ย้ายคนไม่ได้ช่วยให้ทันขึ้น",
+        "moves_on_time": "ของที่รอคัดน่าจะทันรถทุกคันถึง {0}",
+        "moves_effect": "ของที่ไม่ทันรถ ถึง {0}",
+        "moves_confirm": "ยังไม่ได้สั่งย้าย หัวหน้ากะยืนยันได้บนบอร์ด",
+        "moves_open": "ไปยืนยันบนบอร์ด",
+        "people": "{0} คน",
+        "pieces": "{0} ชิ้น",
+        "queue_title": "คิวตอนนี้",
+        "queue_slow": "{0}ช้าสุด ใช้เวลาอีกราว {1} ชม.",
+        "queue_nobody": "{0}มีของรอ แต่ไม่มีคนทำ",
+        "queue_fine": "ทุกจุดเคลียร์ได้ภายใน 1 ชม.",
+        "queue_row": "{0} ชิ้น · {1} คน",
         "help": (
-            "ถามเรื่องรถและคิวของกะนี้ได้เลยครับ เช่น รถคันไหนเสี่ยงที่สุด หรือ รถไปเชียงใหม่รอคัดกี่ชิ้น\n\n"
-            "พิมพ์ แจ้งเตือน เพื่อดูรถที่เสี่ยงตอนนี้\n"
-            "พิมพ์ ไอดี เพื่อดูรหัสห้องนี้ ใช้ตั้งให้แจ้งเตือนเข้าห้องนี้\n\n"
-            "ตัวเลขทั้งหมดมาจากข้อมูลจำลอง ไม่ใช่ข้อมูลจริงของศูนย์ใด"
+            "ถามได้เลยครับ เช่น\n"
+            "• รถไปเชียงใหม่ทันไหม\n"
+            "• ทำไมรถไปขอนแก่นช้า\n"
+            "• ป้อนสายพานมีกี่คน\n\n"
+            "หรือกดเมนูใต้แชตเพื่อดู รถเสี่ยง ควรย้ายใคร คิวตอนนี้ และสรุปกะ\n\n"
+            "ศูนย์และตัวเลขในแชตนี้เป็นข้อมูลจำลอง"
         ),
-        "hello_group": "สวัสดีครับ ผม sortdesk แท็กชื่อผมแล้วถามเรื่องรถหรือคิวได้เลย หรือพิมพ์ /ช่วย เพื่อดูวิธีใช้",
-        "id": "รหัสของห้องนี้คือ\n{0}\n\nใส่ค่านี้ใน LINE_ALERT_TO ของ n8n แล้วแจ้งเตือนจะเข้าห้องนี้",
-        "no_alert": "ตอนนี้ยังไม่มีรถที่พัสดุน่าจะตกรอบครับ",
-        "only_text": "ตอนนี้ผมอ่านได้แค่ข้อความครับ ลองพิมพ์คำถามมาแทนได้เลย",
+        "hello_group": (
+            "สวัสดีครับ ผม sortdesk ช่วยดูรถและคิวในศูนย์คัดแยก\n"
+            "แท็กชื่อผมแล้วถามได้เลย หรือพิมพ์ /ช่วย เพื่อดูวิธีใช้\n\n"
+            "ศูนย์และตัวเลขเป็นข้อมูลจำลอง"
+        ),
+        "thanks": "ยินดีครับ มีอะไรให้ดูอีกถามได้เลย",
+        "id": "รหัสของห้องนี้คือ\n{0}",
+        "only_text": "ผมอ่านได้เฉพาะข้อความครับ ลองพิมพ์ถาม หรือกดปุ่มข้างล่างได้เลย",
     },
     "en": {
-        "brand": "sortdesk · simulated data",
-        "at": "as of {0}",
-        "sources": "Where the numbers come from",
-        "more": "and {0} more on the board",
-        "more_trucks": "and {0} more trucks on the board",
+        "at": "{0}",
+        "sources": "From {0}",
+        "more_trucks": "and {0} more on the board",
         "open": "Open the board",
-        "alert_title": "Trucks likely to leave parcels behind",
-        "alert_alt": "Likely to leave parcels behind: {0}",
+        "risk_title": "Likely to miss the cut-off: {0}",
+        "risk_alt": "Likely to miss the cut-off ({0}): {1}",
         "cutoff": "cut-off {0}",
-        "finish": "sorted by about {0}",
-        "stopped": "the sorter has stopped, no finish time yet",
-        "full": "truck full, about {0} will not fit",
-        "waiting": "{0} parcels waiting",
-        "why": "Why: {0}",
+        "late": "sorted {0} after the cut-off",
+        "stopped": "sorter stopped, no finish time yet",
+        "full": "truck full, about {0} parcels will not fit",
+        "waiting": "{0} waiting",
+        "ask_why": "Why will the {0} truck be late?",
+        "tap": "Tap a destination to ask why",
+        "who": "Who should move?",
+        "calm_title": "No truck looks likely to miss its cut-off",
+        "calm_next": "Next cut-offs",
+        "calm_none": "No truck cuts off in the next 3 hours",
+        "calm_sorted": "all sorted",
+        "calm_tight": "just in time, {0} waiting",
+        "moves_title": "People to move now: {0}",
+        "moves_none": "Nobody needs to move right now",
+        "moves_no_help": "About {0} parcels look likely to miss a truck by {1}, but moving people would not help",
+        "moves_on_time": "Waiting parcels should make every truck up to {0}",
+        "moves_effect": "Parcels missing a truck by {0}",
+        "moves_confirm": "Nothing has been ordered. The shift lead confirms on the board",
+        "moves_open": "Confirm on the board",
+        "people": "{0}",
+        "pieces": "{0}",
+        "queue_title": "Queues now",
+        "queue_slow": "Slowest: {0}, about {1} h to clear",
+        "queue_nobody": "Nobody is working {0}, and parcels wait there",
+        "queue_fine": "Every stage clears within an hour",
+        "queue_row": "{0} parcels · {1} people",
         "help": (
-            "Ask about this shift's trucks and queues, for example: which truck is most at risk, "
-            "or how many parcels the Chiang Mai truck still has waiting.\n\n"
-            "Send alerts to see the trucks at risk now.\n"
-            "Send id to get this chat's ID, for sending alerts here.\n\n"
-            "Every number comes from simulated data, not from a real hub."
+            "Just ask, for example:\n"
+            "• Will the Chiang Mai truck make it?\n"
+            "• Why is the Khon Kaen truck late?\n"
+            "• How many people are on induct?\n\n"
+            "Or use the menu under the chat: trucks at risk, who to move, queues and the shift so far.\n\n"
+            "The hub and the numbers in this chat are simulated data."
         ),
-        "hello_group": "Hi, I'm sortdesk. Tag me with a question about trucks or queues, or send /help.",
-        "id": "This chat's ID is\n{0}\n\nPut it in n8n's LINE_ALERT_TO to send alerts here.",
-        "no_alert": "No truck looks likely to leave parcels behind right now.",
-        "only_text": "I can only read text for now. Try typing your question.",
+        "hello_group": (
+            "Hi, I'm sortdesk. I watch the trucks and queues in the sort centre.\n"
+            "Tag me with a question, or send /help.\n\n"
+            "The hub and the numbers are simulated data."
+        ),
+        "thanks": "You're welcome. Ask me anything else.",
+        "id": "This chat's ID is\n{0}",
+        "only_text": "I can only read text. Type a question, or tap a button below.",
     },
 }
-# what a quick-reply button shows, and the question it sends
-QUICK_LABELS = {
-    "th": ["รถคันไหนเสี่ยงที่สุด", "คิวป้อนสายพานกี่ชิ้น", "ตอนนี้มีคนขนลงกี่คน", "แจ้งเตือน"],
-    "en": ["Most at-risk truck", "Parcels on induct", "People unloading", "alerts"],
+# what the menu and the quick-reply buttons send, which is also what they show
+ASKS: dict[str, dict[Card, str]] = {
+    "th": {"risk": "รถเสี่ยง", "moves": "ควรย้ายใคร", "queue": "คิวตอนนี้", "shift": "สรุปกะ"},
+    "en": {"risk": "Trucks at risk", "moves": "Who should move?", "queue": "Queues now", "shift": "Shift so far"},
 }
-QUICK_QUESTIONS = {
-    "th": ["รถคันไหนเสี่ยงที่สุด", "ตอนนี้คิวป้อนสายพานมีกี่ชิ้น", "ตอนนี้มีคนขนลงกี่คน", "แจ้งเตือน"],
-    "en": [
-        "Which truck is most at risk of missing its cut-off?",
-        "How many parcels are waiting for induct?",
-        "How many people are unloading right now?",
+CARDS: dict[Card, set[str]] = {
+    "risk": {
+        "รถเสี่ยง",
+        "รถที่เสี่ยง",
+        "แจ้งเตือน",
+        "เตือน",
+        "รถคันไหนเสี่ยง",
+        "รถคันไหนเสี่ยงที่สุด",
+        "เป็นยังไงบ้าง",
+        "ตอนนี้เป็นยังไงบ้าง",
+        "ตอนนี้เป็นไงบ้าง",
+        "trucks at risk",
+        "risk",
         "alerts",
-    ],
+        "alert",
+    },
+    "moves": {"ควรย้ายใคร", "ย้ายใคร", "ย้ายคน", "who should move", "moves", "who to move"},
+    "queue": {"คิวตอนนี้", "คิว", "queues now", "queues", "queue"},
+    "shift": {"สรุปกะ", "สรุป", "shift so far", "shift", "summary"},
 }
 COMMANDS = {
-    "help": {"help", "ช่วย", "วิธีใช้", "เมนู", "menu", "?"},
+    "help": {"help", "ช่วย", "ช่วยด้วย", "วิธีใช้", "เมนู", "menu", "", "สวัสดี", "สวัสดีครับ", "สวัสดีค่ะ", "หวัดดี", "hi", "hello"},
+    "thanks": {"ขอบคุณ", "ขอบคุณครับ", "ขอบคุณค่ะ", "ขอบใจ", "thanks", "thank you"},
     "id": {"id", "ไอดี", "รหัส", "groupid", "userid"},
-    "alerts": {"alerts", "alert", "แจ้งเตือน", "เตือน"},
+}
+# the KPI views in words a person on the floor uses
+VIEWS = {
+    "th": {
+        "truck": "ตารางรถ",
+        "parcel_progress": "สถานะพัสดุ",
+        "staff_on_shift": "คนที่เข้ากะ",
+        "planned_staff": "แผนกำลังคน",
+        "volume_plan": "แผนปริมาณ",
+        "sorter_outage": "บันทึกเครื่องหยุด",
+        "inbound_truck": "รถเข้า",
+        "confirmed_move": "การย้ายที่ยืนยัน",
+    },
+    "en": {
+        "truck": "the truck schedule",
+        "parcel_progress": "parcel scans",
+        "staff_on_shift": "who is on shift",
+        "planned_staff": "the staffing plan",
+        "volume_plan": "the volume plan",
+        "sorter_outage": "sorter stops",
+        "inbound_truck": "inbound trucks",
+        "confirmed_move": "confirmed moves",
+    },
 }
 
 
@@ -109,95 +198,109 @@ def _hhmm(value: str | datetime | None) -> str:
     return ts.strftime("%H:%M")
 
 
+def _span(minutes: int, lang: str) -> str:
+    """74 -> "1 ชม. 14 นาที"."""
+    hours, rest = divmod(minutes, 60)
+    h, m = ("h", "min") if lang == "en" else ("ชม.", "นาที")
+    return " ".join(
+        part for part in (f"{hours} {h}" if hours else "", f"{rest} {m}" if rest or not hours else "") if part
+    )
+
+
 def _quick(lang: str) -> dict[str, Any]:
-    labels, texts = QUICK_LABELS[lang], QUICK_QUESTIONS[lang]
-    return {
-        "items": [
-            {"type": "action", "action": {"type": "message", "label": label[:20], "text": text}}
-            for label, text in zip(labels, texts, strict=True)
-        ]
-    }
+    return {"items": [{"type": "action", "action": _says(ask)} for ask in ASKS[lang].values()]}
+
+
+def _says(text: str, label: str | None = None) -> dict[str, Any]:
+    return {"type": "message", "label": (label or text)[:LABEL_MAX], "text": text}
 
 
 def _text(text: str, lang: str) -> Message:
     return {"type": "text", "text": text[:TEXT_MAX], "quickReply": _quick(lang)}
 
 
-def _header(lang: str, as_of: str | None) -> dict[str, Any]:
-    words = WORDS[lang]
-    row: list[dict[str, Any]] = [{"type": "text", "text": words["brand"], "size": "xs", "color": FAINT, "flex": 1}]
-    if as_of:
-        row.append(
-            {"type": "text", "text": words["at"].format(_hhmm(as_of)), "size": "xs", "color": FAINT, "align": "end"}
-        )
-    return {"type": "box", "layout": "horizontal", "contents": row}
+def _t(text: str, size: str = "sm", color: str = INK, **more: Any) -> dict[str, Any]:
+    return {"type": "text", "text": text, "size": size, "color": color, **more}
 
 
-def _footer(lang: str, board_url: str | None) -> dict[str, Any] | None:
-    if not board_url:
-        return None
+def _title(text: str) -> dict[str, Any]:
+    return _t(text, "lg", weight="bold", wrap=True)
+
+
+def _rule() -> dict[str, Any]:
+    return {"type": "separator", "color": LINE_GREY}
+
+
+def _row(label: str, value: str, color: str = INK, wide: int = 4) -> dict[str, Any]:
+    """A label and its value; `wide` is how many ninths of the card the label gets."""
     return {
         "type": "box",
-        "layout": "vertical",
+        "layout": "horizontal",
+        "spacing": "md",
         "contents": [
-            {
-                "type": "button",
-                "style": "link",
-                "height": "sm",
-                "color": ORANGE,
-                "action": {"type": "uri", "label": WORDS[lang]["open"], "uri": board_url},
-            }
+            _t(label, color=MUTE, flex=wide, wrap=True),
+            _t(value, color=color, flex=9 - wide, align="end", wrap=True, weight="bold"),
         ],
     }
 
 
-def _bubble(body: list[dict[str, Any]], lang: str, as_of: str | None, board_url: str | None) -> dict[str, Any]:
+def _button(action: dict[str, Any], main: bool = False) -> dict[str, Any]:
+    style = {"style": "primary", "color": ORANGE} if main else {"style": "link", "color": INK}
+    return {"type": "button", "height": "sm", **style, "action": action}
+
+
+def _to_board(board_url: str | None, label: str, main: bool = False) -> list[dict[str, Any]]:
+    return [_button({"type": "uri", "label": label[:LABEL_MAX], "uri": board_url}, main)] if board_url else []
+
+
+def _card(
+    body: list[dict[str, Any]], alt: str, lang: str, as_of: str | datetime | None, buttons: list[dict[str, Any]]
+) -> Message:
+    head = {
+        "type": "box",
+        "layout": "horizontal",
+        "contents": [
+            _t("sortdesk", "xs", FAINT, flex=1),
+            *([_t(WORDS[lang]["at"].format(_hhmm(as_of)), "xs", FAINT, align="end")] if as_of else []),
+        ],
+    }
     bubble: dict[str, Any] = {
         "type": "bubble",
         "size": "mega",
-        "body": {"type": "box", "layout": "vertical", "spacing": "md", "contents": [_header(lang, as_of), *body]},
+        "body": {
+            "type": "box",
+            "layout": "vertical",
+            "spacing": "md",
+            "paddingAll": "18px",
+            "contents": [head, *body],
+        },
     }
-    footer = _footer(lang, board_url)
-    if footer:
-        bubble["footer"] = footer
-    return bubble
+    if buttons:
+        bubble["footer"] = {
+            "type": "box",
+            "layout": "vertical",
+            "spacing": "xs",
+            "paddingTop": "0px",
+            "contents": buttons,
+        }
+    return {"type": "flex", "altText": alt[:ALT_MAX], "contents": bubble, "quickReply": _quick(lang)}
+
+
+def _read_from(numbers: list[Number], lang: str) -> str:
+    """The places the answer's numbers were read from, in plain words. The board lists every number."""
+    views = dict.fromkeys(v for n in numbers for v in re.findall(r"kpi\.(\w+)", n["source"]))
+    return ", ".join(VIEWS[lang][v] for v in views if v in VIEWS[lang])
 
 
 def answer_message(answer: dict[str, Any], board_url: str | None) -> Message:
-    """One card: the answer, then where each number comes from."""
+    """One card: the answer, then what it was read from."""
     lang = lang_of(answer["question"])
-    words = WORDS[lang]
     # a draft for the team waits for the shift lead on the board; LINE only gets the answer
     text = answer["text"]
-    body: list[dict[str, Any]] = [{"type": "text", "text": text[:2000], "wrap": True, "size": "sm", "color": INK}]
-    numbers: list[Number] = answer.get("numbers") or []
-    if numbers:
-        rows: list[dict[str, Any]] = [
-            {
-                "type": "box",
-                "layout": "baseline",
-                "spacing": "sm",
-                "contents": [
-                    {"type": "text", "text": n["value"], "size": "xs", "weight": "bold", "color": INK, "flex": 2},
-                    {"type": "text", "text": n["source"], "size": "xxs", "color": MUTE, "wrap": True, "flex": 7},
-                ],
-            }
-            for n in numbers[:SHOWN_NUMBERS]
-        ]
-        if len(numbers) > SHOWN_NUMBERS:
-            more = words["more"].format(len(numbers) - SHOWN_NUMBERS)
-            rows.append({"type": "text", "text": more, "size": "xxs", "color": FAINT})
-        body += [
-            {"type": "separator", "margin": "md"},
-            {"type": "text", "text": words["sources"], "size": "xxs", "color": FAINT, "margin": "md"},
-            {"type": "box", "layout": "vertical", "spacing": "xs", "contents": rows},
-        ]
-    return {
-        "type": "flex",
-        "altText": text[:ALT_MAX],
-        "contents": _bubble(body, lang, answer.get("as_of"), board_url),
-        "quickReply": _quick(lang),
-    }
+    body = [_t(text[:2000], "md", wrap=True, lineSpacing="4px")]
+    if places := _read_from(answer.get("numbers") or [], lang):
+        body.append(_t(WORDS[lang]["sources"].format(places), "xxs", FAINT, wrap=True))
+    return _card(body, text, lang, answer.get("as_of"), _to_board(board_url, WORDS[lang]["open"]))
 
 
 def at_risk(trips: list[TripRisk]) -> list[TripRisk]:
@@ -205,69 +308,135 @@ def at_risk(trips: list[TripRisk]) -> list[TripRisk]:
     return [t for t in trips if t.get("on_time") in ("late", "stopped", "full")]
 
 
+def _why_late(trip: TripRisk, lang: str) -> str:
+    words, by = WORDS[lang], trip.get("sorted_by")
+    if trip.get("on_time") == "stopped":
+        said = words["stopped"]
+    elif trip.get("on_time") == "full":
+        said = words["full"].format(f"{trip['left_behind']:,}")
+    else:
+        late = max(1, round((by - trip["cutoff"]).total_seconds() / 60)) if by else 0
+        said = words["late"].format(_span(late, lang))
+    waiting = words["waiting"].format(f"{trip['waiting_sort']:,}")
+    return f"{said} · {waiting}" if trip["waiting_sort"] else said
+
+
 def alert_message(trips: list[TripRisk], as_of: datetime, board_url: str | None, lang: str = "th") -> Message:
     """One card for every truck in `trips`, so a check that finds three trucks costs one message."""
     words = WORDS[lang]
-    hub = "hub_en" if lang == "en" else "hub_th"
+    # that it is full is already said
+    why = [[cause_words(c, lang) for c in t.get("causes", []) if c["code"] != "truck_full"][:1] for t in trips]
+    reasons = [w[0] for w in why if w]
+    waiting = [t for t in trips if t.get("on_time") != "full"]
+    # one reason for every truck that waits is said once, under the title
+    shared = 1 < len(waiting) <= len(reasons) and len(set(reasons)) == 1
     rows: list[dict[str, Any]] = []
-    for i, trip in enumerate(trips[:SHOWN_TRUCKS]):
-        waiting = words["waiting"].format(f"{trip['waiting_sort']:,}")
-        state = trip.get("on_time")
-        late = (
-            words["stopped"]
-            if state == "stopped"
-            else words["full"].format(f"{trip['left_behind']:,}")
-            if state == "full"
-            else words["finish"].format(_hhmm(trip.get("sorted_by")))
-        )
+    for trip, reason in zip(trips[:SHOWN_TRUCKS], why, strict=False):
+        hub = trip["hub_en"] if lang == "en" else trip["hub_th"]
         rows += [
-            *([{"type": "separator"}] if i else []),
+            _rule(),
             {
                 "type": "box",
-                "layout": "horizontal",
+                "layout": "vertical",
+                "spacing": "xs",
+                "action": _says(words["ask_why"].format(hub), hub),
                 "contents": [
-                    {"type": "text", "text": trip[hub], "weight": "bold", "size": "sm", "color": INK, "flex": 1},  # type: ignore[literal-required]
                     {
-                        "type": "text",
-                        "text": words["cutoff"].format(_hhmm(trip["cutoff"])),
-                        "size": "sm",
-                        "color": RED,
-                        "align": "end",
+                        "type": "box",
+                        "layout": "horizontal",
+                        "contents": [
+                            _t(hub, "md", weight="bold", flex=3, wrap=True),
+                            _t(words["cutoff"].format(_hhmm(trip["cutoff"])), "sm", MUTE, align="end", flex=2),
+                        ],
                     },
+                    _t(_why_late(trip, lang), "sm", RED, wrap=True),
+                    *(_t(w, "xs", MUTE, wrap=True) for w in reason if not shared),
                 ],
             },
-            {
-                "type": "text",
-                "text": f"{late} · {waiting}",
-                "size": "xs",
-                "color": MUTE,
-                "wrap": True,
-            },
-            *(
-                {
-                    "type": "text",
-                    "text": words["why"].format(cause_words(c, lang)),
-                    "size": "xs",
-                    "color": MUTE,
-                    "wrap": True,
-                }
-                # that it is full is already said
-                for c in [c for c in trip.get("causes", []) if c["code"] != "truck_full"][:1]
-            ),
         ]
-    if len(trips) > SHOWN_TRUCKS:
-        more = words["more_trucks"].format(len(trips) - SHOWN_TRUCKS)
-        rows.append({"type": "text", "text": more, "size": "xs", "color": FAINT})
-    title = {"type": "text", "text": words["alert_title"], "weight": "bold", "size": "md", "color": RED}
-    names = ", ".join(f"{t[hub]} {_hhmm(t['cutoff'])}" for t in trips[:SHOWN_TRUCKS])  # type: ignore[literal-required]
-    if len(trips) > SHOWN_TRUCKS:
-        names += " " + words["more_trucks"].format(len(trips) - SHOWN_TRUCKS)
-    return {
-        "type": "flex",
-        "altText": words["alert_alt"].format(names)[:ALT_MAX],
-        "contents": _bubble([title, *rows], lang, as_of.isoformat(), board_url),
-        "quickReply": _quick(lang),
-    }
+    more = [words["more_trucks"].format(len(trips) - SHOWN_TRUCKS)] if len(trips) > SHOWN_TRUCKS else []
+    names = ", ".join(
+        f"{t['hub_en'] if lang == 'en' else t['hub_th']} {_hhmm(t['cutoff'])}" for t in trips[:SHOWN_TRUCKS]
+    )
+    body = [
+        _title(words["risk_title"].format(len(trips))),
+        *([_t(reasons[0], color=MUTE, wrap=True)] if shared else []),
+        *rows,
+        *(_t(m, "xs", FAINT) for m in more),
+        _t(words["tap"], "xxs", FAINT, wrap=True),
+    ]
+    buttons = [_button(_says(ASKS[lang]["moves"], words["who"]), main=True), *_to_board(board_url, words["open"])]
+    return _card(body, " ".join([words["risk_alt"].format(len(trips), names), *more]), lang, as_of, buttons)
+
+
+def risk_message(trips: list[TripRisk], as_of: datetime, board_url: str | None, lang: str = "th") -> Message:
+    """What the menu's first button shows: the trucks at risk, or that there are none and which leave next."""
+    late, words = at_risk(trips), WORDS[lang]
+    if late:
+        return alert_message(late, as_of, board_url, lang)
+    body = [_title(words["calm_title"])]
+    if not trips:
+        body.append(_t(words["calm_none"], color=MUTE, wrap=True))
+    else:
+        body += [_rule(), _t(words["calm_next"], "xs", FAINT)]
+    for trip in sorted(trips, key=lambda t: t["cutoff"])[:SHOWN_NEXT]:
+        waiting = f"{trip['waiting_sort']:,}"
+        state = (
+            words["calm_sorted"]
+            if not trip["waiting_sort"] and not trip["not_arrived"]
+            else words["calm_tight"].format(waiting)
+            if trip.get("on_time") == "tight"
+            else words["waiting"].format(waiting)
+        )
+        hub = trip["hub_en"] if lang == "en" else trip["hub_th"]
+        body.append(_row(f"{_hhmm(trip['cutoff'])}  {hub}", state))
+    return _card(body, words["calm_title"], lang, as_of, _to_board(board_url, words["open"]))
+
+
+def moves_message(plan: Plan, as_of: datetime, board_url: str | None, lang: str = "th") -> Message:
+    """Who the planner would move now. Reading only: the shift lead confirms on the board."""
+    words, role, until = WORDS[lang], ROLE_IN[lang], _hhmm(plan["until"].astimezone(BANGKOK))
+    before, after = plan["missed_before"], plan["missed_after"]
+    if not plan["moves"]:
+        said = words["moves_no_help"].format(f"{before:,}", until) if before else words["moves_on_time"].format(until)
+        body = [_title(words["moves_none"]), _t(said, color=MUTE, wrap=True)]
+        return _card(body, words["moves_none"], lang, as_of, _to_board(board_url, words["open"]))
+    title = words["moves_title"].format(sum(m["people"] for m in plan["moves"]))
+    body = [
+        _title(title),
+        _rule(),
+        *(
+            _row(f"{role[m['from_role']]} → {role[m['to_role']]}", words["people"].format(m["people"]), wide=7)
+            for m in plan["moves"]
+        ),
+    ]
+    if before != after:
+        body += [_rule(), _row(words["moves_effect"].format(until), words["pieces"].format(f"{before:,} → {after:,}"))]
+    body.append(_t(words["moves_confirm"], "xs", FAINT, wrap=True))
+    alt = f"{title}: {list_moves(plan['moves'], lang)}"
+    return _card(body, alt, lang, as_of, _to_board(board_url, words["moves_open"], main=True))
+
+
+def queue_message(floor: Floor, as_of: datetime, board_url: str | None, lang: str = "th") -> Message:
+    """Parcels waiting and people working at each stage, with the slowest one named."""
+    words, role = WORDS[lang], ROLE_IN[lang]
+    behind = still_behind(floor["queues"], floor["heads"], [])
+    slow = max(behind, key=lambda b: float("inf") if b["hours"] is None else b["hours"], default=None)
+    if slow is None:
+        said = words["queue_fine"]
+    elif slow["hours"] is None:
+        said = words["queue_nobody"].format(role[slow["role"]])
+    else:
+        said = words["queue_slow"].format(role[slow["role"]], slow["hours"])
+    body = [_title(words["queue_title"]), _t(said, color=RED if slow else MUTE, wrap=True), _rule()]
+    for r in ROLES:
+        value = words["queue_row"].format(f"{floor['queues'].get(r, 0):,}", floor["heads"].get(r, 0))
+        body.append(_row(role[r], value, RED if slow and slow["role"] == r else INK))
+    buttons = [
+        *([_button(_says(ASKS[lang]["moves"], words["who"]), main=True)] if slow else []),
+        *_to_board(board_url, words["open"]),
+    ]
+    return _card(body, f"{words['queue_title']}: {said}", lang, as_of, buttons)
 
 
 def confirmed_message(message: str, approved_at: datetime) -> Message:
@@ -276,24 +445,17 @@ def confirmed_message(message: str, approved_at: datetime) -> Message:
     return {"type": "text", "text": f"{message}\n\nหัวหน้ากะยืนยันเมื่อ {at} น. · ข้อมูลจำลอง"[:TEXT_MAX]}
 
 
-def _row(label: str, value: str, color: str = INK) -> dict[str, Any]:
-    return {
-        "type": "box",
-        "layout": "baseline",
-        "spacing": "sm",
-        "contents": [
-            {"type": "text", "text": label, "size": "sm", "color": MUTE, "flex": 4},
-            {"type": "text", "text": value, "size": "sm", "color": color, "flex": 5, "align": "end", "wrap": True},
-        ],
-    }
-
-
 def report_message(report: Summary, board_url: str | None) -> Message:
-    """The end-of-shift report as one card. Thai only, like the summary it is built from."""
-    period = f"{_hhmm(report['shift_start'].astimezone(BANGKOK))}–{_hhmm(report['shift_end'].astimezone(BANGKOK))}"
+    """The shift so far, or the whole shift once it has ended, as one card. Thai only, like the summary behind it."""
+    as_of = report["as_of"].astimezone(BANGKOK)
+    start = _hhmm(report["shift_start"].astimezone(BANGKOK))
+    ended = as_of >= report["shift_end"].astimezone(BANGKOK)
+    period = f"{start}–{_hhmm(report['shift_end'].astimezone(BANGKOK))}"
+    title = f"สรุปกะ {period}" if ended else f"กะ {period} ถึงตอนนี้"
     late = report["late_trucks"]
     body: list[dict[str, Any]] = [
-        {"type": "text", "text": f"สรุปกะ {period}", "weight": "bold", "size": "md", "color": INK},
+        _title(title),
+        _rule(),
         _row("เข้า", f"{report['received']:,} ชิ้น"),
         _row("ออก", f"{report['dispatched']:,} ชิ้น"),
         _row("ค้างในศูนย์", f"{report['backlog']:,} ชิ้น"),
@@ -302,27 +464,19 @@ def report_message(report: Summary, board_url: str | None) -> Message:
     if report["full_trucks"]:
         body.append(_row("รถเต็ม ของขึ้นไม่หมด", f"{len(report['full_trucks'])} เที่ยว", RED))
     if report["staffing_gaps"]:
-        body.append(_row("คนน้อยกว่าแผน", ", ".join(report["staffing_gaps"])))
+        body.append(_row("คนน้อยกว่าแผน", "\n".join(report["staffing_gaps"])))
     body.append(_row("ย้ายคนที่ยืนยัน", list_moves(report["moves"], "th") or "ไม่มี"))
     if late:
-        body.append({"type": "separator"})
+        body.append(_rule())
     for truck in late[:SHOWN_TRUCKS]:
         why = "; ".join(c["text"] for c in truck["causes"]) or "ข้อมูลที่มีไม่ได้บอกสาเหตุ"
         head = f"รถไป{truck['destination']} ช้า {truck['late_minutes']} นาที"
-        body += [
-            {"type": "text", "text": head, "size": "sm", "color": INK, "wrap": True},
-            {"type": "text", "text": why, "size": "xs", "color": MUTE, "wrap": True, "margin": "xs"},
-        ]
+        body += [_t(head, weight="bold", wrap=True), _t(why, "xs", MUTE, wrap=True, margin="xs")]
     if len(late) > SHOWN_TRUCKS:
-        more = WORDS["th"]["more_trucks"].format(len(late) - SHOWN_TRUCKS)
-        body.append({"type": "text", "text": more, "size": "xs", "color": FAINT})
-    alt = f"สรุปกะ {period}: เข้า {report['received']:,} ออก {report['dispatched']:,} ค้าง {report['backlog']:,} ชิ้น"
-    return {
-        "type": "flex",
-        "altText": f"{alt} รถออกช้า {len(late)} เที่ยว"[:ALT_MAX],
-        "contents": _bubble(body, "th", report["as_of"].astimezone(BANGKOK).isoformat(), board_url),
-        "quickReply": _quick("th"),
-    }
+        body.append(_t(WORDS["th"]["more_trucks"].format(len(late) - SHOWN_TRUCKS), "xs", FAINT))
+    alt = f"{title}: เข้า {report['received']:,} ออก {report['dispatched']:,} ค้าง {report['backlog']:,} ชิ้น"
+    alt += f" รถออกช้า {len(late)} เที่ยว"
+    return _card(body, alt, "th", as_of, _to_board(board_url, WORDS["th"]["open"]))
 
 
 def _mentioned(message: dict[str, Any]) -> bool:
@@ -338,9 +492,9 @@ def _without_mentions(message: dict[str, Any]) -> str:
     return text.strip()
 
 
-def _command(text: str) -> str | None:
-    word = text.strip().lstrip("/").strip().lower()
-    return next((name for name, words in COMMANDS.items() if word in words), None)
+def _among(text: str, known: Mapping[K, set[str]]) -> K | None:
+    word = text.strip().lstrip("/").strip().rstrip("?!. ").lower()
+    return next((name for name, words in known.items() if word in words), None)
 
 
 def chat_id(source: dict[str, Any]) -> str:
@@ -351,7 +505,7 @@ def chat_id(source: dict[str, Any]) -> str:
 def messages_for(
     event: dict[str, Any],
     ask: Asker,
-    alerts: Callable[[str], Message | None],
+    cards: Cards,
     board_url: str | None,
 ) -> list[Message]:
     """What to reply to one LINE event; an empty list means stay quiet.
@@ -362,8 +516,8 @@ def messages_for(
     source = event.get("source") or {}
     in_group = source.get("type") in ("group", "room")
     kind = event.get("type")
-    if kind == "follow":
-        return [_text(WORDS["th"]["help"], "th")]
+    # a new friend gets the greeting set in LINE Official Account Manager: LINE sends that one itself, so it
+    # comes at once even while a free server is still waking up
     if kind == "join":
         return [_text(WORDS["th"]["hello_group"], "th")]
     if kind != "message" or not event.get("replyToken"):
@@ -377,16 +531,13 @@ def messages_for(
     text = re.sub(r"\s+", " ", _without_mentions(message)).strip()
     if in_group:
         text = text.lstrip("/").strip()
-    if not text:
-        return [_text(WORDS["th"]["help"], "th")]
-    lang = lang_of(text)
-    command = _command(text)
-    if command == "help":
-        return [_text(WORDS[lang]["help"], lang)]
+    lang = lang_of(text) if text else "th"
+    if card := _among(text, CARDS):
+        return [cards(card, lang)]
+    command = _among(text, COMMANDS)
     if command == "id":
         return [_text(WORDS[lang]["id"].format(chat_id(source)), lang)]
-    if command == "alerts":
-        card = alerts(lang)
-        return [card] if card else [_text(WORDS[lang]["no_alert"], lang)]
+    if command:
+        return [_text(WORDS[lang][command], lang)]
     who = f"line:{source.get('userId') or chat_id(source)}"
     return [answer_message(ask(text[:500], who), board_url)]
