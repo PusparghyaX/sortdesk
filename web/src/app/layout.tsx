@@ -13,6 +13,7 @@ import { AppShell } from "@/components/shell/AppShell"
 import { AsOfProvider } from "@/lib/as-of"
 import { OverviewProvider } from "@/lib/use-overview"
 import { I18nProvider } from "@/lib/i18n"
+import { MeProvider } from "@/lib/me"
 import { layoutScript } from "@/lib/layout-script"
 
 export const metadata: Metadata = {
@@ -35,11 +36,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className="font-sans antialiased selection:bg-accent-100 selection:text-accent-950" suppressHydrationWarning>
         <ThemeProvider defaultTheme="dark" attribute="class">
           <I18nProvider>
-            <AsOfProvider>
-              <OverviewProvider>
-                <AppShell>{children}</AppShell>
-              </OverviewProvider>
-            </AsOfProvider>
+            <MeProvider>
+              <AsOfProvider>
+                <OverviewProvider>
+                  <AppShell>{children}</AppShell>
+                </OverviewProvider>
+              </AsOfProvider>
+            </MeProvider>
           </I18nProvider>
         </ThemeProvider>
       </body>

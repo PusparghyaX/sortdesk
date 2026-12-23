@@ -18,6 +18,7 @@ from pathlib import Path
 import psycopg
 import pytest
 import uvicorn
+from conftest import PASSWORD
 from langgraph.checkpoint.memory import InMemorySaver
 from playwright.sync_api import Page, expect, sync_playwright
 from sortdesk_app import api
@@ -570,3 +571,36 @@ def test_the_shift_is_handed_over_and_the_one_before_is_a_step_back(page):
     assert table.value.suggested_filename == "sortdesk-2026-12-13-0700.csv"
     page.get_by_role("button", name="กะถัดไป", exact=True).click()
     expect(page.get_by_label("บันทึกถึงกะถัดไป")).to_have_value("ช่อง 4 มีเสียงดัง", timeout=20_000)
+
+
+def test_two_people_at_one_hub_sign_in_and_see_the_same_order(browser, site, people, outbox, monkeypatch):
+    monkeypatch.setenv("SORTDESK_ACCESS", "members")
+
+    def enter(who):
+        page = browser.new_context().new_page()
+        page.goto(site)
+        page.get_by_label("ชื่อผู้ใช้").fill(f"{people}.{who}")
+        page.get_by_label("รหัสผ่าน").fill(PASSWORD)
+        expect(page.locator("#trips")).to_have_count(0)  # nothing of the floor before signing in
+        page.get_by_role("button", name="เข้าสู่ระบบ").click()
+        expect(page.locator("#agent-alert h2")).to_be_visible(timeout=20_000)
+        return page
+
+    lead = enter("lead")
+    truck = lead.locator("#trips").get_by_role("button", name=re.compile(r"จะตกรอบ \d")).first
+    truck.click(timeout=20_000)
+    lead.locator("#truck-orders").get_by_role("button", name="ขอเลื่อนรถ").click(timeout=20_000)
+    lead.locator("#ask-approval").get_by_role("button", name="ยืนยัน", exact=True).click(timeout=20_000)
+    expect(chat(lead)).to_contain_text("โดย สมชาย", timeout=20_000)
+
+    boss = enter("boss")
+    expect(boss.locator("#ordered")).to_contain_text("โดย สมชาย", timeout=20_000)
+    expect(boss.locator("#orders-effect")).to_contain_text(re.compile(r"[1-9]\d* ชิ้น"), timeout=20_000)
+    boss.get_by_role("button", name="บัญชีของ สมหญิง").click()
+    boss.get_by_role("link", name="ตั้งค่า").click()
+    expect(boss.locator("#people")).to_contain_text("สมชาย", timeout=20_000)
+    boss.get_by_role("button", name="บัญชีของ สมหญิง").click()
+    boss.get_by_role("button", name="ออกจากระบบ").click()
+    expect(boss.get_by_label("ชื่อผู้ใช้")).to_be_visible(timeout=20_000)
+    lead.context.close()
+    boss.context.close()

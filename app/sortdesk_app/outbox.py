@@ -6,7 +6,7 @@ pushes each to LINE and reports back with mark_sent(). It can only send what is 
 
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -27,7 +27,7 @@ def keep_minutes() -> int | None:
     return int(value) if value else None
 
 
-def _connect() -> psycopg.Connection[dict[str, Any]]:
+def connect() -> psycopg.Connection[dict[str, Any]]:
     return psycopg.Connection.connect(db.with_database(os.environ.get("OUTBOX_DSN", DEFAULT_DSN)), row_factory=dict_row)
 
 
@@ -44,7 +44,7 @@ def prune() -> int:
     """Remove the messages older than keep_minutes(). Does nothing when it is not set."""
     if keep_minutes() is None:
         return 0
-    with _connect() as conn:
+    with connect() as conn:
         return _prune(conn)
 
 
@@ -57,13 +57,29 @@ class Effect(TypedDict):
     seen: int  # confirmed moves of that shift that the suggestion had counted
 
 
+class Given(TypedDict):
+    """An order or a staffing plan as it was confirmed: what outcome.py needs to replay it."""
+
+    order: dict[str, Any] | None  # kind, trip_id, minutes, at
+    moves: dict[str, Any] | None  # moves, heads, queues, at
+
+
 class Stale(Exception):
     """Another move of the same shift was confirmed after this one was suggested."""
 
 
-def add(thread_id: str, message: str, effect: Effect | None = None, channel: str = "line") -> int:
-    """Queue one message. Queuing the same approval twice keeps the first row."""
-    with _connect() as conn:
+def add(
+    thread_id: str,
+    message: str,
+    effect: Effect | None = None,
+    channel: str = "line",
+    by: str | None = None,
+    given: Given | None = None,
+) -> int:
+    """Queue one message. Queuing the same approval twice keeps the first row.
+
+    `by` is the name of whoever confirmed it and `given` the order itself, for a database with accounts."""
+    with connect() as conn:
         if effect:
             # held to the end of the transaction, so two confirmations cannot both pass the count
             conn.execute("select pg_advisory_xact_lock(hashtext('app.outbox.moves'))")
@@ -89,10 +105,14 @@ def add(thread_id: str, message: str, effect: Effect | None = None, channel: str
                 raise Stale
             if starts_over:
                 conn.execute("delete from app.outbox where moves_until = %s and moves_from > %s", (until, since))
+        columns = ["thread_id", "channel", "message", "moves", "moves_from", "moves_until"]
+        values = [thread_id, channel, message, moves, since, until]
+        if by or given:
+            columns, values = [*columns, "ordered_by", "given"], [*values, by, Jsonb(given) if given else None]
         row = conn.execute(
-            "insert into app.outbox (thread_id, channel, message, moves, moves_from, moves_until) "
-            "values (%s, %s, %s, %s, %s, %s) returning outbox_id",
-            (thread_id, channel, message, moves, since, until),
+            f"insert into app.outbox ({', '.join(columns)}) values ({', '.join(['%s'] * len(values))}) "
+            "returning outbox_id",
+            values,
         ).fetchone()
         assert row is not None
         return int(row["outbox_id"])
@@ -112,7 +132,7 @@ class Unsent(TypedDict):
 
 def unsent(limit: int = 5) -> list[Unsent]:
     """Confirmed messages LINE has not had yet, oldest first. Older than SEND_WITHIN_HOURS is too late to send."""
-    with _connect() as conn:
+    with connect() as conn:
         rows = conn.execute(
             "select outbox_id, thread_id, message, approved_at from app.outbox "
             "where channel = 'line' and sent_at is null and approved_at > now() - make_interval(hours => %s) "
@@ -132,18 +152,34 @@ def unsent(limit: int = 5) -> list[Unsent]:
 
 def mark_sent(outbox_id: int) -> bool:
     """Record that LINE has the message. False when it was recorded before or is not there."""
-    with _connect() as conn:
+    with connect() as conn:
         cur = conn.execute(
             "update app.outbox set sent_at = now() where outbox_id = %s and sent_at is null", (outbox_id,)
         )
         return cur.rowcount == 1
 
 
+def given(as_of: datetime, hours: int = 12) -> list[Given]:
+    """The orders confirmed for a moment up to `as_of`, oldest first. Older ones no longer matter to a truck here."""
+    with connect() as conn:
+        rows = conn.execute(
+            "select given from ("
+            "  select outbox_id, given, "
+            "    (coalesce(given -> 'order', 'null') ->> 'at')::timestamptz as ordered, "
+            "    (coalesce(given -> 'moves', 'null') ->> 'at')::timestamptz as moved "
+            "  from app.outbox where given is not null"
+            ") g where coalesce(ordered, moved) between %s and %s order by outbox_id",
+            (as_of - timedelta(hours=hours), as_of),
+        ).fetchall()
+    return [r["given"] for r in rows]
+
+
 def recent(limit: int = 10) -> list[dict[str, Any]]:
     keep = keep_minutes()
-    with _connect() as conn:
+    with connect() as conn:
         return conn.execute(
-            "select outbox_id, channel, message, approved_at, sent_at from app.outbox "
+            "select outbox_id, channel, message, approved_at, sent_at, to_jsonb(o) ->> 'ordered_by' as ordered_by "
+            "from app.outbox o "
             "where %s::int is null or approved_at >= now() - make_interval(mins => %s::int) "
             "order by outbox_id desc limit %s",
             (keep, keep, limit),

@@ -193,6 +193,14 @@ on the floor, the next trucks that will miss parcels, who did not come in, what 
 kept on that computer. Earlier shifts are a step back. It prints on A4, copies as text and downloads as a CSV
 table with every truck. In the first hour of a shift it opens at the one that has just ended.
 
+## Signing in
+
+With accounts (`make account ARGS='somying --name "สมหญิง" --manager'`) an order carries the name of whoever
+confirmed it, on the desk and on the handover page. A manager names the hub and adds, closes or resets accounts
+under Settings; everyone changes their own password. The demo stays open to anyone. With
+`SORTDESK_ACCESS=members` nothing is shown before signing in, and an order counts for everyone at the hub.
+Without the tables of `db/init/03_accounts.sql` all of this is absent and the page works as before.
+
 ## The agent
 
 Put `GEMINI_API_KEY` and `SORTDESK_MODEL` in `.env` (see `.env.example`), then

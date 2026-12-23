@@ -14,3 +14,11 @@ grant select on all tables in schema kpi to agent_ro;
 grant usage on schema app to outbox_writer;
 grant select, insert, delete on app.outbox to outbox_writer;
 grant update (sent_at) on app.outbox to outbox_writer;
+
+-- the accounts, in a database that has them (db/init/03_accounts.sql)
+do $$ begin
+  if to_regclass('app.hub') is not null then
+    grant select, insert, update on app.account, app.hub to outbox_writer;
+    grant select, insert, delete on app.login to outbox_writer;
+  end if;
+end $$;

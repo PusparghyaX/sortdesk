@@ -6,7 +6,7 @@ LIVE_CLOCK = 2026-11-04T07:00/2026-11-18T07:00
 
 WEB = docker compose run --rm web
 
-.PHONY: web web-check build db data data-small data-demo data-live kpi app app-live demo demo-db demo-live demo-update down lint test check eval eval-causes eval-risk eval-planner
+.PHONY: web web-check build db data data-small data-demo data-live kpi app app-live demo demo-db demo-live demo-update demo-accounts demo-account account down lint test check eval eval-causes eval-risk eval-planner
 
 build:         ## the image with all Python dependencies
 	docker compose build dev
@@ -53,6 +53,16 @@ demo-db: db    ## copy the KPI data to the online demo's database (docs/deploy.m
 
 demo-live: db  ## add the round-the-clock days to the online demo, beside what is there
 	sh deploy/load-live-db.sh
+
+account: db    ## someone who may sign in here: make account ARGS='somchai --name "สมชาย" --manager'
+	cat db/init/03_accounts.sql | docker compose exec -T db psql -U postgres -d $(or $(SORTDESK_DATABASE),sortdesk) -v ON_ERROR_STOP=1 -q
+	docker compose run --rm -e SORTDESK_DATABASE dev python -m sortdesk_app.accounts add $(ARGS)
+
+demo-accounts: db  ## let people sign in on the online demo (adds three tables, docs/deploy.md)
+	sh deploy/add-accounts.sh
+
+demo-account:  ## the same as account, for the online demo, with OUTBOX_DSN from deploy/render.env
+	docker compose run --rm --env-from-file deploy/render.env -e SORTDESK_DATABASE=$(LIVE_DB) dev python -m sortdesk_app.accounts add $(ARGS)
 
 demo-update: db  ## add newer indexes and columns to a demo database without copying it again
 	sh deploy/update-demo-db.sh

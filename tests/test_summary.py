@@ -262,7 +262,7 @@ def test_on_the_demo_an_earlier_decision_replaces_the_later_ones(clean_up_moves,
     )
     add("replay-late", "20:56", 0)
     add("replay-early", "20:41", 0)
-    with outbox._connect() as c:
+    with outbox.connect() as c:
         left = c.execute("select thread_id from app.outbox where moves_until = %s", (until,)).fetchall()
     assert [r["thread_id"] for r in left] == ["replay-early"]
 

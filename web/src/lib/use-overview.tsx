@@ -5,7 +5,8 @@ import { api, type Overview, type Plan } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { useI18n } from "@/lib/i18n"
 import { clockMinutes, minutesBetween } from "@/lib/format"
-import { givenBy, read } from "@/lib/given"
+import { givenBy, NONE, read, share } from "@/lib/given"
+import { useMe } from "@/lib/me"
 import { withOutcome } from "@/lib/outcome"
 import { why } from "@/lib/why"
 import { OUTBOX_CHANGED } from "@/lib/events"
@@ -24,6 +25,7 @@ const Shared = createContext<Ctx | null>(null)
 export function OverviewProvider({ children }: { children: React.ReactNode }) {
   const { asOf } = useAsOf()
   const { t } = useI18n()
+  const shared = !!useMe().me?.required
   const [data, setData] = useState<Overview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -34,11 +36,14 @@ export function OverviewProvider({ children }: { children: React.ReactNode }) {
     let current = true
     const timer = setTimeout(() => {
       setLoading(true)
-      const given = givenBy(read(), `${asOf}:00+07:00`)
-      const any = given.orders.length + given.moves.length > 0
+      const own = givenBy(read(), `${asOf}:00+07:00`)
+      const any = shared || own.orders.length + own.moves.length > 0
       // without the estimate the page shows the figures as they are recorded
-      Promise.all([api.overview(asOf), any ? api.outcome(asOf, given).catch(() => null) : null])
-        .then(([d, out]) => (out ? withOutcome(d, out, given) : d))
+      Promise.all([api.overview(asOf), any ? api.outcome(asOf, shared ? NONE : own).catch(() => null) : null])
+        .then(([d, out]) => {
+          if (out?.given && current) share(out.given)
+          return out ? withOutcome(d, out, givenBy(out.given ?? own, `${asOf}:00+07:00`)) : d
+        })
         .then((d) => current && (setData(d), setError(null)))
         .catch((e: Error) => current && setError(why(e, t)))
         .finally(() => current && setLoading(false))
@@ -47,7 +52,7 @@ export function OverviewProvider({ children }: { children: React.ReactNode }) {
       current = false
       clearTimeout(timer)
     }
-  }, [asOf, version, t])
+  }, [asOf, version, t, shared])
 
   const [plan, setPlan] = useState<Plan | null>(null)
   const planned = useRef<{ at: string; version: number } | null>(null)

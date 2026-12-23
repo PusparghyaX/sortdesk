@@ -12,6 +12,7 @@ import { useAsOf } from "@/lib/as-of"
 import { clockMinutes, hhmm, localInput, num, shiftLocal } from "@/lib/format"
 import { asText, csv, FEW, lost, place, troubled } from "@/lib/handover"
 import { useI18n, type Key } from "@/lib/i18n"
+import { useMe } from "@/lib/me"
 import { useOutbox } from "@/lib/outbox"
 import { intoShift, shiftEnd, SHIFT_MIN, shiftName, shiftStart } from "@/lib/shift"
 import { cx, focusRing } from "@/lib/utils"
@@ -29,6 +30,7 @@ const every = (local: string) => shiftLocal(local, -(clockMinutes(local) % EVERY
 export function HandoverPage() {
   const { t, lang } = useI18n()
   const { asOf, range, dbError, live } = useAsOf()
+  const { me } = useMe()
   /** the end of the shift picked, null for the one that fits the time */
   const [picked, setPicked] = useState<string | null>(null)
   const [data, setData] = useState<Handover | null>(null)
@@ -59,7 +61,7 @@ export function HandoverPage() {
     <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-7 px-4 pb-12 pt-4 lg:px-7 lg:pt-5 print:max-w-none print:gap-5 print:p-0">
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <h1 className="text-xs leading-[18px] text-faint">{t("nav_handover")}</h1>
+          <h1 className="text-xs leading-[18px] text-faint">{[t("nav_handover"), me?.hub].filter(Boolean).join(" · ")}</h1>
           <div className="flex items-center gap-1">
             <p id="handover-shift" className="num text-[17px] font-semibold leading-7 text-ink">
               {end ? <ShiftLabel end={end} /> : "…"}
@@ -122,12 +124,13 @@ function StepButton({ label, children, ...rest }: { label: string } & React.Comp
 
 /** The orders confirmed in the shift shown, oldest first. */
 function useOrders(h: Handover, live: boolean): string[] {
+  const { t } = useI18n()
   const rows = useOutbox()
   return useMemo(() => {
     // with a fixed clock an order carries today's time, not the evening's, so they belong to the running shift
     const during = (at: string) => (live ? Date.parse(at) > Date.parse(h.summary.shift_start) && Date.parse(at) <= Date.parse(h.summary.shift_end) : !h.over)
-    return rows.filter((r) => during(r.approved_at)).map((r) => r.message).reverse()
-  }, [rows, h, live])
+    return rows.filter((r) => during(r.approved_at)).map((r) => (r.ordered_by ? `${r.message} (${t("sent_by", { name: r.ordered_by })})` : r.message)).reverse()
+  }, [rows, h, live, t])
 }
 
 const noteKey = (end: string) => `sortdesk.note.${end}`
