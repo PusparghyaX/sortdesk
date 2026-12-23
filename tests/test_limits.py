@@ -61,7 +61,6 @@ def test_over_the_limit_the_fixed_query_answers_with_a_note(monkeypatch):
     monkeypatch.setattr(api.db, "connect", lambda: FakeConn())
     monkeypatch.setattr(api.tools, "trips_by_risk", lambda conn, as_of, hours=3, limit=5: [TRIP])
     monkeypatch.setattr(api.tools, "confirmed_moves", lambda conn, as_of: [])
-    monkeypatch.setattr(api.tools, "confirmations", lambda conn, as_of: 0)
 
     def no_call(question, config):
         raise AssertionError("the model graph must not run over the limit")

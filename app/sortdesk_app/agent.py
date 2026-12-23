@@ -85,7 +85,7 @@ class Floor(TypedDict):
     queues: dict[str, int]
     heads: dict[str, int]  # with the confirmed moves already applied
     confirmed: list[Move]  # this shift's, in effect at as_of
-    seen: int  # how many confirmations the shift had, also for a later moment of it
+    seen: int  # how many confirmations that is
 
 
 class State(TypedDict, total=False):

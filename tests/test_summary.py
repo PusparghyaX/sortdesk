@@ -219,7 +219,10 @@ def test_confirmed_moves_are_listed_for_their_own_shift_only(conn, clean_up_move
 
 
 @pytest.mark.db
-def test_an_earlier_moment_can_be_decided_after_a_later_one(conn, clean_up_moves, monkeypatch):
+def test_on_the_demo_an_earlier_moment_can_be_decided_after_a_later_one(conn, clean_up_moves, monkeypatch):
+    # only the demo database lets the app delete, so this one connects as the loader
+    monkeypatch.setenv("OUTBOX_DSN", os.environ.get("SORTDESK_DSN", "postgresql://postgres:postgres@localhost:5432/sortdesk"))
+    monkeypatch.setenv("SORTDESK_OUTBOX_KEEP_MINUTES", "30")
     monkeypatch.setattr(api.tools, "queues", lambda c, at: {"unload": 0, "induct": 7000, "manual_sort": 0})
     monkeypatch.setattr(api.tools, "heads", lambda c, at: {"unload": 4, "induct": 3, "manual_sort": 2})
     due = {"cutoff": datetime(2031, 1, 5, 21, 40, tzinfo=BANGKOK), "waiting": 3500, "ahead": 7000}
@@ -244,7 +247,7 @@ def test_on_the_demo_an_earlier_decision_replaces_the_later_ones(clean_up_moves,
         name, "m", {"moves": [], "since": f"2031-01-05T{since}:00+07:00", "until": until, "seen": seen}
     )
     add("replay-late", "20:56", 0)
-    add("replay-early", "20:41", 1)
+    add("replay-early", "20:41", 0)
     with outbox._connect() as c:
         left = c.execute("select thread_id from app.outbox where moves_until = %s", (until,)).fetchall()
     assert [r["thread_id"] for r in left] == ["replay-early"]
