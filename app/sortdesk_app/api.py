@@ -127,8 +127,15 @@ def _staffing(as_of: datetime) -> Floor:
     with db.connect(as_of) as conn:
         queues = tools.queues(conn, as_of)
         heads, counted = _heads(conn, as_of)
+        own_data = tools.own_data(conn)
     confirmed = [m for moves in counted for m in moves]
-    return {"queues": queues, "heads": heads, "confirmed": confirmed, "seen": len(counted)}
+    return {
+        "queues": queues,
+        "heads": heads,
+        "confirmed": confirmed,
+        "seen": len(counted),
+        "own_data": own_data,
+    }
 
 
 def _outlook(as_of: datetime) -> Outlook:

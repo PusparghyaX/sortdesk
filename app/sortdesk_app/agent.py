@@ -18,7 +18,7 @@ import re
 import time
 from collections.abc import Callable
 from datetime import datetime
-from typing import Annotated, Any, TypedDict, cast
+from typing import Annotated, Any, NotRequired, TypedDict, cast
 from zoneinfo import ZoneInfo
 
 from langchain_core.runnables import RunnableConfig
@@ -89,6 +89,7 @@ class Floor(TypedDict):
     heads: dict[str, int]  # with the confirmed moves already applied
     confirmed: list[Move]  # this shift's, in effect at as_of
     seen: int  # how many confirmations that is
+    own_data: NotRequired[bool]  # a hub's own records, not the simulated hub
 
 
 class Said(TypedDict):
@@ -497,7 +498,8 @@ def _ask_model(state: State, model: Model, lookup: Lookup, staffing: Staffing) -
     trips = lookup(as_of, state["hours"], 60)  # every destination, so any truck can be asked about
     floor = staffing(as_of)
     lang = lang_of(state["question"])
-    trucks, stages = trucks_result(trips, state["hours"], lang), floor_result(floor["queues"], floor["heads"])
+    trucks = trucks_result(trips, state["hours"], lang)
+    stages = floor_result(floor["queues"], floor["heads"], floor.get("own_data", False))
     data = [for_model(trucks), stages]
     when = as_of.astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M")
     text = (
@@ -609,6 +611,42 @@ def off_topic(question: str, trips: list[TripRisk]) -> bool:
     return bool(WORDS.search(question))
 
 
+# the queue at a stage or the people in a role, which belong to the whole floor and to no truck
+ABOUT_FLOOR = re.compile(
+    r"คิว|รอขนลง|รอป้อน|รอคัดมือ|กี่คน|\bqueues?\b|to be unloaded|for unloading|for induct|how many people|how many staff",
+    re.IGNORECASE,
+)
+ABOUT_TRUCK = re.compile(r"รถ|คัน|เที่ยว|ย้าย|\btrucks?\b|\btrips?\b|\bmove\b", re.IGNORECASE)
+
+
+def about_floor(question: str, trips: list[TripRisk]) -> bool:
+    return bool(ABOUT_FLOOR.search(question)) and not (
+        ABOUT_TRUCK.search(question) or any(_names(question, t) for t in trips)
+    )
+
+
+def floor_answer(question: str, as_of: datetime, floor: Floor) -> Answer:
+    """The queues and the people of the whole center, without the model."""
+    lang = lang_of(question)
+    queues, heads = floor["queues"], floor["heads"]
+    total = sum(queues.values())
+    each = [
+        f"{ROLE_IN[lang][r]} {n:,}{'' if lang == 'en' else ' ชิ้น'} ({_people(heads.get(r, 0), lang)})"
+        for r, n in queues.items()
+    ]
+    if lang == "en":
+        text = f"At {_hhmm(as_of)} {total:,} parcels are waiting in the whole center: {', '.join(each)}."
+    else:
+        text = f"ณ {_hhmm(as_of)} ทั้งศูนย์มีของรอ {total:,} ชิ้น: {' '.join(each)}"
+    evidence = [floor_result(queues, {r: heads.get(r, 0) for r in queues})]
+    return {
+        **answer(question, as_of, []),
+        "text": text,
+        "source": "kpi.parcel_progress, kpi.staff_on_shift",
+        "numbers": trace(text, evidence, as_of, None, lang)[0],
+    }
+
+
 def _follows_up(state: State) -> bool:
     question = state["question"].strip()
     return bool(state.get("history") and len(question) <= FOLLOW_UP_LENGTH and FOLLOW_UP.search(question))
@@ -616,6 +654,8 @@ def _follows_up(state: State) -> bool:
 
 def _compose_trucks(state: State) -> State:
     as_of = datetime.fromisoformat(state["as_of"])
+    if "floor" in state and about_floor(state["question"], state["trips"]):
+        return {"answer": floor_answer(state["question"], as_of, state["floor"]), "draft": None}
     if not _follows_up(state) and off_topic(state["question"], state["trips"]):
         fixed = FIXED_REPLIES_EN if lang_of(state["question"]) == "en" else FIXED_REPLIES
         reply = answer(state["question"], as_of, [], hours=state["hours"])
@@ -775,6 +815,8 @@ def build_graph(
         # every destination, so any truck can be asked about
         trips = lookup(datetime.fromisoformat(state["as_of"]), state["hours"], 60)
         asked = state["question"]
+        if about_floor(asked, trips):
+            return {"trips": trips[:5], "floor": staffing(datetime.fromisoformat(state["as_of"]))}
         if not any(_names(asked, t) for t in trips) and ONE_TRUCK.search(asked):
             # it may ask about a truck that cuts off later; another truck's numbers would be a wrong answer
             later = lookup(datetime.fromisoformat(state["as_of"]), LATER_HOURS, 1000)
