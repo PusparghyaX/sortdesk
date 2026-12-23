@@ -52,7 +52,8 @@ def _lookup(as_of: datetime, hours: int, limit: int) -> list[tools.TripRisk]:
         trips = tools.trips_by_risk(conn, as_of, hours=hours, limit=limit)
         # a full truck whose parcels are all sorted has nothing else to explain
         behind = [t for t in trips if t.get("on_time") in ("late", "stopped", "tight") or _late_and_full(t)]
-        found = causes.causes_for(conn, as_of, [t["trip_id"] for t in behind])
+        moves = [m for confirmed in tools.confirmed_moves(conn, as_of) for m in confirmed]
+        found = causes.causes_for(conn, as_of, [t["trip_id"] for t in behind], after_moves({}, moves))
     for trip in behind:
         trip["causes"] = found[trip["trip_id"]]
     for trip in trips:
