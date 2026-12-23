@@ -110,7 +110,23 @@ class Reference:
     hub_route: dict[int, list[int]]  # hub index -> route ids
 
 
-def build_reference(rng: np.random.Generator) -> Reference:
+def _wave_shares(departures: list[int], hourly: list[float]) -> list[float]:
+    """Of a day's parcels, the share that comes in between one departure and the next."""
+    minute = np.repeat(np.array(hourly, float) / sum(hourly) / 60, 60)
+    since_midnight = [d % 1440 for d in departures]
+    order = sorted(since_midnight)
+    before = {t: order[k - 1] for k, t in enumerate(order)}
+    return [
+        float(np.roll(minute, -before[t])[: (t - before[t]) % 1440 or 1440].sum()) for t in since_midnight
+    ]
+
+
+def build_reference(
+    rng: np.random.Generator, waves: dict[str, tuple[int, ...]] | None = None, hourly: list[float] | None = None
+) -> Reference:
+    """`waves`: when trucks leave for each region, the main one first; without it, the evening departures
+    above. With waves, `hourly` (the share of parcels arriving in each hour) sizes each truck for what comes
+    in since the one before it."""
     hubs = []
     for i, (code, th, en, region, w) in enumerate(HUBS):
         hubs.append(dict(hub_id=i + 1, code=code, name_th=th, name_en=en, region=region, weight=w))
@@ -146,7 +162,10 @@ def build_reference(rng: np.random.Generator) -> Reference:
         times = [REGION_DEPART[h["region"]] + stagger]
         if h["region"] in SECOND_TRIP_REGIONS:
             times.append(SECOND_TRIP_REGIONS[h["region"]] + stagger)
-        for dep in times:
+        if waves:
+            times = [t + stagger for t in waves[h["region"]]]
+        shares = _wave_shares(times, hourly) if waves and hourly else [1 / len(times)] * len(times)
+        for dep, share in zip(times, shares):
             routes.append(
                 dict(
                     route_id=rid,
@@ -154,7 +173,7 @@ def build_reference(rng: np.random.Generator) -> Reference:
                     depart_min=dep,
                     cutoff_min=dep - CUTOFF_BEFORE_DEPART_MIN,
                     # sized for an ordinary day, so peak days overflow
-                    capacity=int(max(1500, round(100_000 * weights[i] / len(times) * 1.6, -2))),
+                    capacity=int(max(1500, round(100_000 * weights[i] * share * 1.6, -2))),
                 )
             )
             hub_route[i].append(rid)
