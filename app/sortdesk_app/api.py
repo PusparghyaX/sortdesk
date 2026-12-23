@@ -803,11 +803,12 @@ def _line_card(card: line.Card, lang: str, at: datetime) -> line.Message:
         risky = len(line.at_risk(_lookup(at, hours=3, limit=1000)))
         return line.report_message(report, BOARD_URL, {"to_sort": to_sort, "at_risk": risky})
     floor = _staffing(at)
+    plan = advise(floor["queues"], floor["heads"], at, _outlook(at))
     if card == "queue":
         with db.connect(at) as conn:
             waits = tools.waiting(conn, at)
-        return line.queue_message(floor, waits, at, BOARD_URL, lang)
-    return line.moves_message(advise(floor["queues"], floor["heads"], at, _outlook(at)), floor, at, BOARD_URL, lang)
+        return line.queue_message(floor, waits, plan, at, BOARD_URL, lang)
+    return line.moves_message(plan, floor, at, BOARD_URL, lang)
 
 
 def _line_reply(event: dict[str, Any]) -> list[line.Message]:

@@ -78,7 +78,6 @@ WORDS: dict[str, dict[str, str]] = {
         "pieces": "{0} ชิ้น",
         "queue_title": "คิวตอนนี้",
         "queue_nobody": "{0}มีของรอ แต่ไม่มีคนทำ",
-        "queue_fine": "ทุกจุดทำของที่รออยู่เสร็จได้ภายใน 1 ชม.",
         "queue_belt": "กำลังอยู่บนสายพาน",
         "queue_ready": "คัดแล้ว รอขึ้นรถ",
         "queue_ready_means": "รอรถตามรอบของตัวเอง",
@@ -148,7 +147,6 @@ WORDS: dict[str, dict[str, str]] = {
         "pieces": "{0}",
         "queue_title": "Queues now",
         "queue_nobody": "Nobody is working {0}, and parcels wait there",
-        "queue_fine": "Every stage clears within an hour",
         "queue_belt": "on the belt",
         "queue_ready": "sorted, waiting to load",
         "queue_ready_means": "each waits for its own truck",
@@ -450,8 +448,7 @@ def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | No
     words, role, until = WORDS[lang], ROLE_IN[lang], _hhmm(plan["until"].astimezone(BANGKOK))
     before, after = plan["missed_before"], plan["missed_after"]
     if not plan["moves"]:
-        said = words["moves_no_help"].format(f"{before:,}", until) if before else words["moves_on_time"].format(until)
-        body = [_title(words["moves_none"]), _t(said, color=MUTE, wrap=True)]
+        body = [_title(words["moves_none"]), _t(_no_moves(plan, words), color=MUTE, wrap=True)]
         return _card(body, words["moves_none"], lang, as_of, _to_board(board_url, words["open"]))
     title = words["moves_title"].format(sum(m["people"] for m in plan["moves"]))
     body = [
@@ -500,17 +497,30 @@ def _so_long(hours: float, words: Mapping[str, str]) -> str:
     return words["queue_hours"].format(hours)
 
 
-def queue_message(floor: Floor, waits: Waiting, as_of: datetime, board_url: str | None, lang: str = "th") -> Message:
-    """Every parcel in the hub by where it is now, so the rows add up to the shift card's total."""
+def _no_moves(plan: Plan, words: Mapping[str, str]) -> str:
+    """Why nobody needs to move: every truck is made, or moving people would not help."""
+    until = _hhmm(plan["until"].astimezone(BANGKOK))
+    if plan["missed_before"]:
+        return words["moves_no_help"].format(f"{plan['missed_before']:,}", until)
+    return words["moves_on_time"].format(until)
+
+
+def queue_message(
+    floor: Floor, waits: Waiting, plan: Plan, as_of: datetime, board_url: str | None, lang: str = "th"
+) -> Message:
+    """Every parcel in the hub by where it is now, so the rows add up to the shift card's total.
+
+    A long queue is not a reason to move people when every truck is still made, so whether the card
+    points to the moves is the planner's answer, the same one the moves card gives.
+    """
     words, role = WORDS[lang], ROLE_IN[lang]
     hours = {r: _hours(floor, r) for r in ROLES}
     empty = [r for r in ROLES if hours[r] == float("inf")]
-    behind = any(h > 1 for h in hours.values())
     body = [_title(words["queue_title"])]
     if empty:
         body.append(_t(words["queue_nobody"].format(role[empty[0]]), color=RED, wrap=True))
-    elif not behind:
-        body.append(_t(words["queue_fine"], color=MUTE, wrap=True))
+    elif not plan["moves"]:
+        body.append(_t(_no_moves(plan, words), color=MUTE, wrap=True))
     for r in ROLES:
         heads, timed = floor["heads"].get(r, 0), 0 < hours[r] < float("inf")
         people = words["queue_people"].format(heads)
@@ -529,7 +539,7 @@ def queue_message(floor: Floor, waits: Waiting, as_of: datetime, board_url: str 
     if any(0 < h < float("inf") for h in hours.values()):
         body += [_rule(), _t(words["queue_note"], "xxs", FAINT, wrap=True)]
     buttons = [
-        *([_button(_says(ASKS[lang]["moves"], words["who"]), main=True)] if behind else []),
+        *([_button(_says(ASKS[lang]["moves"], words["who"]), main=True)] if plan["moves"] else []),
         *_to_board(board_url, words["open"]),
     ]
     alt = ", ".join(f"{role[r]} {floor['queues'].get(r, 0):,}" for r in ROLES)
@@ -591,7 +601,8 @@ def report_message(report: Summary, board_url: str | None, right_now: RightNow |
     if report["full_trucks"]:
         body.append(_row("รถเต็ม ของขึ้นไม่หมด", f"{len(report['full_trucks'])} เที่ยว", RED))
     if report["staffing_gaps"]:
-        body.append(_row("คนมาไม่ครบ", "\n".join(report["staffing_gaps"])))
+        # who was moved in since is the next row's to say
+        body.append(_row("คนมาไม่ครบ", "\n".join(gap.split(" (")[0] for gap in report["staffing_gaps"])))
     if report["moves"]:
         body.append(_row("ย้ายคนไปแล้ว", list_moves(report["moves"], "th")))
     if late:
