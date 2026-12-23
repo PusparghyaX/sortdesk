@@ -41,7 +41,8 @@ function figures(d: Overview, t: ReturnType<typeof useI18n>["t"]) {
   const now = flow.at(-1) ?? { received: 0, sorted: 0, dispatched: 0, waiting: 0 }
   const before = flow.at(-1 - HOUR)
   const { forecast } = d.board
-  const over = forecast > 0 ? Math.round((now.received / forecast - 1) * 100) : null
+  // the plan is by the hour and parcels come by the truckload, so the first hour says nothing about the plan
+  const over = before && forecast > 0 ? Math.round((now.received / forecast - 1) * 100) : null
   const change = before ? now.waiting - before.waiting : 0
   const pace = sortPace(d.board)
   return [
