@@ -1,5 +1,7 @@
 """The one clock: recorded days played at the real time, and what is refused while it runs."""
 
+import json
+import re
 from datetime import datetime, timedelta
 from threading import Barrier, Thread
 
@@ -166,3 +168,16 @@ def test_a_named_database_replaces_only_the_database(monkeypatch):
         "dbname": "sortdesk_live",
         "sslmode": "require",
     }
+
+
+@pytest.mark.parametrize("card", ["risk", "moves", "queue", "shift"])
+def test_the_line_cards_show_the_same_floor_as_the_recorded_moment(playing, conn, monkeypatch, card):
+    """With the real dates on it: a card that reads the recorded dates would find an empty floor."""
+    real = clock.moment(clock.now())
+    shown = json.dumps(api._line_card(card, "th", real), ensure_ascii=False, default=str)
+    recorded = real - clock.shift(real)
+    monkeypatch.setenv("SORTDESK_CLOCK", recorded.isoformat())
+    then = json.dumps(api._line_card(card, "th", recorded), ensure_ascii=False, default=str)
+    assert re.sub(r"\d+", "", shown) == re.sub(r"\d+", "", then)
+    assert len(re.findall(r"\d+", shown)) == len(re.findall(r"\d+", then))
+    assert "2026-12" not in shown
