@@ -29,7 +29,7 @@ services:
       # a confirmed move lasts this long, then the floor is back to the data for the next visitor
       - key: SORTDESK_OUTBOX_KEEP_MINUTES
         value: "30"
-      # LINE calls /api/line/webhook with these two set (README, "LINE"); set in the dashboard
+      # LINE calls /api/line/webhook with these two set (docs/line.md); set in the dashboard
       - key: LINE_CHANNEL_SECRET
         sync: false
       - key: LINE_CHANNEL_ACCESS_TOKEN

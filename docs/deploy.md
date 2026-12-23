@@ -8,7 +8,7 @@ that need no card:
 | page and API | Render web service, Singapore, from `render.yaml` and `deploy/Dockerfile` | 512 MB, sleeps after 15 idle minutes, about a minute to wake |
 | database | Neon, Singapore | 1 GB per project, sleeps after 5 idle minutes |
 | model | Gemini, the key you already use | the free quota of that key |
-| LINE chat (optional) | the same Render service, at `/api/line/webhook` | LINE's free plan; replies are not counted |
+| LINE chat (optional) | the same Render service, at `/api/line/webhook` | LINE's free plan, 300 pushed messages a month; replies are not counted |
 
 Hugging Face Spaces was considered first, but users on its forum report that since July 2026
 new free accounts can host only static Spaces. Fly, Railway and Cloud Run want a card.
@@ -37,8 +37,9 @@ Over a model limit the question is still answered, from the fixed query, with a 
 why. The counts are kept in memory, so they start again when the service wakes; Gemini's
 own daily quota is the last limit, and the app already falls back when it runs out.
 Approved messages stay in the outbox table and are never sent, because anyone can press
-confirm on the demo. The LINE bot online only replies to people who write to it; its setup is
-in the README's LINE section.
+confirm on the demo. The LINE bot online replies to people who write to it, and sends
+alerts to one chat once `LINE_ALERT_TO` is set; its setup is
+in [line.md](line.md).
 
 ## Setting it up
 
