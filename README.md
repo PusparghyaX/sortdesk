@@ -308,14 +308,11 @@ Code and designs adapted from other projects are listed in
 The same agent answers in LINE, and LINE gets a card when trucks start to run late, the messages the
 lead confirms on the board and a report after each shift. On your machine n8n sits
 between them: it checks that each request really comes from LINE, asks sortdesk, and sends
-the answer back. The online demo does without n8n: sortdesk answers LINE itself, and
-a schedule on GitHub asks it every 20 minutes whether there is news.
+the answer back. The online demo has the chat only, and sortdesk answers LINE itself.
 
 ```
 online:  LINE ── POST /api/line/webhook ──▶ sortdesk ──▶ agent
                     checks x-line-signature, then replies through LINE's API
-         GitHub Actions, every 20 min ── POST /api/line/check ──▶ sortdesk
-                    └── push ──▶ the chat in LINE_ALERT_TO, only when something is new
 
 LINE ── webhook ──▶ n8n "sortdesk · LINE chat" ── POST /api/line/event ──▶ sortdesk ──▶ agent
                     checks x-line-signature                ◀── LINE messages
@@ -344,12 +341,6 @@ n8n "sortdesk · LINE shift report", after 07:00, 15:00 and 23:00 ── GET /ap
 - **Alerts.** Each truck at most once a day, between 08:00 and 22:00 Bangkok time, at most six
   pushes a day and 25 minutes apart, five trucks per card. LINE's free plan in Thailand
   includes 300 pushed messages a month; replies don't count.
-- **Alerts online.** [`line_push.py`](app/sortdesk_app/line_push.py) sends a card when trucks newly look
-  late or full (with the cause and who to move), when the sorter has stopped for 5 minutes and when it runs
-  again, and after each shift. At most six alerts and three reports a day, so one chat stays under 300 a
-  month; alerts only between 08:00 and 22:00. What was sent is kept in `app.outbox`, so nothing is sent
-  twice. The check can be up to 20 minutes behind, or more when GitHub is busy. It is off until
-  `LINE_ALERT_TO` is set, and moves confirmed on the public board are never pushed.
 - **Confirmed messages.** What the lead confirms on the board is pushed word for word within a
   minute, at most ten a day. n8n can only send rows of `app.outbox`. Each push carries the same retry
   key every time, so LINE drops a repeat if n8n stopped before marking the row as sent. A message
@@ -408,7 +399,6 @@ again after a restart.
 
 In the `sortdesk` service on Render, add `LINE_CHANNEL_SECRET` and `LINE_CHANNEL_ACCESS_TOKEN`
 to its Environment. The webhook is then at `/api/line/webhook`; without the two keys it answers 404.
-For the alerts, send the bot `ไอดี` and put the answer in `LINE_ALERT_TO`; take it away to stop them.
 LINE's Verify button gives up after a few seconds, so open the demo first if it is asleep. The first
 question after a quiet spell also waits about a minute for the service to wake.
 
