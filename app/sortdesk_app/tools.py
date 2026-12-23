@@ -233,6 +233,19 @@ select
 from p
 """
 
+
+class Waiting(TypedDict):
+    to_sort: int  # in the hub and not sorted yet: on inbound trucks, in a queue or on the belt
+    to_load: int  # sorted, waiting for a truck
+
+
+def waiting(conn: psycopg.Connection[Any], as_of: datetime) -> Waiting:
+    """What is in the hub at `as_of` (timezone-aware), before and after sorting."""
+    with conn.cursor() as cur:
+        cur.execute(BOARD_WAITING_SQL, {"at": as_of})
+        return cur.fetchone()  # type: ignore[return-value]
+
+
 # the forecast is per hour; the hour `as_of` falls in counts for the part of it that has gone
 BOARD_PLAN_SQL = """
 select
