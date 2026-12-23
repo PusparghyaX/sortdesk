@@ -13,6 +13,9 @@ const NAMED = 5
 export const lost = (x: HandoverTruck) => x.missed + x.left_behind
 export const place = (x: { destination: string; destination_en: string }, lang: Lang) => (lang === "th" ? x.destination : x.destination_en)
 
+/** The trucks still to go that will lose parcels. */
+export const risky = (h: Handover) => h.next_trucks.filter((x) => (x.will_miss ?? 0) >= FEW)
+
 /** The trucks the next lead should hear about, the one that lost most first. */
 export const troubled = (trucks: HandoverTruck[]) =>
   trucks.filter((x) => lost(x) >= FEW || x.late_minutes > 0).sort((a, b) => lost(b) - lost(a) || b.late_minutes - a.late_minutes)
@@ -44,7 +47,7 @@ export function csv(h: Handover, t: T, lang: Lang): string {
 
 export function asText(h: Handover, orders: string[], note: string, t: T, lang: Lang): string {
   const bad = h.trucks.filter((x) => x.missed >= FEW).sort((a, b) => b.missed - a.missed)
-  const next = h.next_trucks.filter((x) => (x.will_miss ?? 0) >= FEW).sort((a, b) => (b.will_miss ?? 0) - (a.will_miss ?? 0))
+  const next = risky(h).sort((a, b) => (b.will_miss ?? 0) - (a.will_miss ?? 0))
   const some = (words: string[]) => words.slice(0, NAMED).join(", ") + (words.length > NAMED ? ` ${t("ho_more", { n: words.length - NAMED })}` : "")
   const lines = [h.summary.text]
   if (bad.length) lines.push(`${t("ho_missed_h", { p: num(h.figures.missed), n: h.trucks.filter((x) => x.missed).length })}: ${some(bad.map((x) => `${place(x, lang)} ${num(x.missed)}`))}`)

@@ -54,7 +54,7 @@ export function Decide(p: {
 
   if (p.decided === "refused")
     return (
-      <div role="alert" className="flex items-center gap-3 rounded-xl bg-grid px-3.5 py-2.5 text-[13px] leading-5 text-ink">
+      <div role="alert" className="flex items-center gap-3 rounded-xl bg-raise px-3.5 py-2.5 text-[13px] leading-5 dark:bg-grid text-ink">
         <p className="min-w-0 flex-1">{p.refused}</p>
         <Button onClick={p.onAgain}>{t("plan_again")}</Button>
       </div>
@@ -68,7 +68,7 @@ export function Decide(p: {
     )
   if (p.decided)
     return (
-      <p className="flex items-start gap-2 rounded-xl bg-grid px-3.5 py-2.5 text-[13px] leading-5 text-ink">
+      <p className="flex items-start gap-2 rounded-xl bg-raise px-3.5 py-2.5 text-[13px] leading-5 dark:bg-grid text-ink">
         <X className="mt-0.5 size-4 shrink-0 text-faint" aria-hidden="true" />
         {p.decided === "cancelled" ? t("cancelled_msg") : p.decided}
       </p>
@@ -117,7 +117,7 @@ export function Sent({ id, message, className }: { id?: number; message: string;
   const { live } = useAsOf()
   const row = useOutbox().find((r) => r.outbox_id === id)
   return (
-    <div className={cx("num flex items-start gap-2.5 rounded-xl bg-grid px-3.5 py-2.5 text-[13px] leading-5", className)}>
+    <div className={cx("num flex items-start gap-2.5 rounded-xl bg-raise px-3.5 py-2.5 text-[13px] leading-5 dark:bg-grid", className)}>
       <Check className={cx("mt-0.5 size-4 shrink-0", row?.sent_at ? "text-good" : "text-faint")} aria-hidden="true" />
       <div className="min-w-0">
         <p role="status" className="text-ink">

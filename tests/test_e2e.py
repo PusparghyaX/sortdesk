@@ -556,6 +556,19 @@ def test_a_truck_on_the_floor_says_which_one_it_is(page):
     expect(tip).to_contain_text(leaving)
 
 
+def test_a_running_shift_speaks_only_for_the_trucks_that_left(page):
+    page.get_by_role("link", name="ส่งกะ").click()
+    report = page.locator("section[aria-labelledby=handover-head]")
+    expect(report).to_contain_text("กะยังไม่จบ", timeout=20_000)
+    expect(report).to_contain_text(re.compile(r"อีก \d+ คันข้างหน้าจะตกรอบราว [\d,]+ ชิ้น"))
+    expect(report).not_to_contain_text("ของไปกับรถครบทุกคัน")
+    # nothing lies ahead of a shift that is over
+    page.get_by_role("button", name="กะก่อนหน้า").click()
+    expect(page.locator("#handover-shift")).to_contain_text("กะเช้า")
+    expect(report).not_to_contain_text("กะยังไม่จบ", timeout=20_000)
+    expect(report).not_to_contain_text("คันข้างหน้า")
+
+
 def test_the_shift_is_handed_over_and_the_one_before_is_a_step_back(page):
     page.get_by_role("link", name="ส่งกะ").click()
     shift, figures = page.locator("#handover-shift"), page.locator("#handover-figures")

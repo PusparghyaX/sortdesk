@@ -80,8 +80,8 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
           onHover={(on) => setPreview(on ? plan.moves : null)}
         >
           <p>
-            {t("br_move_worth", { until: hhmm(plan.until) })} <s className="text-faint decoration-1">{num(plan.missed_before)}</s>{" "}
-            <strong className="font-semibold text-ink">{t("parcels_n", { n: num(plan.missed_after) })}</strong>
+            {t("br_move_worth", { until: hhmm(plan.until) })}{" "}
+            <strong className="font-semibold text-ink">{t("parcels_n", { n: num(plan.missed_before - plan.missed_after) })}</strong>
           </p>
           <Button className="mt-2.5 w-full" onClick={then(() => act("moves", localInput(plan.as_of)))}>
             {t("al_move")}

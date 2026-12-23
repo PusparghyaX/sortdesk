@@ -52,7 +52,7 @@ export function MovePlan({
           {saves && (
             <p className="mt-0.5 flex items-baseline gap-2">
               <span className="fig text-[34px] font-medium leading-10 text-ink">{num(missed_before - missed_after)}</span>
-              <span className="text-[13px] text-mute">{t("mp_of", { before: num(missed_before), after: num(missed_after) })}</span>
+              <span className="text-[13px] text-mute">{t("mp_of", { after: num(missed_after) })}</span>
             </p>
           )}
         </div>
