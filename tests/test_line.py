@@ -12,7 +12,7 @@ import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from sortdesk_app import api, line, line_webhook, outbox, tools
+from sortdesk_app import api, line, line_menu, line_webhook, outbox, tools
 from sortdesk_app.agent import BANGKOK
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -54,7 +54,7 @@ def text_event(text, source=None, mention=None):
 
 class Recorder:
     def __init__(self):
-        self.asked = []
+        self.asked, self.shown = [], []
 
     def ask(self, question, who):
         self.asked.append((question, who))
@@ -66,11 +66,12 @@ class Recorder:
             "draft": None,
         }
 
-    def alerts(self, lang):
-        return line.alert_message([LATE], AS_OF, BOARD, lang)
+    def cards(self, card, lang):
+        self.shown.append((card, lang))
+        return line.risk_message([LATE], AS_OF, BOARD, lang)
 
     def reply(self, event):
-        return line.messages_for(event, self.ask, self.alerts, BOARD)
+        return line.messages_for(event, self.ask, self.cards, BOARD)
 
 
 GROUP = {"type": "group", "groupId": "C9", "userId": "U1"}
@@ -78,11 +79,11 @@ GROUP = {"type": "group", "groupId": "C9", "userId": "U1"}
 
 def test_a_question_in_a_one_to_one_chat_gets_a_card_with_its_sources():
     bot = Recorder()
-    [card] = bot.reply(text_event("รถคันไหนเสี่ยง"))
-    assert bot.asked == [("รถคันไหนเสี่ยง", "line:U1")]
+    [card] = bot.reply(text_event("รถคันไหนเสี่ยงบ้างคืนนี้"))
+    assert bot.asked == [("รถคันไหนเสี่ยงบ้างคืนนี้", "line:U1")]
     assert card["type"] == "flex" and card["altText"].startswith("รถไปเชียงใหม่")
     body = str(card["contents"]["body"])
-    assert "ที่มาของตัวเลข" in body and "kpi.truck.cutoff" in body and "ณ 20:40 น." in body
+    assert "ดูจาก ตารางรถ" in body and "20:40 น." in body
     assert card["contents"]["footer"]["contents"][0]["action"]["uri"] == BOARD
     assert len(card["quickReply"]["items"]) == 4
 
@@ -96,20 +97,20 @@ def test_the_team_talking_in_a_group_gets_no_reply():
 def test_a_tag_in_a_group_is_cut_out_of_the_question():
     bot = Recorder()
     tag = [{"index": 0, "length": 9, "userId": "Ubot", "isSelf": True}]
-    bot.reply(text_event("@sortdesk รถคันไหนเสี่ยง", GROUP, tag))
-    assert bot.asked == [("รถคันไหนเสี่ยง", "line:U1")]
+    bot.reply(text_event("@sortdesk รถคันไหนเสี่ยงบ้างคืนนี้", GROUP, tag))
+    assert bot.asked == [("รถคันไหนเสี่ยงบ้างคืนนี้", "line:U1")]
 
 
 def test_a_tag_of_someone_else_is_not_a_question_for_the_bot():
     bot = Recorder()
     other = [{"index": 0, "length": 4, "userId": "U2"}]
-    assert bot.reply(text_event("@Pim รถคันไหนเสี่ยง", GROUP, other)) == []
+    assert bot.reply(text_event("@Pim รถคันไหนเสี่ยงบ้างคืนนี้", GROUP, other)) == []
 
 
 def test_a_slash_in_a_group_reaches_the_bot():
     bot = Recorder()
-    bot.reply(text_event("/รถคันไหนเสี่ยง", GROUP))
-    assert bot.asked == [("รถคันไหนเสี่ยง", "line:U1")]
+    bot.reply(text_event("/รถคันไหนเสี่ยงบ้างคืนนี้", GROUP))
+    assert bot.asked == [("รถคันไหนเสี่ยงบ้างคืนนี้", "line:U1")]
 
 
 @pytest.mark.parametrize(
@@ -122,7 +123,7 @@ def test_a_slash_in_a_group_reaches_the_bot():
 )
 def test_id_tells_where_alerts_for_this_chat_go(text, source, expect):
     [reply] = Recorder().reply(text_event(text, source))
-    assert expect in reply["text"] and "LINE_ALERT_TO" in reply["text"]
+    assert expect in reply["text"]
 
 
 def test_help_answers_in_the_language_asked():
@@ -131,13 +132,27 @@ def test_help_answers_in_the_language_asked():
     assert "ข้อมูลจำลอง" in th["text"] and "simulated data" in en["text"]
 
 
-def test_alerts_on_demand_show_the_card_or_say_nothing_is_late():
+@pytest.mark.parametrize("lang", ["th", "en"])
+def test_every_button_opens_its_own_card_without_asking_the_model(lang):
     bot = Recorder()
-    [card] = bot.reply(text_event("แจ้งเตือน"))
-    assert card["altText"] == "รถที่พัสดุน่าจะตกรอบ: เชียงใหม่ 21:05"
-    bot.alerts = lambda lang: None
-    [none] = bot.reply(text_event("alerts"))
-    assert none["text"] == line.WORDS["en"]["no_alert"]
+    for ask in line.ASKS[lang].values():
+        bot.reply(text_event(ask))
+    assert bot.shown == [(card, lang) for card in line.ASKS[lang]] and bot.asked == []
+
+
+def test_the_old_word_for_alerts_still_works_and_a_longer_question_is_a_question():
+    bot = Recorder()
+    bot.reply(text_event("ตอนนี้เป็นยังไงบ้าง?"))
+    bot.reply(text_event("แจ้งเตือน"))
+    bot.reply(text_event("ควรย้ายใครไปขนลง"))
+    assert bot.shown == [("risk", "th")] * 2 and bot.asked == [("ควรย้ายใครไปขนลง", "line:U1")]
+
+
+def test_a_greeting_and_a_thank_you_are_answered_without_the_model():
+    bot = Recorder()
+    assert bot.reply(text_event("สวัสดีครับ"))[0]["text"] == line.WORDS["th"]["help"]
+    assert bot.reply(text_event("ขอบคุณครับ"))[0]["text"] == line.WORDS["th"]["thanks"]
+    assert bot.asked == []
 
 
 def test_a_sticker_gets_a_note_in_a_chat_and_nothing_in_a_group():
@@ -146,8 +161,8 @@ def test_a_sticker_gets_a_note_in_a_chat_and_nothing_in_a_group():
     assert Recorder().reply({**sticker, "source": GROUP}) == []
 
 
-def test_a_new_friend_gets_the_help_and_a_new_group_a_greeting():
-    assert "ข้อมูลจำลอง" in Recorder().reply({"type": "follow", "replyToken": "r", "source": {}})[0]["text"]
+def test_line_greets_a_new_friend_itself_and_the_bot_greets_a_new_group():
+    assert Recorder().reply({"type": "follow", "replyToken": "r", "source": {}}) == []
     assert "sortdesk" in Recorder().reply({"type": "join", "replyToken": "r", "source": GROUP})[0]["text"]
 
 
@@ -163,22 +178,68 @@ def test_only_late_and_stopped_trucks_are_pushed():
 def test_one_alert_card_lists_every_truck():
     card = line.alert_message([LATE, STOPPED], AS_OF, BOARD)
     body = str(card["contents"]["body"])
-    assert "เชียงใหม่" in body and "ตัดรอบ 21:05" in body and "คาดว่าคัดเสร็จ 22:19" in body
+    assert "เชียงใหม่" in body and "ตัดรอบ 21:05" in body and "ช้ากว่ารอบ 1 ชม. 14 นาที" in body
     assert "รอคัด 1,259 ชิ้น" in body and "สายพานหยุด" in body
-    assert card["altText"] == "รถที่พัสดุน่าจะตกรอบ: เชียงใหม่ 21:05, ขอนแก่น 21:05"
+    assert card["altText"] == "2 คันน่าจะไม่ทันรอบ: เชียงใหม่ 21:05, ขอนแก่น 21:05"
     en = line.alert_message([LATE], AS_OF, None, "en")
-    assert "Chiang Mai" in str(en["contents"]["body"]) and "footer" not in en["contents"]
+    assert "Chiang Mai" in str(en["contents"]["body"]) and "uri" not in str(en["contents"])
+
+
+def test_an_answer_says_what_it_was_read_from_in_plain_words():
+    read = [
+        {"value": "21:05", "source": "kpi.truck.cutoff · รถไปเชียงใหม่"},
+        {"value": "4", "source": "kpi.staff_on_shift, kpi.planned_staff (สาเหตุ short_staffed)"},
+        {"value": "6", "source": "kpi.staff_on_shift"},
+    ]
+    card = str(line.answer_message({**Recorder().ask("ถาม", "w"), "numbers": read}, BOARD))
+    assert "ดูจาก ตารางรถ, คนที่เข้ากะ, แผนกำลังคน" in card and "kpi." not in card
+
+
+def test_with_no_truck_at_risk_the_card_says_so_and_which_leave_next():
+    tight = {**FINE, "trip_id": 701, "hub_th": "ตรัง", "on_time": "tight", "waiting_sort": 40}
+    done = {**FINE, "trip_id": 702, "hub_th": "กระบี่", "on_time": "done", "waiting_sort": 0}
+    card = line.risk_message([tight, FINE, done], AS_OF, BOARD)
+    body = str(card["contents"]["body"])
+    assert card["altText"] == "ยังไม่มีรถที่น่าจะไม่ทันรอบ"
+    assert "21:05  ภูเก็ต" in body and "เฉียดรอบ รอคัด 40" in body and "คัดครบแล้ว" in body
+    assert "ไม่มีรถตัดรอบใน 3 ชั่วโมงข้างหน้า" in str(line.risk_message([], AS_OF, BOARD))
+
+
+PLAN = {
+    "moves": [
+        {"from_role": "unload", "to_role": "induct", "people": 2, "hours_before": 1.0, "hours_after": 0.7},
+    ],
+    "steps": [],
+    "missed_before": 2270,
+    "missed_after": 1629,
+    "until": datetime(2026, 12, 13, 23, 0, tzinfo=BANGKOK),
+}
+
+
+def test_the_moves_card_says_who_what_it_saves_and_that_nothing_is_ordered():
+    card = str(line.moves_message(PLAN, AS_OF, BOARD))
+    assert "ควรย้าย 2 คนตอนนี้" in card and "ขนลง → ป้อนสายพาน" in card and "2,270 → 1,629 ชิ้น" in card
+    assert "ยังไม่ได้สั่งย้าย" in card
+    stuck = str(line.moves_message({**PLAN, "moves": [], "missed_after": 2270}, AS_OF, BOARD))
+    assert "ยังไม่ต้องย้ายใคร" in stuck and "2,270" in stuck
+    calm = str(line.moves_message({**PLAN, "moves": [], "missed_before": 0, "missed_after": 0}, AS_OF, BOARD))
+    assert "ทันรถทุกคันถึง 23:00" in calm
+
+
+def test_the_queue_card_names_the_slowest_stage():
+    heads = {"unload": 10, "induct": 4, "manual_sort": 2}
+    floor = {"queues": {"unload": 31365, "induct": 7096, "manual_sort": 4}, "heads": heads, "confirmed": [], "seen": 0}
+    card = str(line.queue_message(floor, AS_OF, BOARD))
+    assert "ขนลงช้าสุด ใช้เวลาอีกราว 4.2 ชม." in card and "7,096 ชิ้น · 4 คน" in card
+    idle = {**floor, "heads": {**heads, "unload": 0}}
+    assert "ขนลงมีของรอ แต่ไม่มีคนทำ" in str(line.queue_message(idle, AS_OF, BOARD))
+    calm = {**floor, "queues": {"unload": 0, "induct": 10, "manual_sort": 0}}
+    assert "ทุกจุดเคลียร์ได้ภายใน 1 ชม." in str(line.queue_message(calm, AS_OF, BOARD))
 
 
 def test_cards_stay_within_line_limits():
-    long = {
-        **Recorder().ask("ถาม", "w"),
-        "text": "ก" * 6000,
-        "numbers": [{"value": str(i), "source": "s"} for i in range(9)],
-    }
-    card = line.answer_message(long, BOARD)
+    card = line.answer_message({**Recorder().ask("ถาม", "w"), "text": "ก" * 6000}, BOARD)
     assert len(card["altText"]) <= 400
-    assert "และอีก 3 รายการบนบอร์ด" in str(card["contents"]["body"])
     assert all(len(i["action"]["label"]) <= 20 for i in card["quickReply"]["items"])
 
 
@@ -220,9 +281,9 @@ def test_a_line_question_is_answered_and_counted_for_that_line_user(client, monk
         return {"answer": {**Recorder().ask(question, visitor)}, "draft": "ย้ายคน 2 คน"}, "t"
 
     monkeypatch.setattr(api, "_run_ask", fake_run)
-    r = client.post("/api/line/event", json={"event": text_event("รถคันไหนเสี่ยง")}, headers=AUTH)
+    r = client.post("/api/line/event", json={"event": text_event("รถคันไหนเสี่ยงบ้างคืนนี้")}, headers=AUTH)
     assert r.status_code == 200
-    assert asked == [("รถคันไหนเสี่ยง", AS_OF, "line:U1")]
+    assert asked == [("รถคันไหนเสี่ยงบ้างคืนนี้", AS_OF, "line:U1")]
     assert r.json()["messages"][0]["altText"] == "รถไปเชียงใหม่เสี่ยงที่สุด ตัดรอบ 21:05"
 
 
@@ -251,7 +312,9 @@ def test_an_alert_gives_the_first_cause_the_data_shows():
     }
     absent = {**stop, "code": "short_staffed", "facts": {"role": "induct", "present": 4, "planned": 6}}
     card = str(line.alert_message([{**LATE, "causes": [stop, absent]}], AS_OF, BOARD))
-    assert "สาเหตุ: ซอร์เตอร์หยุดตั้งแต่ 19:55" in card and "4 จาก 6" not in card
+    assert "ซอร์เตอร์หยุดตั้งแต่ 19:55" in card and "4 จาก 6" not in card
+    both = [{**LATE, "causes": [absent]}, {**STOPPED, "causes": [absent]}]
+    assert str(line.alert_message(both, AS_OF, BOARD)).count("4 จาก 6") == 1  # a shared reason is said once
 
 
 @pytest.fixture
@@ -279,7 +342,7 @@ def webhook(client, monkeypatch):
 
 
 def test_the_webhook_replies_to_a_question(webhook):
-    assert webhook(text_event("รถคันไหนเสี่ยง")).status_code == 200
+    assert webhook(text_event("รถคันไหนเสี่ยงบ้างคืนนี้")).status_code == 200
     [typing, reply] = webhook.sent
     assert typing[0] == "https://api.line.me/v2/bot/chat/loading/start" and typing[1]["chatId"] == "U1"
     url, body, auth = reply
@@ -380,10 +443,12 @@ def test_the_shift_report_is_one_card_within_lines_limits():
     card = line.report_message(REPORT, BOARD)
     body = str(card["contents"]["body"])
     assert "สรุปกะ 15:00–23:00" in body and "70,123 ชิ้น" in body and "7 เที่ยว" in body
-    assert "คัดมือ → ป้อนสายพาน 1 คน" in body and "ข้อมูลจำลอง" in body
+    assert "คัดมือ → ป้อนสายพาน 1 คน" in body
     assert "ปลายทาง4" in body and "ปลายทาง5" not in body and "และอีก 2 คัน" in body
     assert "ข้อมูลที่มีไม่ได้บอกสาเหตุ" in body  # a late truck without a cause says so
     assert len(card["altText"]) <= 400
+    running = {**REPORT, "as_of": AS_OF}
+    assert "กะ 15:00–23:00 ถึงตอนนี้" in line.report_message(running, BOARD)["altText"]
     quiet = str(line.report_message({**REPORT, "late_trucks": [], "moves": [], "staffing_gaps": []}, None)["contents"])
     assert quiet.count("ไม่มี") == 2 and "คนน้อยกว่าแผน" not in quiet
 
@@ -446,3 +511,80 @@ def test_the_report_is_about_the_last_shift_that_ended(client, monkeypatch):
     assert "สรุปกะ 15:00–23:00" in got.json()["messages"][0]["altText"]
     monkeypatch.setattr(api, "now", lambda: datetime(2026, 12, 1, 22, 59, tzinfo=BANGKOK))
     assert client.get("/api/line/summary", headers=AUTH).json()["shift_end"] == "2026-12-01T15:00:00+07:00"
+
+
+class FakeLine:
+    """LINE's rich menu endpoints, as far as line_menu uses them."""
+
+    def __init__(self):
+        self.menus, self.pictures, self.default, self.calls = {}, {}, None, []
+
+    def __call__(self, request):
+        path, method = request.url.path.removeprefix("/v2/bot"), request.method
+        self.calls.append((method, path))
+        if path == "/richmenu/list":
+            return httpx.Response(200, json={"richmenus": [{"richMenuId": i, **m} for i, m in self.menus.items()]})
+        if path == "/user/all/richmenu":
+            return httpx.Response(200, json={"richMenuId": self.default}) if self.default else httpx.Response(404)
+        if path == "/richmenu":
+            made = f"m{len(self.calls)}"
+            self.menus[made] = json.loads(request.content)
+            return httpx.Response(200, json={"richMenuId": made})
+        which = path.split("/")[-2] if path.endswith("/content") else path.split("/")[-1]
+        if path.endswith("/content"):
+            assert request.url.host == "api-data.line.me"
+            self.pictures[which] = request.content
+        elif method == "DELETE":
+            del self.menus[which]
+        else:
+            assert which in self.pictures  # LINE refuses a default menu that has no picture
+            self.default = which
+        return httpx.Response(200, json={})
+
+
+@pytest.fixture
+def rich_menus(monkeypatch):
+    fake, real = FakeLine(), httpx.Client
+    monkeypatch.delenv("LINE_API_URL", raising=False)
+    monkeypatch.setattr(line_menu.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(fake), **kw))
+    return fake
+
+
+def test_the_menu_is_set_once_and_replaced_when_it_changes(rich_menus):
+    rich_menus.menus["other"] = {"name": "made by hand"}
+    assert line_menu.ensure("t", BOARD) is True
+    first = rich_menus.default
+    rich_menus.calls.clear()
+    assert line_menu.ensure("t", BOARD) is False
+    assert all(method == "GET" for method, _ in rich_menus.calls)
+    assert line_menu.ensure("t", "https://elsewhere.example") is True
+    assert set(rich_menus.menus) == {"other", rich_menus.default} and rich_menus.default != first
+
+
+def test_the_menus_tiles_cover_the_picture_and_say_what_the_bot_knows():
+    made, head = line_menu.menu(BOARD), line_menu.PICTURE.read_bytes()
+    assert (int.from_bytes(head[16:20]), int.from_bytes(head[20:24])) == (made["size"]["width"], made["size"]["height"])
+    assert len(head) <= 1_000_000 and len(made["chatBarText"]) <= 14
+    boxes = [a["bounds"] for a in made["areas"]]
+    assert sum(b["width"] * b["height"] for b in boxes) == line_menu.WIDTH * line_menu.HEIGHT
+    said = [a["action"]["text"] for a in made["areas"] if a["action"]["type"] == "message"]
+    assert said == list(line.ASKS["th"].values())
+    assert all(any(text in known for known in line.CARDS.values()) for text in said)
+
+
+def test_a_menu_line_refuses_does_not_stop_the_app(monkeypatch):
+    real = httpx.Client
+    refuse = httpx.MockTransport(lambda request: httpx.Response(401, json={"message": "no"}))
+    monkeypatch.setattr(line_menu.httpx, "Client", lambda **kw: real(transport=refuse, **kw))
+    line_menu.ensure_quietly("t", BOARD)
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("card", list(line.CARDS))
+def test_every_card_can_be_made_from_the_real_tables(card):
+    try:
+        made = api._line_card(card, "th", datetime(2026, 12, 1, 20, 40, tzinfo=BANGKOK))
+    except psycopg.Error as exc:
+        pytest.skip(f"no database with the KPI models: {type(exc).__name__}")
+    assert made["type"] == "flex" and "20:40" in str(made["contents"]["body"])
+    json.dumps(made)  # goes to LINE as it is
