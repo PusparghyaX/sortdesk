@@ -84,6 +84,24 @@ in the README's LINE section.
 
 4. Open the service's address and check that `/api/clock` shows the time it is in Bangkok.
 
+## Signing in
+
+The demo is open: anyone looks and orders without an account, and nothing about that changes when there are
+accounts. To let people sign in, so that an order carries their name:
+
+```bash
+make demo-accounts
+make demo-account ARGS='somying --name "สมหญิง" --manager'
+```
+
+The first adds three tables and two columns to the `app` schema of `sortdesk_live` and touches nothing that is
+there. The second asks for a password; a manager adds everyone else on the page, under Settings. Until the
+tables exist the page offers no signing in. Copying the data again with `SORTDESK_REPLACE=yes` drops the accounts.
+
+A hub that uses sortdesk for real sets `SORTDESK_ACCESS=members`: the API then answers only someone who is
+signed in, and an order counts for everyone at the hub instead of only on the page that gave it. Take
+`SORTDESK_OUTBOX_KEEP_MINUTES` out there too, or the orders are forgotten after half an hour.
+
 ## The clock
 
 `SORTDESK_CLOCK` in `render.yaml` holds the two recorded weeks that play at the real time, over and over

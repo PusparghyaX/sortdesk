@@ -1,7 +1,6 @@
-"use client"
-
-// What the lead has confirmed in this browser: the orders for trucks and the moves of people. Kept apart from
-// the conversations, so closing one does not take back what was ordered in it.
+// What has been confirmed: the orders for trucks and the moves of people. On the open demo they are this
+// browser's own; where members sign in they are the whole hub's and come from the server. Kept apart from the
+// conversations, so closing one does not take back what was ordered in it.
 import { useSyncExternalStore } from "react"
 import type { Move, OrderKind } from "@/lib/api"
 
@@ -10,13 +9,14 @@ export type MovesGiven = { moves: Move[]; heads: Record<string, number>; queues:
 export type Given = { orders: OrderGiven[]; moves: MovesGiven[] }
 
 const STORE = "sortdesk.given"
-const NONE: Given = { orders: [], moves: [] }
+export const NONE: Given = { orders: [], moves: [] }
 /** nothing ordered this long before the moment shown still matters to a truck at the hub */
 const MATTERS_MS = 12 * 3600000
 const MOST_ORDERS = 40
 const MOST_MOVES = 10
 
 let now: Given | null = null
+let shared = false
 const listeners = new Set<() => void>()
 
 export function read(): Given {
@@ -29,10 +29,18 @@ export function read(): Given {
   return now
 }
 
+/** The hub's orders, from the server, in place of this browser's own. */
+export function share(all: Given) {
+  if (now && JSON.stringify(now) === JSON.stringify(all)) return
+  shared = true
+  now = all
+  listeners.forEach((f) => f())
+}
+
 function write(next: Given) {
   now = { orders: next.orders.slice(-MOST_ORDERS), moves: next.moves.slice(-MOST_MOVES) }
   try {
-    localStorage.setItem(STORE, JSON.stringify(now))
+    if (!shared) localStorage.setItem(STORE, JSON.stringify(now))
   } catch {}
   listeners.forEach((f) => f())
 }

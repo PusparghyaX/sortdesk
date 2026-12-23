@@ -6,7 +6,7 @@
 # The data can also come from a file, so that a computer with little free space needs neither the simulation
 # nor a local copy (about 32 MB instead of 2 GB): sh deploy/load-live-db.sh sortdesk_live.dump
 # The file is made by: pg_dump -d sortdesk_live -n kpi -n app --no-owner --no-privileges \
-#   --exclude-table-data=app.outbox -Fc -f sortdesk_live.dump
+#   --exclude-table-data='app.*' -Fc -f sortdesk_live.dump
 #
 # The app uses it once SORTDESK_DATABASE=sortdesk_live is set (render.yaml); taking that line out goes back.
 # It refuses to touch a sortdesk_live that already has trucks, unless SORTDESK_REPLACE=yes.
@@ -31,7 +31,7 @@ esac
 db="docker compose exec -T db"
 dump() {
   if [ -n "$file" ]; then cat "$file"; else
-    $db pg_dump -U postgres -d "$name" -n kpi -n app --no-owner --no-privileges --exclude-table-data=app.outbox -Fc
+    $db pg_dump -U postgres -d "$name" -n kpi -n app --no-owner --no-privileges --exclude-table-data='app.*' -Fc
   fi
 }
 if [ -n "$file" ]; then

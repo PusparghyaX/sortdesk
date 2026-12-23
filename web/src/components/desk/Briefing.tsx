@@ -5,20 +5,22 @@
 // a conversation starts, and at the top of the page on a phone.
 import { ArrowRight } from "lucide-react"
 import { usePathname, useRouter } from "next/navigation"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Button } from "@/components/Button"
 import { useAgent } from "@/components/AgentChat"
 import { Sent } from "@/components/Decide"
 import { Mascot } from "@/components/Mascot"
 import { behind, span, stake } from "@/components/board/shared"
-import type { Trip } from "@/lib/api"
+import { api, type ShiftNote, type Trip } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { briefing, isCalm, type Briefing as Found } from "@/lib/briefing"
 import { useDeskUi } from "@/lib/desk-ui"
 import { hhmm, minutesBetween, num, localInput } from "@/lib/format"
 import { duration, useI18n, type Key } from "@/lib/i18n"
 import { useLayout } from "@/lib/layout"
+import { useMe } from "@/lib/me"
 import { saved } from "@/lib/outcome"
+import { shiftEnd, shiftStart } from "@/lib/shift"
 import { useChoices } from "@/lib/use-choices"
 import { useOutbox } from "@/lib/outbox"
 import { useOverview } from "@/lib/use-overview"
@@ -159,6 +161,7 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
         </div>
       </div>
 
+      <FromLastShift />
       <ol aria-label={t("br_list")} className="mt-4 flex flex-col divide-y divide-line">
         {todo.map((x) => x.item)}
         {b.doors && (
@@ -179,6 +182,42 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
         {calm && nextIn && <Item title={t(minutesBetween(nextIn.planned_arrival, data.as_of) > 0 ? "br_next_in_late" : "br_next_in", { at: hhmm(nextIn.planned_arrival), n: num(nextIn.parcel_count) })} />}
       </ol>
       <Ordered />
+    </section>
+  )
+}
+
+/** What the lead before wrote, until somebody on this shift says it is read. */
+function FromLastShift() {
+  const { t } = useI18n()
+  const { asOf } = useAsOf()
+  const { me } = useMe()
+  const end = me?.required && asOf ? shiftStart(shiftEnd(asOf)) : ""
+  const [note, setNote] = useState<ShiftNote | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!end) return
+    let current = true
+    const look = () => api.note(end).then((n) => current && setNote(n), () => {})
+    void look()
+    // the lead before may still be writing when this shift begins
+    const timer = setInterval(look, 60_000)
+    return () => {
+      current = false
+      clearInterval(timer)
+    }
+  }, [end])
+  if (!end || !note?.note.trim() || note.read_by || note.written_by === me?.user?.name || localInput(note.shift_end) !== end) return null
+  const done = () => {
+    setBusy(true)
+    api.readNote(end, note.written_at).then(setNote, () => {}).finally(() => setBusy(false))
+  }
+  return (
+    <section id="from-last-shift" className="mt-4 rounded-xl bg-raise px-3.5 py-3 text-[13px] leading-5">
+      <h3 className="text-sm font-medium leading-[22px] text-ink">{t("br_note", { name: note.written_by })}</h3>
+      <p className="mt-0.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-mute">{note.note.trim()}</p>
+      <Button variant="secondary" className="mt-2.5" disabled={busy} onClick={done}>
+        {t("br_note_ok")}
+      </Button>
     </section>
   )
 }

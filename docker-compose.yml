@@ -68,6 +68,8 @@ services:
       # what time it is on the floor (app/sortdesk_app/clock.py); empty is the recorded evening of 13 Dec
       SORTDESK_CLOCK: ${SORTDESK_CLOCK:-}
       SORTDESK_DATABASE: ${SORTDESK_DATABASE:-}
+      # open: anyone looks and orders; members: nothing is shown before signing in (accounts.py)
+      SORTDESK_ACCESS: ${SORTDESK_ACCESS:-}
       SORTDESK_PUBLIC_URL: ${SORTDESK_PUBLIC_URL:-}
     command: uvicorn sortdesk_app.api:app --host 0.0.0.0 --port 8000 --reload --reload-dir app
     ports:

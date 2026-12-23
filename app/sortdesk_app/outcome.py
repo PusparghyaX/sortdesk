@@ -17,8 +17,8 @@ from typing import Any
 import psycopg
 from typing_extensions import TypedDict
 
-from . import desk, tools
-from .planner import DOCK_RATE, RATE, SORTER_RATE, Move, after_moves, shift_end
+from . import desk, planner, tools
+from .planner import RATE, Move, after_moves, shift_end
 
 
 class Ordered(TypedDict):
@@ -90,8 +90,8 @@ group by 1
 def _per_min(heads: dict[str, int], queues: dict[str, int]) -> float:
     """What the line can sort in a minute: the belt's speed, or the docks' when nothing waits at the belt."""
     belt = heads.get("induct", 0) * RATE["induct"]
-    docks = heads.get("unload", 0) // 2 * DOCK_RATE
-    return min(SORTER_RATE, belt if queues.get("induct", 0) > belt / 12 else min(belt, docks)) / 60
+    docks = heads.get("unload", 0) // 2 * planner.DOCK_RATE
+    return min(planner.SORTER_RATE, belt if queues.get("induct", 0) > belt / 12 else min(belt, docks)) / 60
 
 
 def boost(m: Moved) -> Boost:
@@ -108,6 +108,7 @@ def estimate(
 ) -> Outcome:
     """The trucks still at the hub as the orders should leave them, for the orders given by `as_of`."""
     ordered = [o for o in ordered if o["at"] <= as_of]
+    tools.use_hub(conn)
     boosts = [b for b in map(boost, (m for m in moved if m["at"] <= as_of)) if b["per_min"] > 0]
     if not ordered and not boosts:
         return {"trucks": [], "boosts": []}

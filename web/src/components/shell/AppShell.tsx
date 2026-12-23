@@ -9,6 +9,7 @@ import { usePathname } from "next/navigation"
 import { useEffect } from "react"
 import { AgentChat, AgentProvider, AgentTitle } from "@/components/AgentChat"
 import { Drawer, DrawerBody, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/Drawer"
+import { AccountMenu } from "@/components/account/AccountMenu"
 import { Logo } from "@/components/Logo"
 import { Mascot } from "@/components/Mascot"
 import { Tooltip } from "@/components/Tooltip"
@@ -89,6 +90,7 @@ function TitleBar() {
       <span className="flex-1" />
       <LangSwitch className="text-xs max-lg:hidden" />
       <ThemeButton className="max-lg:hidden" />
+      <AccountMenu className="max-lg:hidden" />
       <button type="button" aria-label={t("agent_open")} className={cx(iconButton, "lg:hidden")} onClick={() => setSheet("chat")}>
         <Mascot className="size-8" />
       </button>
@@ -135,7 +137,10 @@ function Sheets() {
                 <DataStatus />
                 <div className="flex items-center justify-between">
                   <LangSwitch />
-                  <ThemeButton />
+                  <span className="flex items-center gap-1">
+                    <ThemeButton />
+                    <AccountMenu onGo={() => setSheet(null)} />
+                  </span>
                 </div>
               </div>
             </div>

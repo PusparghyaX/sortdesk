@@ -32,7 +32,7 @@ direct=$(printf '%s' "$url" | sed -E 's#-pooler\.#.#')
 
 echo "Copying the kpi and app schemas ($trucks trucks) to the demo database..."
 $db pg_dump -U postgres -d sortdesk -n kpi -n app --no-owner --no-privileges \
-  --exclude-table-data=app.outbox -Fc |
+  --exclude-table-data='app.*' -Fc |
   $db pg_restore -d "$direct" --no-owner --no-privileges --clean --if-exists --single-transaction
 
 password() { $db sh -c 'head -c 24 /dev/urandom | od -An -tx1 | tr -d " \n"'; }

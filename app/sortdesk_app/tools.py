@@ -9,6 +9,7 @@ from typing import Any, NotRequired
 import psycopg
 from typing_extensions import TypedDict
 
+from . import planner
 from .causes import Cause
 from .planner import MAX_STEPS, STEP_MIN, Move, Outlook, shift_end
 
@@ -741,8 +742,24 @@ select 1 from kpi.sorter_outage where state = 'slow' and start_ts <= %(as_of)s a
 """
 
 
+_hub_asked = False
+
+
+def use_hub(conn: psycopg.Connection[Any]) -> None:
+    """Before anything is planned: the rates and stations of the hub in the database, if its own files brought
+    them (hubdata.py). Asked once, so the app starts again after a load."""
+    global _hub_asked
+    if _hub_asked:
+        return
+    with conn.cursor() as cur:
+        if cur.execute("select 1 where to_regclass('kpi.hub_setting') is not null").fetchone():
+            planner.use({r["setting"]: r["value"] for r in cur.execute("select setting, value from kpi.hub_setting")})
+    _hub_asked = True
+
+
 def outlook(conn: psycopg.Connection[Any], as_of: datetime) -> Outlook:
     """What the staffing plan looks ahead to: the trucks to make, the parcels expected and the sorter."""
+    use_hub(conn)
     every = sorted(trips_at_risk(conn, as_of, limit=1000), key=lambda t: t["cutoff"])
     trips = [t for t in every if t["waiting_sort"]]
     ahead = queue_ahead(conn, as_of, [t["trip_id"] for t in trips])
