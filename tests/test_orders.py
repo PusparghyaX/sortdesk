@@ -193,7 +193,7 @@ def test_what_will_miss_the_truck_is_part_of_what_waits():
         pytest.skip(f"no loaded database: {type(exc).__name__}")
     with conn:
         some = 0
-        for back in range(3, 48, 5):
+        for back in range(48):  # some hours are calm, in the light weeks of CI nearly all of them
             trips = tools.trips_by_risk(conn, last - timedelta(hours=back), hours=6, limit=1000)
             for t in trips:
                 miss = t.get("will_miss")

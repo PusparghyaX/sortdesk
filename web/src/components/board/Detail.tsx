@@ -115,10 +115,12 @@ function Orders({ trip, asOf }: { trip: Trip; asOf: string }) {
   const { order, ordered } = useAgent()
   const given = ordered.get(trip.trip_id)
   const { showChat } = useLayout()
-  const got = useChoices(trip.trip_id, asOf)
+  const all = useChoices(trip.trip_id, asOf)
+  // what was ordered is not offered again, and an extra truck leaves nothing to order
+  const got = given?.includes("extra") ? [] : all && all.filter((c) => !given?.includes(c.kind))
   return (
     <div id="truck-orders" className="mt-4" aria-busy={!got}>
-      <h4 className="text-[12px] leading-[18px] text-mute">{given ? t("od_given", { what: t(`od_${given}`) }) : t("od_title")}</h4>
+      <h4 className="text-[12px] leading-[18px] text-mute">{given ? t("od_given", { what: given.map((k) => t(`od_${k}`)).join(", ") }) : t("od_title")}</h4>
       {!got ? (
         <div aria-hidden="true" className="mt-1.5 flex flex-col gap-1.5">
           {[0, 1, 2].map((i) => (
@@ -126,7 +128,7 @@ function Orders({ trip, asOf }: { trip: Trip; asOf: string }) {
           ))}
         </div>
       ) : got.length === 0 ? (
-        <p className="mt-0.5 text-[13px] leading-5 text-mute">{t("od_none")}</p>
+        !given && <p className="mt-0.5 text-[13px] leading-5 text-mute">{t("od_none")}</p>
       ) : (
         <ul className="mt-1.5 flex flex-col gap-1.5">
           {got.map((c, i) => (
@@ -146,7 +148,7 @@ function Orders({ trip, asOf }: { trip: Trip; asOf: string }) {
                   {t(`od_${c.kind}`)}
                   {c.kind === "hold" && ` ${t("od_min", { n: c.minutes })}`}
                 </span>
-                <span className={cx("font-normal", (i > 0 || given) && "text-mute")}>{!c.known ? t("od_unknown_short") : c.after ? t("od_left", { n: num(c.after) }) : t("od_left_none")}</span>
+                <span className={cx("font-normal", (i > 0 || given) && "text-mute")}>{given ? "" : !c.known ? t("od_unknown_short") : c.after ? t("od_left", { n: num(c.after) }) : t("od_left_none")}</span>
               </Close>
             </li>
           ))}
@@ -167,8 +169,10 @@ export function TripDetail({ trip: x, asOf, onAsk }: { trip: Trip; asOf: string;
   const miss = x.on_time === "late" ? Math.min(x.waiting_sort, stake(x)) : 0
   const bad = x.on_time === "late" || x.on_time === "full"
 
+  const out = x.outcome
   let say: string
-  if (x.on_time === "full") say = t("board_full_say")
+  if (out) say = out.after === null ? t("out_unknown") : t("out_say", { before: num(out.before ?? x.waiting_sort), after: num(out.after) })
+  else if (x.on_time === "full") say = t("board_full_say")
   else if (x.on_time === "stopped") say = t("board_cant_tell")
   else if (x.sorted_by) {
     const d = behind(x)
@@ -198,7 +202,7 @@ export function TripDetail({ trip: x, asOf, onAsk }: { trip: Trip; asOf: string;
       notch={x.on_time === "full" ? x.capacity : undefined}
     >
       {x.on_time !== "ok" && x.on_time !== "done" && <Causes tripId={x.trip_id} asOf={asOf} />}
-      {stake(x) > 0 && <Orders trip={x} asOf={asOf} />}
+      {(stake(x) > 0 || out) && <Orders trip={x} asOf={asOf} />}
       <Close
         onClick={() => onAsk(state ? t("board_q_why", { hub, at, state: t(state) }) : t("board_q_will", { hub, at }))}
         className={cx("-mx-1.5 mt-3 h-8 self-start rounded-md px-1.5 text-[13px] font-medium text-mute transition-colors duration-[120ms] hover:bg-hover hover:text-ink max-md:h-[44px]", focusRing)}

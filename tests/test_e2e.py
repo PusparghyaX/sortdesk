@@ -461,9 +461,13 @@ def test_an_order_is_given_from_the_truck_and_shown_as_ordered(page, outbox):
     approval.get_by_role("button", name="ยืนยัน", exact=True).click()
     expect(chat(page)).to_contain_text("ยืนยันแล้ว")
     assert outbox.queued() == 1 and outbox.moves() == []
+    # the board, its total and the assistant go on with what the order should bring
+    ask(page, "รถไปไหนเสี่ยงสุด")
+    expect(chat(page)).to_contain_text("ยังไม่รวมผลที่คาดจากคำสั่งที่ยืนยันแล้ว", timeout=20_000)
 
     page.reload()  # the page opens at how things stand now, with what has been ordered
     expect(page.locator("#ordered")).to_contain_text("ออกไป 30 นาที", timeout=20_000)
+    expect(page.locator("#orders-effect")).to_contain_text(re.compile(r"[1-9]\d* ชิ้น"), timeout=20_000)
     expect(page.locator("#agent-alert")).to_be_visible()
 
 
@@ -471,8 +475,8 @@ def test_an_order_and_what_to_do_first_are_asked_for_in_words(page, outbox):
     truck = page.locator("#trips").get_by_role("button", name=re.compile(r"จะตกรอบ \d")).first
     expect(truck).to_be_visible(timeout=20_000)
     hub = truck.get_attribute("aria-label").split(",")[0]
-    ask(page, f"เร่งคัดของ{hub}ให้หน่อย")
-    expect(page.locator("#ask-approval")).to_contain_text(f"ขอเร่งคัดของรถไป{hub}", timeout=20_000)
+    ask(page, f"เลื่อนรถไป{hub} 20 นาที")  # a later cut-off helps any truck; sorting it first may not
+    expect(page.locator("#ask-approval")).to_contain_text(f"ขอเลื่อนรถไป{hub}", timeout=20_000)
     ask(page, "ตอนนี้ต้องทำอะไรก่อน")
     expect(page.locator("#chat-briefing")).to_contain_text("จะตกรอบราว")
     assert outbox.queued() == 0

@@ -1,5 +1,7 @@
 // Shapes of what the FastAPI app returns (app/sortdesk_app/api.py, summary.py).
 
+import type { Given } from "@/lib/given";
+
 export type Trip = {
   trip_id: number;
   hub_en: string;
@@ -17,6 +19,8 @@ export type Trip = {
   /** null-ish when the database has no truck capacity */
   capacity?: number;
   left_behind?: number;
+  /** parcels that would miss it without and with the orders confirmed here (lib/outcome.ts) */
+  outcome?: { before: number | null; after: number | null };
 };
 export type OnTime = "late" | "tight" | "ok" | "done" | "short" | "stopped" | "full";
 
@@ -80,6 +84,11 @@ type OrderAsk = { kind: OrderKind; trip_id: number; as_of: string; minutes: numb
 /** What was on screen when the lead decided, so that a server that restarted can work it out again. */
 export type Seen = { draft: string; as_of: string; lang: "th" | "en"; order?: OrderAsk };
 export type Said = { question: string; answer: string };
+/** How the confirmed orders should leave the trucks still here: an estimate (outcome.py). */
+export type Outcome = {
+  trucks: { trip_id: number; cutoff: string; missed: number | null }[];
+  boosts: { at: string; until: string; per_min: number }[];
+};
 export type Clock = { now: string; live: boolean; first: string; last: string };
 
 export type LateTruck = {
@@ -144,6 +153,7 @@ export const api = {
   clock: () => call<Clock>("/api/clock"),
   ask: (question: string, as_of: string, history: Said[]) => call<Answer>("/api/ask", post({ question, as_of, history })),
   order: (ask: OrderAsk) => call<OrderReply>("/api/orders", post(ask)),
+  outcome: (as_of: string, given: Given) => call<Outcome>("/api/outcome", post({ as_of, ...given })),
   choices: (trip_id: number, as_of: string) => call<OrderChoice[]>(`/api/trucks/${trip_id}/orders?as_of=${encodeURIComponent(as_of)}`),
   moves: (as_of: string, lang: "th" | "en") => call<Moves>("/api/moves", post({ as_of, lang })),
   plan: (as_of: string) => call<Plan>(`/api/plan?as_of=${encodeURIComponent(as_of)}`),
@@ -174,6 +184,8 @@ export type Board = {
   waiting_yesterday: number
   planned_heads: Record<string, number>
   outages: Outage[]
+  /** parcels a minute the people moved here should add (lib/outcome.ts) */
+  boost?: number
   /** events of the shift to the second: [seconds after the shift start, count] */
   ticks: Record<"arrive" | "unload" | "induct" | "sort" | "depart", [number, number][]>
   /** waiting to be sorted every 5 minutes through the whole of the same shift yesterday */

@@ -22,6 +22,7 @@ import { useDeskUi } from "@/lib/desk-ui"
 import { clockMinutes, hhmm, localInput, num } from "@/lib/format"
 import { useI18n, type Key, type Lang } from "@/lib/i18n"
 import { HOLD, intent } from "@/lib/intent"
+import { giveMoves, giveOrder, givenBy, useGiven } from "@/lib/given"
 import { useLayout, useWide } from "@/lib/layout"
 import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
@@ -41,6 +42,8 @@ type Turn = {
   order?: OrderReply
   /** how the shift stood when "what first" was asked */
   stood?: string
+  /** orders counted on the page when it was asked: the answer itself reads the recorded floor */
+  plain?: boolean
   lang?: Lang
   error?: string
   /** what the lead decided on the draft, once they have, and the message it became */
@@ -59,7 +62,7 @@ type Agent = {
   /** `at` is the moment to ask about, when it is not the one on the clock */
   act: (kind: "moves" | "summary", at?: string) => void
   /** what has been confirmed for each truck in this browser */
-  ordered: Map<number, OrderKind>
+  ordered: Map<number, OrderKind[]>
   order: (kind: OrderKind, trip: Trip, minutes?: number, text?: string) => void
   /** works the order of a turn out again, for now or for another number of minutes */
   redo: (turn: Turn, minutes?: number) => void
@@ -122,12 +125,13 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
     reading && open && asked.current.has(open.id) && (open.status === "loading" || (!!draft && !open.decided && !isOld(draft, asOf))) ? open.id : null
   useEffect(() => setHold(!!waits), [waits, setHold])
 
+  const counts = useRef(false)
   const start = useCallback(
     (kind: Kind, q: string, title: string, at = asOf, wish?: OrderFor) => {
       const tid = uid()
       asked.current.add(tid)
       const now = kind === "first" // the briefing is already on the page
-      const turn: Turn = { id: tid, kind, q, lang, wish, status: now ? "done" : "loading" }
+      const turn: Turn = { id: tid, kind, q, lang, wish, plain: kind !== "first" && counts.current, status: now ? "done" : "loading" }
       if (now && found) turn.stood = t("first_old", { at: at.slice(11, 16), what: headline(found, t) })
       const history = before(sessions.find((s) => s.id === activeId) ?? null)
       let sid = activeId
@@ -149,10 +153,16 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
     [activeId, sessions, asOf, found, patch, lang, t],
   )
 
-  const ordered = useMemo(
-    () => new Map(sessions.flatMap((s) => s.turns).flatMap((x) => (x.order && x.decided === "confirmed" ? [[x.order.order.trip_id, x.order.order.kind] as const] : []))),
-    [sessions],
-  )
+  const given = useGiven()
+  const counted = useMemo(() => givenBy(given, asOf ? `${asOf}:00+07:00` : ""), [given, asOf])
+  useEffect(() => {
+    counts.current = counted.orders.length + counted.moves.length > 0
+  }, [counted])
+  const ordered = useMemo(() => {
+    const by = new Map<number, OrderKind[]>()
+    for (const o of counted.orders) by.set(o.trip_id, [...(by.get(o.trip_id) ?? []), o.kind])
+    return by
+  }, [counted])
   const order: Agent["order"] = (kind, trip, minutes = HOLD, text) => {
     const q = text ?? t(`od_q_${kind}`, { hub: lang === "th" ? trip.hub_th : trip.hub_en, at: hhmm(trip.cutoff) })
     start("order", q, short(q), asOf, { kind, trip_id: trip.trip_id, minutes })
@@ -194,8 +204,16 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       ),
     decide: (turnId, decision, outboxId) => {
       if (active) patch(active.id, turnId, { decided: decision, outboxId })
-      const moves = active?.turns.find((x) => x.id === turnId)?.moves?.moves
-      if (decision === "confirmed" && moves) setSettled({ moves, on: data })
+      const turn = active?.turns.find((x) => x.id === turnId)
+      if (decision === "confirmed" && turn?.moves) {
+        const { moves, heads, queues, as_of } = turn.moves
+        setSettled({ moves, on: data })
+        giveMoves({ moves, heads, queues, at: as_of })
+      }
+      if (decision === "confirmed" && turn?.order) {
+        const { kind, trip_id, minutes, as_of } = turn.order.order
+        giveOrder({ kind, trip_id, minutes, at: as_of })
+      }
       window.dispatchEvent(new Event(OUTBOX_CHANGED))
     },
   }
@@ -434,6 +452,7 @@ function TurnView({ turn }: { turn: Turn }) {
       ) : turn.summary ? (
         <SummaryReport s={turn.summary} />
       ) : null}
+      {turn.plain && turn.status === "done" && a?.kind !== "out_of_scope" && <p className="-mt-2 text-xs leading-[18px] text-faint">{t("out_plain")}</p>}
     </div>
   )
 }

@@ -10,7 +10,7 @@ const LOOK_BACK = 15 * 60
  */
 export function sortPace(board: Board): { perMin: number; down: boolean } {
   const down = board.outages.some((o) => o.ongoing && o.state === "down")
-  return { perMin: ratePerMin(board, "sort"), down }
+  return { perMin: ratePerMin(board, "sort") + (down ? 0 : (board.boost ?? 0)), down }
 }
 
 /** Parcels per minute through one stage over the last 15 minutes the sorter was running. */

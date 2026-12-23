@@ -17,6 +17,7 @@ import { useDeskUi } from "@/lib/desk-ui"
 import { hhmm, minutesBetween, num, localInput } from "@/lib/format"
 import { duration, useI18n, type Key } from "@/lib/i18n"
 import { useLayout } from "@/lib/layout"
+import { saved } from "@/lib/outcome"
 import { useChoices } from "@/lib/use-choices"
 import { useOutbox } from "@/lib/outbox"
 import { useOverview } from "@/lib/use-overview"
@@ -184,11 +185,18 @@ const FEW_ROWS = 3
 function Ordered() {
   const { t } = useI18n()
   const rows = useOutbox()
+  const { data } = useOverview()
+  const got = data ? saved(data) : 0
   const [all, setAll] = useState(false)
-  if (!rows.length) return null
+  if (!rows.length && !got) return null
   return (
     <section id="ordered" className="border-t border-line pt-3.5">
       <h3 className="text-sm font-medium leading-[22px] text-ink">{t("sent_title")}</h3>
+      {got > 0 && (
+        <p id="orders-effect" className="num text-[13px] leading-5 text-mute">
+          {t("out_saved")} <strong className="font-semibold text-ink">{t("parcels_n", { n: num(got) })}</strong>
+        </p>
+      )}
       <ul className="mt-1.5 flex flex-col gap-2">
         {rows.slice(0, all ? undefined : FEW_ROWS).map((r) => (
           <li key={r.outbox_id}>

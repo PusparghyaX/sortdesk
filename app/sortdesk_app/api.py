@@ -24,7 +24,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StrictBool
 
-from . import causes, clock, db, desk, limits, line, line_webhook, orders, outbox, summary, tools
+from . import causes, clock, db, desk, limits, line, line_webhook, orders, outbox, outcome, summary, tools
 from .agent import Floor, Said, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
 from .planner import Move, Outlook, Step, after_moves, plan
@@ -392,6 +392,43 @@ def moves(req: MovesRequest) -> MovesResponse:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     _keep(thread_id, waits=bool(state.get("draft")))
     return MovesResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
+
+
+class OrderGiven(BaseModel):
+    kind: orders.OrderKind
+    trip_id: int
+    minutes: int = Field(default=0, ge=0, le=60)
+    at: AsOf
+
+
+class MovesGiven(BaseModel):
+    moves: list[Move] = Field(max_length=12)
+    heads: dict[str, int]
+    queues: dict[str, int]
+    at: AsOf
+
+
+class OutcomeRequest(BaseModel):
+    as_of: AsOf
+    orders: list[OrderGiven] = Field(default=[], max_length=40)
+    moves: list[MovesGiven] = Field(default=[], max_length=10)
+
+
+@app.post("/api/outcome")
+def what_orders_do(req: OutcomeRequest) -> outcome.Outcome:
+    """How the trucks should stand at `as_of` after the orders one page has confirmed: an estimate, not a record."""
+    at = clock.moment(req.as_of)
+    ordered: list[outcome.Ordered] = [
+        {"kind": o.kind, "trip_id": o.trip_id, "minutes": o.minutes, "at": clock.moment(o.at)} for o in req.orders
+    ]
+    moved: list[outcome.Moved] = [
+        {"moves": m.moves, "heads": m.heads, "queues": m.queues, "at": clock.moment(m.at)} for m in req.moves
+    ]
+    try:
+        with db.connect(at) as conn:
+            return outcome.estimate(conn, at, ordered, moved)
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 
 
 def _waits(thread_id: str) -> bool:
