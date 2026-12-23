@@ -86,7 +86,7 @@ export function Transport({ summary }: { summary?: Summary }) {
 
 export function TimePicker({ summary }: { summary?: Summary }) {
   const { t, lang } = useI18n()
-  const { asOf, setAsOf, range } = useAsOf()
+  const { asOf, setAsOf, range, setPlaying } = useAsOf()
   const ready = asOf.length === 16
   const [day, time] = ready ? asOf.split("T") : ["", "--:--"]
   const [draft, setDraft] = useState(time)
@@ -104,8 +104,9 @@ export function TimePicker({ summary }: { summary?: Summary }) {
   }
   const go = (minutes: number) => ready && setAsOf(shiftLocal(asOf, minutes))
 
+  // the clock stops while a time is picked, and stays there: played on, it would leave the moment just chosen
   return (
-    <Popover>
+    <Popover onOpenChange={(open) => open && setPlaying(false)}>
       <PopoverTrigger asChild>
         <button
           type="button"

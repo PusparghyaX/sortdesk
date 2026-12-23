@@ -8,6 +8,16 @@ import { headsAfter, shown, type FloorState, type FloorTruck } from "./model"
 import { PALETTE, type Palette, type Theme } from "./palette"
 
 export type Anchor = { x: number; y: number }
+/** Slower than this is not motion any more; this many in a row is the machine, not a moment's work on the page. */
+const LATE_MS = 80
+const LATE_FRAMES = 12
+const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render/i
+
+function rendererName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  const info = gl.getExtension("WEBGL_debug_renderer_info")
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+}
+
 type Options = { onHover: (s: Station | null) => void; onSelect: (s: Station | null) => void; onLost: () => void; reduced: boolean }
 
 /** one drawn parcel or cage stands for this many real ones */
@@ -205,6 +215,9 @@ export class FloorEngine {
   private raf = 0
   private last = 0
   private cost = 0
+  /** frames in a row that came late, and what has been given up for speed: 1 the double resolution, 2 the motion */
+  private late = 0
+  private saving = 0
   private stale = true
   private dead = false
   private fade = new THREE.Color()
@@ -214,8 +227,10 @@ export class FloorEngine {
 
   constructor(private canvas: HTMLCanvasElement, private opt: Options) {
     this.gl = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" })
-    this.gl.setPixelRatio(Math.min(2, window.devicePixelRatio || 1))
+    this.gl.setPixelRatio(this.sharpness())
     this.gl.setClearColor(0x000000, 0)
+    // drawn by the processor, with no graphics card: a still picture that follows the numbers, and the page stays quick
+    if (SOFTWARE.test(rendererName(this.gl.getContext()))) this.save(2)
     this.gl.shadowMap.enabled = true
     this.gl.shadowMap.type = THREE.PCFShadowMap
     this.gl.shadowMap.autoUpdate = false
@@ -276,7 +291,7 @@ export class FloorEngine {
     this.w = w
     this.h = h
     this.inset = inset
-    this.gl.setPixelRatio(Math.min(2, window.devicePixelRatio || 1))
+    this.gl.setPixelRatio(this.sharpness())
     this.gl.setSize(w, h, false)
     const v = variantFor(w, h)
     if (!this.built || v !== this.layout.variant) {
@@ -1014,6 +1029,17 @@ export class FloorEngine {
     }
   }
 
+  private sharpness() {
+    return this.saving ? 1 : Math.min(2, window.devicePixelRatio || 1)
+  }
+  private save(level: number) {
+    this.saving = level
+    this.late = 0
+    if (level > 1) this.opt = { ...this.opt, reduced: true }
+    this.gl.setPixelRatio(this.sharpness())
+    if (this.w) this.gl.setSize(this.w, this.h, false)
+  }
+
   // --- the loop --------------------------------------------------------------------------------------
 
   private wake() {
@@ -1035,6 +1061,8 @@ export class FloorEngine {
       this.raf = requestAnimationFrame(this.tick)
       return
     }
+    this.late = this.last && now - this.last > LATE_MS ? this.late + 1 : 0
+    if (this.late > LATE_FRAMES && this.saving < 2) this.save(this.saving + 1)
     const dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 0.016
     this.last = now
     const t0 = performance.now()
