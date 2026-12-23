@@ -21,6 +21,13 @@ plausible, and can be changed in `sim/sortdesk_sim/`.
 | departures | south first (20:30) to Bangkok last (04:00), cut-off 40 min before | assumption |
 | promise | first truck whose cut-off is 2.5 h after planned arrival | assumption |
 
+## The online demo's weeks
+
+The online demo plays other days than the benchmark ones above (`sim/sortdesk_sim/live.py`, `make data-live`).
+The rates and speeds are the same. Different, and all assumptions: no sale, arrivals nearly even through the
+day (3.5 to 5% an hour), two to four departures a day to each region, shifts planned to leave at most 1,000
+parcels waiting, and about 40 smaller problems over all three shifts. No published result comes from them.
+
 ## Staffing
 
 Shift plans are made the day before from the forecast, hour by hour, carrying the
