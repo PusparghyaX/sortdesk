@@ -312,9 +312,13 @@ n8n "sortdesk · LINE shift report", after 07:00, 15:00 and 23:00 ── GET /ap
 
 - **Chat.** In a one-to-one chat every message is a question. In a group the bot answers only
   when someone mentions it or starts with `/`, so it stays out of the team's own talk. The
-  answer comes as a card: the reply, the numbers it used and the table each came from, and a
-  button to the board. `ไอดี` (`id`) gives the chat's ID, `แจ้งเตือน` (`alerts`) lists the
-  trucks at risk now, `วิธีใช้` (`help`) says how to ask.
+  answer comes as a card: the reply, what it was read from, and a button to the board. `วิธีใช้`
+  (`help`) says how to ask, `ไอดี` (`id`) gives the chat's ID.
+- **Menu.** Five buttons under the chat: trucks at risk, who to move, the queues, the shift so far
+  and the board. They send words a person could also type, and the cards come from fixed queries and
+  the planner, so they use none of the model's limits. The app sets the menu when it starts
+  ([`line_menu.py`](app/sortdesk_app/line_menu.py)). The profile picture and the cover are in
+  [`docs/brand/line`](docs/brand/line).
 - **Alerts.** Each truck at most once a day, between 08:00 and 22:00 Bangkok time, at most six
   pushes a day and 25 minutes apart, five trucks per card. LINE's free plan in Thailand
   includes 300 pushed messages a month; replies don't count.
@@ -353,7 +357,8 @@ changes; change the file instead.
    and press **Verify**. Turn on **Use webhook** and **Webhook redelivery** (a message that
    arrives while the free service is waking is then sent again).
 4. In the LINE Official Account Manager, under response settings, turn off the auto-reply
-   and greeting messages, and allow the account to join group chats if the team will use one.
+   messages, write a greeting of your own (LINE sends it itself, so it comes even while a free
+   server is waking up), and allow the account to join group chats if the team will use one.
 5. Add the bot as a friend with the QR code on the Messaging API tab, or invite it to the
    group. Send `ไอดี` and put the answer in `LINE_ALERT_TO`. Without it the chat works and
    nothing is pushed.

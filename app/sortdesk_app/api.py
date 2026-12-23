@@ -24,7 +24,22 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StrictBool
 
-from . import causes, clock, db, desk, handover, limits, line, line_webhook, orders, outbox, outcome, summary, tools
+from . import (
+    causes,
+    clock,
+    db,
+    desk,
+    handover,
+    limits,
+    line,
+    line_menu,
+    line_webhook,
+    orders,
+    outbox,
+    outcome,
+    summary,
+    tools,
+)
 from .agent import Floor, Said, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
 from .planner import Move, Outlook, Step, after_moves, plan
@@ -653,6 +668,10 @@ LINE_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "").strip()
 LINE_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
 WEBHOOK_MAX_BYTES = 1_000_000
 line_events = line_webhook.Seen()
+if LINE_TOKEN and BOARD_URL:
+    threading.Thread(
+        target=line_menu.ensure_quietly, args=(LINE_TOKEN, BOARD_URL), daemon=True, name="line-menu"
+    ).start()
 
 
 def now() -> datetime:
@@ -690,6 +709,19 @@ def _alerts(as_of: datetime, skip: set[int], lang: str) -> tuple[list[tools.Trip
     return trips, (line.alert_message(trips, as_of, BOARD_URL, lang) if trips else None)
 
 
+def _line_card(card: line.Card, lang: str, at: datetime) -> line.Message:
+    """What one of the menu's buttons shows. Fixed queries and the planner, so no model is asked."""
+    if card == "risk":
+        return line.risk_message(_lookup(at, hours=3, limit=1000), at, BOARD_URL, lang)
+    if card == "shift":
+        with db.connect(at) as conn:
+            return line.report_message(summary.end_of_shift(conn, at), BOARD_URL)
+    floor = _staffing(at)
+    if card == "queue":
+        return line.queue_message(floor, at, BOARD_URL, lang)
+    return line.moves_message(plan(floor["queues"], floor["heads"], at, _outlook(at)), at, BOARD_URL, lang)
+
+
 def _line_reply(event: dict[str, Any]) -> list[line.Message]:
     """The reply to one LINE event. Each LINE user has the same model limits as a visitor."""
     at = now()
@@ -698,7 +730,7 @@ def _line_reply(event: dict[str, Any]) -> list[line.Message]:
         state, _ = _run_ask(question, at, 3, who)
         return dict(state["answer"])
 
-    return line.messages_for(event, ask_one, lambda lang: _alerts(at, set(), lang)[1], BOARD_URL)
+    return line.messages_for(event, ask_one, lambda card, lang: _line_card(card, lang, at), BOARD_URL)
 
 
 @app.post("/api/line/event")
