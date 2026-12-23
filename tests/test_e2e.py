@@ -150,7 +150,11 @@ def set_time(page: Page, moment: str):
     page.fill("#as_of", clock)
     page.press("#as_of", "Enter")
     page.keyboard.press("Escape")
-    expect(page.get_by_role("button", name="เลือกวันและเวลา")).to_contain_text(clock)
+    trigger = page.get_by_role("button", name="เลือกวันและเวลา")
+    expect(trigger).to_contain_text(clock)
+    # faster than a person, a test would act while the popover still hands back the focus and the figures load
+    expect(trigger).to_be_focused()
+    expect(page.get_by_role("slider")).to_have_attribute("aria-valuetext", re.compile(rf"^{clock} \d"), timeout=20_000)
 
 
 QUESTION = "รถเที่ยวไหนเสี่ยงออกไม่ทันรอบ เพราะอะไร"
