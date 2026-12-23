@@ -24,6 +24,7 @@ import { useI18n, type Key, type Lang } from "@/lib/i18n"
 import { HOLD, intent } from "@/lib/intent"
 import { giveMoves, giveOrder, givenBy, useGiven } from "@/lib/given"
 import { useLayout, useWide } from "@/lib/layout"
+import { useMe } from "@/lib/me"
 import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
@@ -93,21 +94,31 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
   const { t, lang } = useI18n()
   const [sessions, setSessions] = useState<Session[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
-  const loaded = useRef(false)
+  /** whose conversations these are */
+  const [owner, setOwner] = useState<string | null>(null)
+  const known = useRef(false)
 
+  // the computer in a control room is shared, so each person who signs in has conversations of their own
+  const { me } = useMe()
+  const store = me && (me.user ? `${STORE}.${me.user.username}` : STORE)
   useEffect(() => {
+    if (!store) return
+    let kept: Session[] = []
     try {
-      const saved = JSON.parse(localStorage.getItem(STORE) ?? "null") as { sessions: Session[] } | null
-      if (saved?.sessions?.length) {
-        // a reload cuts off any answer still on its way
-        setSessions(saved.sessions.map((s) => ({ ...s, turns: s.turns.filter((x) => x.status !== "loading") })))
-      }
+      const saved = JSON.parse(localStorage.getItem(store) ?? "null") as { sessions: Session[] } | null
+      // a reload cuts off any answer still on its way
+      kept = (saved?.sessions ?? []).map((s) => ({ ...s, turns: s.turns.filter((x) => x.status !== "loading") }))
     } catch {}
-    loaded.current = true
-  }, [])
+    // what was asked before the answer to "who is this" came is kept too
+    setSessions((now) => (known.current ? kept : [...now, ...kept]))
+    if (known.current) setActiveId(null)
+    known.current = true
+    setOwner(store)
+  }, [store])
   useEffect(() => {
-    if (loaded.current) localStorage.setItem(STORE, JSON.stringify({ sessions }))
-  }, [sessions])
+    // on the render that changes who is here, these are still the other person's
+    if (store && owner === store) localStorage.setItem(store, JSON.stringify({ sessions }))
+  }, [sessions, store, owner])
 
   const active = sessions.find((s) => s.id === activeId) ?? null
 

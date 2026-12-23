@@ -152,7 +152,7 @@ def test_agent_role_cannot_write_even_outside_read_only_mode(conn, statement):
 
 
 def test_outbox_role_can_only_use_the_outbox(conn):
-    with outbox._connect() as writer:
+    with outbox.connect() as writer:
         writer.execute("insert into app.outbox (thread_id, channel, message) values ('test-rollback', 'line', 'x')")
         writer.rollback()
         with pytest.raises(psycopg.errors.InsufficientPrivilege):

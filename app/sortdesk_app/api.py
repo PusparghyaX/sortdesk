@@ -10,21 +10,25 @@ import uuid
 from collections import deque
 from collections.abc import Awaitable, Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import psycopg
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
-from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StrictBool
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StrictBool, StringConstraints
+from typing_extensions import TypedDict
 
 from . import (
+    accounts,
     causes,
     clock,
     db,
@@ -34,6 +38,7 @@ from . import (
     line,
     line_menu,
     line_webhook,
+    notes,
     orders,
     outbox,
     outcome,
@@ -60,6 +65,34 @@ async def limit_requests(request: Request, call_next: Callable[[Request], Awaita
             detail = "เรียกถี่เกินไป รอสักครู่แล้วลองใหม่"
             return JSONResponse({"detail": detail}, status_code=429, headers={"Retry-After": "60"})
     return await call_next(request)
+
+
+# what a page needs before anyone has signed in; LINE and n8n bring their own proof
+OPEN_PATHS = ("/api/health", "/api/line/", "/api/me", "/api/login", "/api/logout")
+
+
+@app.middleware("http")
+async def members_first(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    """With SORTDESK_ACCESS=members the API answers only someone who is signed in."""
+    path = request.url.path
+    if accounts.members_only() and path.startswith("/api/") and not path.startswith(OPEN_PATHS):
+        try:
+            who = await run_in_threadpool(_who, request)
+        except psycopg.Error as exc:
+            return JSONResponse({"detail": f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}"}, status_code=503)
+        if who is None:
+            return JSONResponse({"detail": "ต้องเข้าสู่ระบบก่อน"}, status_code=401)
+    return await call_next(request)
+
+
+@app.exception_handler(psycopg.Error)
+def database_trouble(_: Request, exc: psycopg.Error) -> JSONResponse:
+    log.warning("the database did not answer: %s", exc)
+    return JSONResponse({"detail": f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}"}, status_code=503)
+
+
+def _who(request: Request) -> accounts.Account | None:
+    return accounts.signed_in(request.cookies.get(accounts.COOKIE))
 
 
 def _lookup(as_of: datetime, hours: int, limit: int) -> list[tools.TripRisk]:
@@ -113,10 +146,29 @@ class TooOld(Exception):
     """The plan is for a moment that has passed while the clock runs."""
 
 
+class Confirmed(TypedDict, total=False):
+    by: str | None
+    given: outbox.Given | None
+
+
+#: who is confirming in this request, and what; empty for a database without accounts
+_confirmed: ContextVar[Confirmed] = ContextVar("confirmed", default={})  # noqa: B039
+
+
+def _given(answer: dict[str, Any]) -> outbox.Given | None:
+    """The order or the plan in a confirmed answer, as the page would keep it. A message about a truck is neither."""
+    if "trip_id" not in answer and "heads" not in answer:
+        return None
+    at = answer["as_of"]
+    if "trip_id" in answer:
+        return {"order": {k: answer[k] for k in ("kind", "trip_id", "minutes")} | {"at": at}, "moves": None}
+    return {"order": None, "moves": {k: answer[k] for k in ("moves", "heads", "queues")} | {"at": at}}
+
+
 def _queue(thread_id: str, message: str, effect: outbox.Effect | None) -> int:
     if effect and clock.too_old_to_decide(datetime.fromisoformat(effect["since"])):
         raise TooOld
-    outbox_id = outbox.add(thread_id, message, effect)
+    outbox_id = outbox.add(thread_id, message, effect, **_confirmed.get())
     _overviews.clear()  # the heads in them do not count this move
     return outbox_id
 
@@ -430,27 +482,54 @@ class MovesGiven(BaseModel):
     at: AsOf
 
 
-class OutcomeRequest(BaseModel):
+MOST_ORDERS, MOST_MOVES = 40, 10
+
+
+class OrdersGiven(BaseModel):
+    orders: list[OrderGiven] = Field(default=[], max_length=MOST_ORDERS)
+    moves: list[MovesGiven] = Field(default=[], max_length=MOST_MOVES)
+
+
+class OutcomeRequest(OrdersGiven):
     as_of: AsOf
-    orders: list[OrderGiven] = Field(default=[], max_length=40)
-    moves: list[MovesGiven] = Field(default=[], max_length=10)
+
+
+class OutcomeResponse(BaseModel):
+    trucks: list[outcome.After]
+    boosts: list[outcome.Boost]
+    #: the orders it counts, where everyone at the hub shares them; otherwise the page sent them
+    given: OrdersGiven | None = None
 
 
 @app.post("/api/outcome")
-def what_orders_do(req: OutcomeRequest) -> outcome.Outcome:
-    """How the trucks should stand at `as_of` after the orders one page has confirmed: an estimate, not a record."""
+def what_orders_do(req: OutcomeRequest) -> OutcomeResponse:
+    """How the trucks should stand at `as_of` after the orders confirmed: an estimate, not a record.
+
+    On the open demo those are the visitor's own, sent by the page, so that visitors do not order each other's
+    trucks about. Where members sign in they are everyone's, from the outbox."""
     at = clock.moment(req.as_of)
-    ordered: list[outcome.Ordered] = [
-        {"kind": o.kind, "trip_id": o.trip_id, "minutes": o.minutes, "at": clock.moment(o.at)} for o in req.orders
-    ]
+    shared = accounts.members_only() and accounts.ready()
+    given: OrdersGiven = _everyones(at) if shared else req
+    ordered: dict[tuple[int, str], outcome.Ordered] = {}
+    for o in given.orders:  # the last word counts: a truck is held once, for the length asked for last
+        one: outcome.Ordered = {**o.model_dump(), "at": clock.moment(o.at)}  # type: ignore[typeddict-item]
+        ordered[o.trip_id, o.kind] = one
     moved: list[outcome.Moved] = [
-        {"moves": m.moves, "heads": m.heads, "queues": m.queues, "at": clock.moment(m.at)} for m in req.moves
+        {"moves": m.moves, "heads": m.heads, "queues": m.queues, "at": clock.moment(m.at)} for m in given.moves
     ]
-    try:
-        with db.connect(at) as conn:
-            return outcome.estimate(conn, at, ordered, moved)
-    except psycopg.Error as exc:
-        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    with db.connect(at) as conn:
+        got = outcome.estimate(conn, at, list(ordered.values()), moved)
+    return OutcomeResponse(**got, given=OrdersGiven(orders=given.orders, moves=given.moves) if shared else None)
+
+
+def _everyones(at: datetime) -> OrdersGiven:
+    rows = outbox.given(at)
+    return OrdersGiven.model_validate(
+        {
+            "orders": [r["order"] for r in rows if r["order"]][-MOST_ORDERS:],
+            "moves": [r["moves"] for r in rows if r["moves"]][-MOST_MOVES:],
+        }
+    )
 
 
 def _waits(thread_id: str) -> bool:
@@ -471,8 +550,10 @@ def _again(thread_id: str, seen: Seen) -> bool:
 
 
 @app.post("/api/approvals/{thread_id}")
-def decide(thread_id: str, decision: Decision) -> DecisionResponse:
+def decide(thread_id: str, decision: Decision, request: Request) -> DecisionResponse:
     """The lead's confirm or cancel for one paused answer. Each pause is decided once."""
+    signs = decision.approve and accounts.ready()
+    who = _who(request) if signs else None
     with _approval_lock:
         if not _waits(thread_id) and not (decision.approve and decision.seen and _again(thread_id, decision.seen)):
             raise HTTPException(status_code=404, detail="ไม่มีรายการที่รอยืนยัน")
@@ -484,6 +565,8 @@ def decide(thread_id: str, decision: Decision) -> DecisionResponse:
                 and clock.too_old_to_decide(datetime.fromisoformat(asked["as_of"]))
             ):
                 raise TooOld
+            if signs:
+                _confirmed.set({"by": who["name"] if who else None, "given": _given(asked["answer"])})
             state = graph.invoke(Command(resume=decision.approve), _config(thread_id))
         except outbox.Stale as exc:
             detail = "กะนี้มีการยืนยันย้ายคนที่คำแนะนำนี้ไม่ได้นับ กดเสนอใหม่ด้วยเวลาหลังการยืนยันล่าสุด"
@@ -723,13 +806,16 @@ def _line_card(card: line.Card, lang: str, at: datetime) -> line.Message:
     if card == "shift":
         with db.connect(at) as conn:
             report = summary.end_of_shift(conn, at)
-            to_sort = tools.sort_pace(conn, at, tools.shift_start(at))["waiting"]
+            to_sort = tools.waiting(conn, at)["to_sort"]
         risky = len(line.at_risk(_lookup(at, hours=3, limit=1000)))
         return line.report_message(report, BOARD_URL, {"to_sort": to_sort, "at_risk": risky})
     floor = _staffing(at)
+    plan = advise(floor["queues"], floor["heads"], at, _outlook(at))
     if card == "queue":
-        return line.queue_message(floor, at, BOARD_URL, lang)
-    return line.moves_message(advise(floor["queues"], floor["heads"], at, _outlook(at)), floor, at, BOARD_URL, lang)
+        with db.connect(at) as conn:
+            waits = tools.waiting(conn, at)
+        return line.queue_message(floor, waits, plan, at, BOARD_URL, lang)
+    return line.moves_message(plan, floor, at, BOARD_URL, lang)
 
 
 def _line_reply(event: dict[str, Any]) -> list[line.Message]:
@@ -843,6 +929,185 @@ def line_summary(authorization: str | None = Header(default=None)) -> LineReport
 @app.get("/api/outbox")
 def outbox_list() -> list[dict[str, Any]]:
     return outbox.recent()
+
+
+class Me(BaseModel):
+    """What the page needs to know about the visitor and the hub before it shows anything."""
+
+    sign_in: bool  # whether there are accounts here
+    required: bool
+    hub: str | None = None
+    user: accounts.Account | None = None
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=200)
+
+
+NewPassword = Annotated[str, Field(min_length=accounts.LEAST_PASSWORD, max_length=200)]
+PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+class NewAccount(BaseModel):
+    username: Annotated[
+        str, StringConstraints(strip_whitespace=True, to_lower=True, pattern=f"^{accounts.USERNAME.pattern}$")
+    ]
+    name: PersonName
+    role: accounts.Role = "lead"
+    password: NewPassword
+
+
+class AccountChange(BaseModel):
+    name: PersonName | None = None
+    role: accounts.Role | None = None
+    disabled: StrictBool | None = None
+    password: NewPassword | None = None
+
+
+class PasswordChange(BaseModel):
+    old: str = Field(max_length=200)
+    new: NewPassword
+
+
+class Hub(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
+
+
+# failed sign-ins in a quarter of an hour: from one address, and for one name from anywhere
+_tries_from = accounts.Tries(10)
+_tries_for = accounts.Tries(30)
+
+
+def _member(request: Request) -> accounts.Account:
+    who = _who(request)
+    if who is None:
+        raise HTTPException(status_code=401, detail="ต้องเข้าสู่ระบบก่อน")
+    return who
+
+
+Member = Annotated[accounts.Account, Depends(_member)]
+
+
+def _manager(who: Member) -> accounts.Account:
+    if who["role"] != "manager":
+        raise HTTPException(status_code=403, detail="เฉพาะผู้จัดการศูนย์")
+    return who
+
+
+Manager = Annotated[accounts.Account, Depends(_manager)]
+
+
+@app.get("/api/me")
+def me(request: Request) -> Me:
+    required = accounts.members_only()
+    if not accounts.ready():
+        return Me(sign_in=False, required=required)
+    return Me(sign_in=True, required=required, hub=accounts.hub_name(), user=_who(request))
+
+
+@app.post("/api/login")
+def login(req: LoginRequest, request: Request, response: Response) -> accounts.Account:
+    visitor, name = limits.visitor_of(request), req.username.strip().lower()
+    if _tries_from.blocked(visitor) or _tries_for.blocked(name):
+        raise HTTPException(status_code=429, detail="ลองหลายครั้งเกินไป รอ 15 นาทีแล้วลองใหม่")
+    found = accounts.sign_in(name, req.password) if accounts.ready() else None
+    if found is None:
+        _tries_from.failed(visitor)
+        _tries_for.failed(name)
+        raise HTTPException(status_code=401, detail="ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
+    token, who = found
+    _give_cookie(response, request, token)
+    return who
+
+
+def _give_cookie(response: Response, request: Request, token: str) -> None:
+    # behind Render's proxy the app itself is asked over http
+    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    age = accounts.SIGNED_IN_HOURS * 3600
+    response.set_cookie(accounts.COOKIE, token, max_age=age, httponly=True, samesite="lax", secure=secure)
+
+
+@app.post("/api/logout")
+def logout(request: Request, response: Response) -> dict[str, bool]:
+    if token := request.cookies.get(accounts.COOKIE):
+        accounts.sign_out(token)
+    response.delete_cookie(accounts.COOKIE)
+    return {"signed_out": True}
+
+
+@app.post("/api/me/password")
+def change_password(req: PasswordChange, who: Member, request: Request, response: Response) -> accounts.Account:
+    """Ends every session of the account but this one, which gets a new cookie."""
+    if _tries_for.blocked(who["username"]):
+        raise HTTPException(status_code=429, detail="ลองหลายครั้งเกินไป รอ 15 นาทีแล้วลองใหม่")
+    if accounts.sign_in(who["username"], req.old) is None:
+        _tries_for.failed(who["username"])
+        raise HTTPException(status_code=403, detail="รหัสผ่านเดิมไม่ถูกต้อง")
+    accounts.change(who["account_id"], password=req.new)
+    found = accounts.sign_in(who["username"], req.new)
+    if found:
+        _give_cookie(response, request, found[0])
+    return who
+
+
+@app.get("/api/accounts")
+def account_list(_: Manager) -> list[accounts.Account]:
+    return accounts.everyone()
+
+
+@app.post("/api/accounts", status_code=201)
+def account_add(req: NewAccount, _: Manager) -> accounts.Account:
+    try:
+        return accounts.add(req.username, req.name, req.role, req.password)
+    except accounts.Taken as exc:
+        raise HTTPException(status_code=409, detail="มีชื่อผู้ใช้นี้แล้ว") from exc
+
+
+@app.patch("/api/accounts/{account_id}")
+def account_change(account_id: int, req: AccountChange, _: Manager) -> accounts.Account:
+    try:
+        row = accounts.change(account_id, req.name, req.role, req.disabled, req.password)
+    except accounts.LastManager as exc:
+        raise HTTPException(status_code=409, detail="ต้องมีผู้จัดการอย่างน้อยหนึ่งคน") from exc
+    if row is None:
+        raise HTTPException(status_code=404, detail="ไม่พบบัญชีนี้")
+    return row
+
+
+@app.put("/api/hub")
+def hub_name(req: Hub, _: Manager) -> Hub:
+    accounts.name_hub(req.name)
+    return req
+
+
+class NoteWritten(BaseModel):
+    shift_end: AsOf
+    note: Annotated[Text, Field(max_length=2000)]
+    seen: datetime | None = Field(default=None, description="written_at of the note on screen, none if it was empty")
+
+
+class NoteRead(BaseModel):
+    shift_end: AsOf
+    seen: datetime
+
+
+@app.get("/api/handover/note")
+def handover_note(shift_end: AsOf, _: Member) -> notes.Note | None:
+    return notes.read(clock.bangkok(shift_end))
+
+
+@app.put("/api/handover/note")
+def write_handover_note(req: NoteWritten, who: Member) -> notes.Note:
+    try:
+        return notes.write(clock.bangkok(req.shift_end), req.note, who["name"], req.seen)
+    except notes.Changed as exc:
+        raise HTTPException(status_code=409, detail="มีคนอื่นแก้บันทึกนี้ไปแล้ว") from exc
+
+
+@app.post("/api/handover/note/read")
+def read_handover_note(req: NoteRead, who: Member) -> notes.Note | None:
+    return notes.acknowledge(clock.bangkok(req.shift_end), who["name"], req.seen)
 
 
 # The page is the exported Next.js site in web/ (`make web`). It is mounted last so /api wins.

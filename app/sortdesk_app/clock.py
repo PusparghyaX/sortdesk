@@ -24,6 +24,7 @@ BANGKOK = ZoneInfo("Asia/Bangkok")
 SCENE = "2026-12-13T20:40"  # the evening the 12.12 sale reaches the hub
 WEEK = timedelta(days=7)
 LOOK_BACK = WEEK  # how far the page may look back while the clock runs
+JUST_AFTER = timedelta(hours=3)  # a fixed moment this long after the last arrival is still in the data
 DECIDE_WITHIN = timedelta(minutes=15)  # a plan for an earlier moment than this is history, not a plan
 
 
@@ -43,7 +44,7 @@ class Clock(TypedDict):
 def _parse(value: str) -> Setting:
     if value == "real":
         return Setting(None, None)
-    parts = [_bangkok(datetime.fromisoformat(part)) for part in (value or SCENE).split("/")]
+    parts = [bangkok(datetime.fromisoformat(part)) for part in (value or SCENE).split("/")]
     if len(parts) == 1:
         return Setting(parts[0], None)
     start, end = parts
@@ -56,7 +57,8 @@ def _setting() -> Setting:
     return _parse(os.environ.get("SORTDESK_CLOCK", "").strip())
 
 
-def _bangkok(ts: datetime) -> datetime:
+def bangkok(ts: datetime) -> datetime:
+    """`ts` in Bangkok; a time without an offset is taken as Bangkok's."""
     return ts.replace(tzinfo=BANGKOK) if ts.tzinfo is None else ts.astimezone(BANGKOK)
 
 
@@ -75,7 +77,7 @@ def moment(as_of: datetime) -> datetime:
     While the clock runs that is never later than now, and a whole minute, so that everyone looking at the
     same minute sees the same floor.
     """
-    at = _bangkok(as_of)
+    at = bangkok(as_of)
     return min(at, now()).replace(second=0, microsecond=0) if live() else at
 
 
@@ -96,5 +98,8 @@ def reading(first: datetime, last: datetime) -> Clock:
     """What the page needs to run its own clock. `first` and `last` are the range of the data."""
     at = now()
     if not live():
+        # an export ends with some scan, and the last truck to arrive came a while before that
+        if last < at <= last + JUST_AFTER:
+            last = at
         return {"now": at, "live": False, "first": first, "last": last}
     return {"now": at, "live": True, "first": at - LOOK_BACK, "last": at}

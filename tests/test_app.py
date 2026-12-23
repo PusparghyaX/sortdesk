@@ -61,7 +61,7 @@ def client(monkeypatch):
         seen["as_of"] = as_of
         return [TRIP]
 
-    def fake_add(thread_id, message, effect=None):
+    def fake_add(thread_id, message, effect=None, **by):
         seen.setdefault("effects", []).append(effect)
         seen.setdefault("queued", []).append(message)
         return len(seen["queued"])
@@ -249,7 +249,7 @@ def test_the_effect_of_a_confirmed_move_lasts_to_the_end_of_its_shift(client, mo
 def test_a_stale_suggestion_cannot_be_confirmed(client, monkeypatch):
     s = suggest(client, monkeypatch, BEHIND)
 
-    def refuse(*args):
+    def refuse(*args, **kwargs):
         raise outbox.Stale
 
     monkeypatch.setattr(api.outbox, "add", refuse)

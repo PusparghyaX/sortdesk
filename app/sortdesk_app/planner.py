@@ -27,6 +27,19 @@ MIN_HEADS = {"unload": 2, "induct": 1, "manual_sort": 1}
 MAX_HEADS = {"unload": 16, "induct": 6, "manual_sort": 6}
 ROLES = ("unload", "induct", "manual_sort")
 
+
+def use(hub: dict[str, float]) -> None:
+    """Count with a hub's own rates and stations (hubdata.SETTINGS) instead of the simulated hub's."""
+    global DOCK_RATE, SORTER_RATE
+    RATE.update(induct=int(hub["induct_per_person"]), manual_sort=int(hub["manual_sort_per_person"]))
+    DOCK_RATE, SORTER_RATE = int(hub["unload_per_dock"]), int(hub["sorter_per_hour"])
+    MAX_HEADS.update(
+        unload=2 * int(hub["docks"]),
+        induct=int(hub["induct_stations"]),
+        manual_sort=int(hub["manual_sort_stations"]),
+    )
+
+
 STEP_MIN = 15
 STEPS_PER_HOUR = 60 // STEP_MIN
 MAX_STEPS = 3 * STEPS_PER_HOUR

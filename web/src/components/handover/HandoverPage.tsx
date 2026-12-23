@@ -12,6 +12,8 @@ import { useAsOf } from "@/lib/as-of"
 import { clockMinutes, hhmm, localInput, num, shiftLocal } from "@/lib/format"
 import { asText, csv, FEW, lost, place, troubled } from "@/lib/handover"
 import { useI18n, type Key } from "@/lib/i18n"
+import { useMe } from "@/lib/me"
+import { useNote } from "@/lib/note"
 import { useOutbox } from "@/lib/outbox"
 import { intoShift, shiftEnd, SHIFT_MIN, shiftName, shiftStart } from "@/lib/shift"
 import { cx, focusRing } from "@/lib/utils"
@@ -29,6 +31,7 @@ const every = (local: string) => shiftLocal(local, -(clockMinutes(local) % EVERY
 export function HandoverPage() {
   const { t, lang } = useI18n()
   const { asOf, range, dbError, live } = useAsOf()
+  const { me } = useMe()
   /** the end of the shift picked, null for the one that fits the time */
   const [picked, setPicked] = useState<string | null>(null)
   const [data, setData] = useState<Handover | null>(null)
@@ -52,6 +55,7 @@ export function HandoverPage() {
     }
   }, [at, lang, t, version])
 
+  const note = useNote(end)
   const problem = error ?? dbError
   const shown = data && localInput(data.summary.shift_end) === end ? data : null
   const step = (n: number) => setPicked(shiftLocal(end, n * SHIFT_MIN))
@@ -59,7 +63,7 @@ export function HandoverPage() {
     <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-7 px-4 pb-12 pt-4 lg:px-7 lg:pt-5 print:max-w-none print:gap-5 print:p-0">
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <h1 className="text-xs leading-[18px] text-faint">{t("nav_handover")}</h1>
+          <h1 className="text-xs leading-[18px] text-faint">{[t("nav_handover"), me?.hub].filter(Boolean).join(" · ")}</h1>
           <div className="flex items-center gap-1">
             <p id="handover-shift" className="num text-[17px] font-semibold leading-7 text-ink">
               {end ? <ShiftLabel end={end} /> : "…"}
@@ -72,7 +76,7 @@ export function HandoverPage() {
             </StepButton>
           </div>
         </div>
-        {shown && <Actions h={shown} end={end} live={live} />}
+        {shown && <Actions h={shown} end={end} live={live} note={note.text} />}
       </header>
       {problem && (
         <div role="alert" className="flex items-center gap-4 rounded-2xl bg-raise px-4 py-3 text-[13px] text-ink">
@@ -83,7 +87,7 @@ export function HandoverPage() {
         </div>
       )}
       {shown ? (
-        <Report h={shown} end={end} live={live} />
+        <Report h={shown} live={live} note={note} />
       ) : (
         !problem && (
           <div className="grid min-h-60 place-items-center">
@@ -122,18 +126,16 @@ function StepButton({ label, children, ...rest }: { label: string } & React.Comp
 
 /** The orders confirmed in the shift shown, oldest first. */
 function useOrders(h: Handover, live: boolean): string[] {
+  const { t } = useI18n()
   const rows = useOutbox()
   return useMemo(() => {
     // with a fixed clock an order carries today's time, not the evening's, so they belong to the running shift
     const during = (at: string) => (live ? Date.parse(at) > Date.parse(h.summary.shift_start) && Date.parse(at) <= Date.parse(h.summary.shift_end) : !h.over)
-    return rows.filter((r) => during(r.approved_at)).map((r) => r.message).reverse()
-  }, [rows, h, live])
+    return rows.filter((r) => during(r.approved_at)).map((r) => (r.ordered_by ? `${r.message} (${t("sent_by", { name: r.ordered_by })})` : r.message)).reverse()
+  }, [rows, h, live, t])
 }
 
-const noteKey = (end: string) => `sortdesk.note.${end}`
-const savedNote = (end: string) => localStorage.getItem(noteKey(end)) ?? ""
-
-function Actions({ h, end, live }: { h: Handover; end: string; live: boolean }) {
+function Actions({ h, end, live, note }: { h: Handover; end: string; live: boolean; note: string }) {
   const { t, lang } = useI18n()
   const orders = useOrders(h, live)
   const [copied, setCopied] = useState(false)
@@ -153,7 +155,7 @@ function Actions({ h, end, live }: { h: Handover; end: string; live: boolean }) 
   const icon = "mr-1.5 size-4 text-faint"
   return (
     <div className="flex gap-2 sm:ml-auto print:hidden">
-      <Button variant="secondary" onClick={() => navigator.clipboard.writeText(asText(h, orders, savedNote(end), t, lang)).then(() => setCopied(true), () => {})}>
+      <Button variant="secondary" onClick={() => navigator.clipboard.writeText(asText(h, orders, note, t, lang)).then(() => setCopied(true), () => {})}>
         {copied ? <Check className={icon} aria-hidden="true" /> : <Copy className={icon} aria-hidden="true" />}
         <span aria-live="polite">{t(copied ? "ho_copied" : "copy")}</span>
       </Button>
@@ -169,7 +171,7 @@ function Actions({ h, end, live }: { h: Handover; end: string; live: boolean }) 
   )
 }
 
-function Report({ h, end, live }: { h: Handover; end: string; live: boolean }) {
+function Report({ h, live, note }: { h: Handover; live: boolean; note: ReturnType<typeof useNote> }) {
   const { t } = useI18n()
   const { figures: f, summary: s } = h
   const gone = f.missed + f.left_behind
@@ -195,7 +197,7 @@ function Report({ h, end, live }: { h: Handover; end: string; live: boolean }) {
         <div className="flex flex-col gap-6 print:gap-4">
           <Next h={h} />
           <People h={h} live={live} />
-          <Note key={end} end={end} />
+          <Note note={note} />
         </div>
       </div>
     </>
@@ -388,9 +390,9 @@ function People({ h, live }: { h: Handover; live: boolean }) {
   )
 }
 
-function Note({ end }: { end: string }) {
+function Note({ note }: { note: ReturnType<typeof useNote> }) {
   const { t } = useI18n()
-  const [text, setText] = useState(() => savedNote(end))
+  const { text, write, save, state, kept } = note
   return (
     <section>
       <label htmlFor="handover-note" className="text-sm font-medium leading-[22px] text-ink">
@@ -401,16 +403,36 @@ function Note({ end }: { end: string }) {
         value={text}
         maxLength={2000}
         rows={4}
+        disabled={state === "loading"}
         placeholder={t("ho_note_hint")}
-        onChange={(e) => {
-          setText(e.target.value)
-          try {
-            localStorage.setItem(noteKey(end), e.target.value)
-          } catch {}
-        }}
+        onChange={(e) => write(e.target.value)}
+        onBlur={save}
         className="mt-1.5 block w-full resize-y rounded-xl border border-line bg-raise px-3 py-2 text-[13px] leading-5 text-ink placeholder:text-faint focus:border-line focus:outline-none focus:ring-1 focus:ring-[var(--faint)] print:hidden"
       />
-      <p className="mt-1 text-xs leading-[18px] text-faint print:hidden">{t("ho_note_where")}</p>
+      <p role="status" className="mt-1 text-xs leading-[18px] text-faint print:hidden">
+        {state === "failed" ? (
+          <>
+            {t("ho_note_failed")}{" "}
+            <button type="button" className="font-medium text-ink underline underline-offset-4" onClick={save}>
+              {t("retry")}
+            </button>
+          </>
+        ) : state === "local" ? (
+          t("ho_note_where")
+        ) : state === "added" ? (
+          t("ho_note_added")
+        ) : state === "saving" ? (
+          t("ho_note_saving")
+        ) : state === "saved" && kept?.note.trim() ? (
+          kept.read_by && kept.read_at ? (
+            t("ho_note_read", { name: kept.read_by, at: hhmm(kept.read_at) })
+          ) : (
+            t("ho_note_saved", { name: kept.written_by, at: hhmm(kept.written_at) })
+          )
+        ) : (
+          t("ho_note_goes")
+        )}
+      </p>
       {/* a box to type in would be cut off on paper */}
       <p className="hidden whitespace-pre-wrap text-[13px] leading-5 text-mute print:block">{text.trim() || "–"}</p>
     </section>

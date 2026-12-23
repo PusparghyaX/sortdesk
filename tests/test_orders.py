@@ -106,7 +106,7 @@ def client(monkeypatch):
             raise orders.NoTruck
         return facts(kind, minutes=minutes, lang=lang)
 
-    def add(thread_id, message, effect=None):
+    def add(thread_id, message, effect=None, **by):
         queued.append(message)
         return len(queued)
 

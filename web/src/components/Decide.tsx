@@ -113,6 +113,7 @@ export function Sent({ id, message, className }: { id?: number; message: string;
       <div className="min-w-0">
         <p role="status" className="text-ink">
           {row?.sent_at ? t("sent_done", { at: hhmm(row.sent_at) }) : row ? t("sent_wait_at", { at: hhmm(row.approved_at) }) : t("sent_wait")}
+          {row?.ordered_by && <span className="text-mute"> {t("sent_by", { name: row.ordered_by })}</span>}
         </p>
         <p className="text-mute">{message}</p>
       </div>
