@@ -30,6 +30,8 @@ Cards = Callable[[Card, str], Message]  # (which, language) -> the card as it is
 
 # LINE's own limits: 5,000 characters of text, 400 of altText
 TEXT_MAX, ALT_MAX = 5000, 400
+# the pictures at the top of the cards, web/public/line; a new picture needs a new name, because LINE keeps the old
+PICTURES = "line/{0}-2.jpg"
 SHIFTS = {"07:00": "กะเช้า", "15:00": "กะบ่าย", "23:00": "กะดึก"}  # by when they start, as on the page
 SHOWN_TRUCKS = 5
 SHOWN_NEXT = 3
@@ -269,6 +271,13 @@ def _to_board(board_url: str | None, label: str, main: bool = False) -> list[ui.
     return [ui.button({"type": "uri", "label": label[: ui.LABEL_MAX], "uri": board_url}, main)] if board_url else []
 
 
+def _picture(name: str, board_url: str | None) -> str | None:
+    """LINE fetches pictures over https only, so a card made without such an address has none."""
+    if not board_url or not board_url.startswith("https://"):
+        return None
+    return f"{board_url.rstrip('/')}/{PICTURES.format(name)}"
+
+
 def _flex(bubble: ui.Node, alt: str, lang: str) -> Message:
     return {"type": "flex", "altText": alt[:ALT_MAX], "contents": bubble, "quickReply": _quick(lang)}
 
@@ -381,7 +390,7 @@ def alert_message(
         ui.figure(words["trucks"].format(len(trips)), words["risk_label"], ui.RED),
         _first(trips, as_of, words, lang),
     ]
-    top = ui.head(ASKS[lang]["risk"], _at(as_of, lang), ui.RED, figures)
+    top = ui.head(ASKS[lang]["risk"], _at(as_of, lang), ui.RED, figures, _picture("risk", board_url))
     buttons = [ui.button(ui.says(ASKS[lang]["moves"], words["who"]), main=True), *_to_board(board_url, words["open"])]
     alt = " ".join([words["risk_alt"].format(len(trips), names), *more])
     return _flex(ui.bubble(top, body, buttons), alt, lang)
@@ -395,7 +404,7 @@ def stop_message(since: datetime, as_of: datetime, waiting: int, board_url: str 
         ui.figure(span, f"หยุดตั้งแต่ {began}", ui.RED),
         ui.figure(f"{waiting} คัน", "ยังรอคัด ใน 3 ชม.นี้"),
     ]
-    top = ui.head("สายพานหยุด", _at(as_of, "th"), ui.RED, figures)
+    top = ui.head("สายพานหยุด", _at(as_of, "th"), ui.RED, figures, _picture("stop", board_url))
     see = ui.button(ui.says(ASKS["th"]["risk"], "ดูรถเสี่ยง"), main=True)
     buttons = [see, *_to_board(board_url, WORDS["th"]["open"])]
     return _flex(ui.bubble(top, [], buttons), f"สายพานหยุดตั้งแต่ {began} ผ่านมา {span}", "th")
@@ -409,7 +418,7 @@ def back_message(since: datetime, ended: datetime, as_of: datetime, risky: int, 
         ui.figure(f"{risky} คัน", "ไม่ทันรอบ ใน 3 ชม.นี้", ui.RED if risky else ui.GREEN),
         ui.figure(span, f"หยุดไป {period}"),
     ]
-    top = ui.head("สายพานเดินแล้ว", _at(as_of, "th"), ui.GREEN, figures)
+    top = ui.head("สายพานเดินแล้ว", _at(as_of, "th"), ui.GREEN, figures, _picture("queue", board_url))
     see = [ui.button(ui.says(ASKS["th"]["risk"], "ดูรถเสี่ยง"), main=True)] if risky else []
     buttons = [*see, *_to_board(board_url, WORDS["th"]["open"])]
     return _flex(ui.bubble(top, [], buttons), f"สายพานเดินแล้ว หยุดไป {span} ({period})", "th")
@@ -430,7 +439,7 @@ def risk_message(trips: list[TripRisk], as_of: datetime, board_url: str | None, 
         ui.figure(words["trucks"].format(0), words["risk_label"], ui.GREEN),
         *([_first(trips, as_of, words, lang)] if trips else []),
     ]
-    top = ui.head(ASKS[lang]["risk"], _at(as_of, lang), ui.GREEN, figures)
+    top = ui.head(ASKS[lang]["risk"], _at(as_of, lang), ui.GREEN, figures, _picture("calm", board_url))
     return _flex(ui.bubble(top, body, _to_board(board_url, words["open"])), title, lang)
 
 
@@ -459,7 +468,13 @@ def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | No
                 words["pieces"].format(f"{before:,}"), words["moves_missed"].format(until), ui.RED if before else ui.INK
             ),
         ]
-        top = ui.head(ASKS[lang]["moves"], _at(as_of, lang), ui.RED if before else ui.GREEN, figures)
+        top = ui.head(
+            ASKS[lang]["moves"],
+            _at(as_of, lang),
+            ui.RED if before else ui.GREEN,
+            figures,
+            _picture("moves" if before else "calm", board_url),
+        )
         there = [ui.row(ui.text(role[r], "sm", ui.MUTE, flex=1), _people(floor, r, words)) for r in ROLES]
         body = [
             ui.bold(words["moves_none"], "md", wrap=True),
@@ -501,7 +516,7 @@ def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | No
         if all(m["to_role"] == "induct" for m in moves):
             body.append(ui.small(words["moves_why"].format(role["unload"], role["induct"])))
     body += [ui.rule(), ui.small(words["moves_confirm"])]
-    top = ui.head(ASKS[lang]["moves"], _at(as_of, lang), ui.AMBER, figures)
+    top = ui.head(ASKS[lang]["moves"], _at(as_of, lang), ui.AMBER, figures, _picture("moves", board_url))
     alt = f"{words['moves_title'].format(people)}: {list_moves(moves, lang)}"
     return _flex(ui.bubble(top, body, _to_board(board_url, words["moves_open"], main=True)), alt, lang)
 
@@ -592,7 +607,7 @@ def queue_message(
         slowest = max(timed, key=lambda r: timed[r])
         figures.append(ui.figure(_so_long(timed[slowest], words), words["queue_slowest"].format(role[slowest])))
     state = ui.RED if empty else ui.AMBER if plan["moves"] else ui.GREEN
-    top = ui.head(ASKS[lang]["queue"], _at(as_of, lang), state, figures)
+    top = ui.head(ASKS[lang]["queue"], _at(as_of, lang), state, figures, _picture("queue", board_url))
     alt = ", ".join(f"{role[r]} {queues.get(r, 0):,}" for r in ROLES)
     return _flex(ui.bubble(top, body, buttons), f"{ASKS[lang]['queue']}: {alt}", lang)
 
@@ -666,7 +681,7 @@ def report_message(report: Summary, board_url: str | None, right_now: RightNow |
     figures = [first, ui.figure(f"{report['backlog']:,}", "ชิ้นในศูนย์" if ended else "ชิ้นในศูนย์ตอนนี้")]
     state = ui.RED if risky else ui.AMBER if late or report["full_trucks"] or report["staffing_gaps"] else ui.GREEN
     name = f"{SHIFTS.get(start, 'กะ')} {period}" + (" จบแล้ว" if ended else "")
-    top = ui.head(name, _at(as_of, "th"), state, figures)
+    top = ui.head(name, _at(as_of, "th"), state, figures, _picture("shift", board_url))
     return _flex(ui.bubble(top, body, [*see, *_to_board(board_url, WORDS["th"]["open"])]), alt, "th")
 
 

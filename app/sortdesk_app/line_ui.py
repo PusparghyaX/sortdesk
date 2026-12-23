@@ -1,6 +1,7 @@
-"""The building blocks of the LINE cards: a work tool to read at arm's length in a bright building.
+"""The building blocks of the LINE cards: a picture of what the card is about, then what it says.
 
-Every card opens with its two figures that matter, the second often a deadline. Red is only for a truck or a
+Every card opens with its two figures that matter, the second often a deadline, and every text can be read
+at arm's length in a bright building. Red is only for a truck or a
 line that is failing now, amber for something to keep an eye on, and orange for the one thing to do next.
 Only the look lives here; what a card says is in line.py. A card is a Flex Message bubble:
 https://developers.line.biz/en/docs/messaging-api/flex-message-elements/
@@ -21,6 +22,7 @@ STEPS = ("#6f6a61", "#9d9588", "#c9c1b3", "#f6f1e8")
 
 LABEL_MAX = 20  # LINE's limit for a button's label
 PAD = "16px"
+PICTURE_SHAPE = "30:17"
 
 
 def text(said: str, size: str = "sm", color: str = INK, **more: Any) -> Node:
@@ -92,26 +94,36 @@ def says(said: str, label: str | None = None) -> Node:
     return {"type": "message", "label": (label or said)[:LABEL_MAX], "text": said}
 
 
-def head(name: str, at: str, state: str, figures: Sequence[Node] = ()) -> Node:
-    """The top of a card: its state as a colour across the top, what it is about and when, then the figures."""
-    title = row(bold(name, "md", flex=1), text(at, "sm", MUTE, flex=0), spacing="sm")
+def head(name: str, at: str, state: str, figures: Sequence[Node] = (), picture: str | None = None) -> Node:
+    """The top of a card: its picture, its state as a dot, what it is about and when, then the figures.
+
+    The pictures fade into CARD at the foot, so the words seem to lie on the same floor.
+    """
+    dot = column(width="9px", height="9px", cornerRadius="5px", backgroundColor=state, flex=0)
+    title = row(
+        *([dot] if state != GRID else []),
+        bold(name, "md", flex=1),
+        text(at, "sm", MUTE, flex=0),
+        spacing="md",
+        alignItems="center",
+    )
+    art = {"type": "image", "url": picture, "size": "full", "aspectRatio": PICTURE_SHAPE, "aspectMode": "cover"}
     return column(
-        column(height="5px", backgroundColor=state),
+        *([art] if picture else []),
         column(
             title,
             *([row(*figures, spacing="lg")] if figures else []),
             spacing="md",
             paddingAll=PAD,
-            paddingTop="13px",
-            paddingBottom="13px",
+            paddingTop="4px" if picture else "14px",
+            paddingBottom="4px",
         ),
-        backgroundColor=RAISED,
     )
 
 
 def bubble(top: Node, body: Sequence[Node], buttons: Sequence[Node]) -> Node:
     foot = [row(*buttons, spacing="sm", margin="lg")] if buttons else []
-    under = column(*body, *foot, paddingAll=PAD, paddingTop="14px", spacing="md")
+    under = column(*body, *foot, paddingAll=PAD, paddingTop="12px", spacing="md")
     return {
         "type": "bubble",
         "size": "mega",

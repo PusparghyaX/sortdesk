@@ -13,11 +13,11 @@
       "layout": "vertical",
       "contents": [
        {
-        "type": "box",
-        "layout": "vertical",
-        "contents": [],
-        "height": "5px",
-        "backgroundColor": "#ff8a8a"
+        "type": "image",
+        "url": "https://sortdesk.example/line/risk-2.jpg",
+        "size": "full",
+        "aspectRatio": "30:17",
+        "aspectMode": "cover"
        },
        {
         "type": "box",
@@ -27,6 +27,16 @@
           "type": "box",
           "layout": "horizontal",
           "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "9px",
+            "height": "9px",
+            "cornerRadius": "5px",
+            "backgroundColor": "#ff8a8a",
+            "flex": 0
+           },
            {
             "type": "text",
             "text": "รถเสี่ยง",
@@ -43,7 +53,8 @@
             "flex": 0
            }
           ],
-          "spacing": "sm"
+          "spacing": "md",
+          "alignItems": "center"
          },
          {
           "type": "box",
@@ -99,11 +110,10 @@
         ],
         "spacing": "md",
         "paddingAll": "16px",
-        "paddingTop": "13px",
-        "paddingBottom": "13px"
+        "paddingTop": "4px",
+        "paddingBottom": "4px"
        }
-      ],
-      "backgroundColor": "#1e1d1b"
+      ]
      },
      {
       "type": "box",
@@ -631,7 +641,7 @@
        }
       ],
       "paddingAll": "16px",
-      "paddingTop": "14px",
+      "paddingTop": "12px",
       "spacing": "md"
      }
     ],
@@ -651,11 +661,11 @@
       "layout": "vertical",
       "contents": [
        {
-        "type": "box",
-        "layout": "vertical",
-        "contents": [],
-        "height": "5px",
-        "backgroundColor": "#f2c14e"
+        "type": "image",
+        "url": "https://sortdesk.example/line/moves-2.jpg",
+        "size": "full",
+        "aspectRatio": "30:17",
+        "aspectMode": "cover"
        },
        {
         "type": "box",
@@ -665,6 +675,16 @@
           "type": "box",
           "layout": "horizontal",
           "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "9px",
+            "height": "9px",
+            "cornerRadius": "5px",
+            "backgroundColor": "#f2c14e",
+            "flex": 0
+           },
            {
             "type": "text",
             "text": "ควรย้ายใคร",
@@ -681,7 +701,8 @@
             "flex": 0
            }
           ],
-          "spacing": "sm"
+          "spacing": "md",
+          "alignItems": "center"
          },
          {
           "type": "box",
@@ -737,11 +758,10 @@
         ],
         "spacing": "md",
         "paddingAll": "16px",
-        "paddingTop": "13px",
-        "paddingBottom": "13px"
+        "paddingTop": "4px",
+        "paddingBottom": "4px"
        }
-      ],
-      "backgroundColor": "#1e1d1b"
+      ]
      },
      {
       "type": "box",
@@ -932,7 +952,7 @@
        }
       ],
       "paddingAll": "16px",
-      "paddingTop": "14px",
+      "paddingTop": "12px",
       "spacing": "md"
      }
     ],
@@ -952,11 +972,11 @@
       "layout": "vertical",
       "contents": [
        {
-        "type": "box",
-        "layout": "vertical",
-        "contents": [],
-        "height": "5px",
-        "backgroundColor": "#f2c14e"
+        "type": "image",
+        "url": "https://sortdesk.example/line/queue-2.jpg",
+        "size": "full",
+        "aspectRatio": "30:17",
+        "aspectMode": "cover"
        },
        {
         "type": "box",
@@ -966,6 +986,16 @@
           "type": "box",
           "layout": "horizontal",
           "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "9px",
+            "height": "9px",
+            "cornerRadius": "5px",
+            "backgroundColor": "#f2c14e",
+            "flex": 0
+           },
            {
             "type": "text",
             "text": "คิวตอนนี้",
@@ -982,7 +1012,8 @@
             "flex": 0
            }
           ],
-          "spacing": "sm"
+          "spacing": "md",
+          "alignItems": "center"
          },
          {
           "type": "box",
@@ -1038,11 +1069,10 @@
         ],
         "spacing": "md",
         "paddingAll": "16px",
-        "paddingTop": "13px",
-        "paddingBottom": "13px"
+        "paddingTop": "4px",
+        "paddingBottom": "4px"
        }
-      ],
-      "backgroundColor": "#1e1d1b"
+      ]
      },
      {
       "type": "box",
@@ -1419,7 +1449,7 @@
        }
       ],
       "paddingAll": "16px",
-      "paddingTop": "14px",
+      "paddingTop": "12px",
       "spacing": "md"
      }
     ],
@@ -1439,11 +1469,11 @@
       "layout": "vertical",
       "contents": [
        {
-        "type": "box",
-        "layout": "vertical",
-        "contents": [],
-        "height": "5px",
-        "backgroundColor": "#ff8a8a"
+        "type": "image",
+        "url": "https://sortdesk.example/line/shift-2.jpg",
+        "size": "full",
+        "aspectRatio": "30:17",
+        "aspectMode": "cover"
        },
        {
         "type": "box",
@@ -1453,6 +1483,16 @@
           "type": "box",
           "layout": "horizontal",
           "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "9px",
+            "height": "9px",
+            "cornerRadius": "5px",
+            "backgroundColor": "#ff8a8a",
+            "flex": 0
+           },
            {
             "type": "text",
             "text": "กะบ่าย 15:00–23:00",
@@ -1469,7 +1509,8 @@
             "flex": 0
            }
           ],
-          "spacing": "sm"
+          "spacing": "md",
+          "alignItems": "center"
          },
          {
           "type": "box",
@@ -1525,11 +1566,10 @@
         ],
         "spacing": "md",
         "paddingAll": "16px",
-        "paddingTop": "13px",
-        "paddingBottom": "13px"
+        "paddingTop": "4px",
+        "paddingBottom": "4px"
        }
-      ],
-      "backgroundColor": "#1e1d1b"
+      ]
      },
      {
       "type": "box",
@@ -1944,7 +1984,7 @@
        }
       ],
       "paddingAll": "16px",
-      "paddingTop": "14px",
+      "paddingTop": "12px",
       "spacing": "md"
      }
     ],
@@ -1964,11 +2004,11 @@
       "layout": "vertical",
       "contents": [
        {
-        "type": "box",
-        "layout": "vertical",
-        "contents": [],
-        "height": "5px",
-        "backgroundColor": "#62d6a0"
+        "type": "image",
+        "url": "https://sortdesk.example/line/calm-2.jpg",
+        "size": "full",
+        "aspectRatio": "30:17",
+        "aspectMode": "cover"
        },
        {
         "type": "box",
@@ -1978,6 +2018,16 @@
           "type": "box",
           "layout": "horizontal",
           "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "9px",
+            "height": "9px",
+            "cornerRadius": "5px",
+            "backgroundColor": "#62d6a0",
+            "flex": 0
+           },
            {
             "type": "text",
             "text": "รถเสี่ยง",
@@ -1994,7 +2044,8 @@
             "flex": 0
            }
           ],
-          "spacing": "sm"
+          "spacing": "md",
+          "alignItems": "center"
          },
          {
           "type": "box",
@@ -2050,11 +2101,10 @@
         ],
         "spacing": "md",
         "paddingAll": "16px",
-        "paddingTop": "13px",
-        "paddingBottom": "13px"
+        "paddingTop": "4px",
+        "paddingBottom": "4px"
        }
-      ],
-      "backgroundColor": "#1e1d1b"
+      ]
      },
      {
       "type": "box",
@@ -2348,7 +2398,7 @@
        }
       ],
       "paddingAll": "16px",
-      "paddingTop": "14px",
+      "paddingTop": "12px",
       "spacing": "md"
      }
     ],
@@ -2368,11 +2418,11 @@
       "layout": "vertical",
       "contents": [
        {
-        "type": "box",
-        "layout": "vertical",
-        "contents": [],
-        "height": "5px",
-        "backgroundColor": "#ff8a8a"
+        "type": "image",
+        "url": "https://sortdesk.example/line/stop-2.jpg",
+        "size": "full",
+        "aspectRatio": "30:17",
+        "aspectMode": "cover"
        },
        {
         "type": "box",
@@ -2382,6 +2432,16 @@
           "type": "box",
           "layout": "horizontal",
           "contents": [
+           {
+            "type": "box",
+            "layout": "vertical",
+            "contents": [],
+            "width": "9px",
+            "height": "9px",
+            "cornerRadius": "5px",
+            "backgroundColor": "#ff8a8a",
+            "flex": 0
+           },
            {
             "type": "text",
             "text": "สายพานหยุด",
@@ -2398,7 +2458,8 @@
             "flex": 0
            }
           ],
-          "spacing": "sm"
+          "spacing": "md",
+          "alignItems": "center"
          },
          {
           "type": "box",
@@ -2454,11 +2515,10 @@
         ],
         "spacing": "md",
         "paddingAll": "16px",
-        "paddingTop": "13px",
-        "paddingBottom": "13px"
+        "paddingTop": "4px",
+        "paddingBottom": "4px"
        }
-      ],
-      "backgroundColor": "#1e1d1b"
+      ]
      },
      {
       "type": "box",
@@ -2528,7 +2588,7 @@
        }
       ],
       "paddingAll": "16px",
-      "paddingTop": "14px",
+      "paddingTop": "12px",
       "spacing": "md"
      }
     ],

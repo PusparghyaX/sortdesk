@@ -7,6 +7,7 @@ import json
 import os
 import uuid
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import httpx
 import psycopg
@@ -38,6 +39,7 @@ STOPPED: tools.TripRisk = {
 }
 FINE: tools.TripRisk = {**LATE, "trip_id": 700, "hub_en": "Phuket", "hub_th": "ภูเก็ต", "on_time": "ok"}
 BOARD = "https://sortdesk.example"
+ROOT = Path(__file__).parent.parent
 
 
 def nodes(part):
@@ -317,6 +319,19 @@ def test_every_card_is_one_line_accepts():
             if action := n.get("action"):
                 assert 0 < len(action["label"]) <= 20 and len(action.get("text", "")) <= 300
             assert isinstance(n.get("flex", 0), int)
+
+
+def test_every_picture_a_card_names_is_served_by_the_app_and_light_enough():
+    seen = {n["url"] for card in every_card() for n in nodes(card["contents"]) if n.get("type") == "image"}
+    assert len(seen) == 6
+    for url in seen:
+        file = ROOT / "web/public" / url.removeprefix(f"{BOARD}/")
+        assert file.read_bytes()[:2] == b"\xff\xd8" and file.stat().st_size < 300_000, file
+
+
+def test_a_card_made_without_an_https_address_has_no_picture():
+    card = line.risk_message([LATE], AS_OF, "http://localhost:8000")
+    assert not [n for n in nodes(card["contents"]) if n.get("type") == "image"]
 
 
 def test_every_text_reads_well_on_a_phone_in_a_bright_building():
