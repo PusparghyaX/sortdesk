@@ -12,6 +12,7 @@ import { CallOff } from "@/components/CallOff"
 import { Sent } from "@/components/Decide"
 import { MascotFigure } from "@/components/Mascot"
 import { behind, span, stake } from "@/components/board/shared"
+import { say } from "@/components/shell/InsightBar"
 import { api, type ShiftNote, type Trip } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { briefing, isCalm, type Briefing as Found } from "@/lib/briefing"
@@ -67,6 +68,8 @@ export function Briefing({ id = "agent-alert", className, children }: { id?: str
   const hub = (x: Trip) => (lang === "th" ? x.hub_th : x.hub_en)
   const calm = isCalm(b)
   const down = b.sorter?.state === "down"
+  // with nothing worse to say the sentence is that something needs watching, so the list has to say what
+  const watch = headline(b, t) === t("br_h_watch") ? b.alarms.slice(0, 2) : []
   const then = (run: () => void) => () => {
     setPreview(null)
     run()
@@ -164,7 +167,7 @@ export function Briefing({ id = "agent-alert", className, children }: { id?: str
       ? t(b.stage.have < b.stage.need ? "br_s_stage" : "br_s_stage_full", { stage: t(`stage_${b.stage.name}` as Key), have: b.stage.have, need: b.stage.need })
       : b.full.length && !b.late.length
         ? t("br_s_full")
-        : !b.late.length && !b.full.length && !b.left.length && !b.stuck.length && !b.moves
+        : !watch.length && !b.late.length && !b.full.length && !b.left.length && !b.stuck.length && !b.moves
           ? b.stage
             ? t("br_s_calm_stage", { stage: t(`stage_${b.stage.name}` as Key), have: b.stage.have, need: b.stage.need })
             : t("br_s_calm")
@@ -185,6 +188,14 @@ export function Briefing({ id = "agent-alert", className, children }: { id?: str
       <FromLastShift />
       <ol aria-label={t("br_list")} className="mt-4 flex flex-col">
         {todo.map((x, i) => x.item(i === 0))}
+        {watch.map((x) => {
+          const [title, more] = say(x, t, lang)
+          return (
+            <Item key={x.kind} title={title}>
+              <p>{more}</p>
+            </Item>
+          )
+        })}
         {b.stuck.slice(0, FEW_ROWS).map((x) => (
           <Item key={`stuck${x.trip_id}`} title={t("br_stuck", { hub: lang === "th" ? x.destination : x.destination_en, at: hhmm(x.planned_departure) })}>
             <p>{t("br_stuck_more", { n: num(x.still_here) })}</p>
