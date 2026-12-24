@@ -75,7 +75,10 @@ cross join lateral (
         where start_ts < t.cutoff and end_ts > t.cutoff - make_interval(hours => %(window)s)
     ) x
 ) o
-where t.planned_departure > %(start)s and t.planned_departure <= %(as_of)s
+-- it left in this shift, or it should have left by now and has not: each truck that left is told of once
+where (t.departed_at > %(start)s and t.departed_at <= %(as_of)s
+       or t.planned_departure > %(start)s - interval '8 hours' and t.planned_departure <= %(as_of)s
+          and (t.departed_at is null or t.departed_at > %(as_of)s))
   and coalesce(case when t.departed_at <= %(as_of)s then t.departed_at end, %(as_of)s)
       > t.planned_departure + make_interval(mins => %(late_after)s)
 order by t.planned_departure
@@ -89,27 +92,21 @@ where t.departed_at > %(start)s and pp.departed_at > %(start)s and pp.departed_a
 group by t.trip_id, t.capacity
 """
 
-# Trucks that left in the shift while sorted parcels for the same place stayed on the floor. A truck
-# counts from FULL_LEAST parcels on, as on the desk; fewer are stragglers.
+# Trucks that left in the shift without parcels promised to them that were sorted by their cut-off. Parcels
+# promised to a later truck may stay too, and are not counted: they still leave on time. A truck counts from
+# FULL_LEAST parcels on, as on the desk; fewer are stragglers.
 FULL_SQL = """
-with gone as (
-    select trip_id, hub_id, hub_th, hub_en, cutoff, departed_at, capacity
-    from kpi.truck
-    where departed_at > %(start)s and departed_at <= %(as_of)s
-), here as (
-    select dest_hub_id as hub_id, departed_trip_id, departed_at,
-        case when exception_at is null or exception_at > %(as_of)s then first_sorted_at
-             when sorted_at > exception_at then sorted_at end as sorted_at
-    from kpi.parcel_progress
-    where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
-      and (departed_at is null or departed_at > %(start)s)
-)
-select g.trip_id, g.hub_th as destination, g.hub_en as destination_en, g.departed_at, g.capacity,
+select t.trip_id, t.hub_th as destination, t.hub_en as destination_en, t.departed_at, t.capacity,
     count(*)::int as left_behind
-from gone g
-join here on here.hub_id = g.hub_id and here.sorted_at <= g.cutoff
-    and here.departed_trip_id is distinct from g.trip_id
-    and (here.departed_at is null or here.departed_at > g.departed_at)
+from kpi.truck t
+join kpi.parcel_progress pp on pp.promised_trip_id = t.trip_id
+where t.departed_at > %(start)s and t.departed_at <= %(as_of)s
+  and case when pp.exception_at <= t.cutoff
+          then pp.sorted_at > pp.exception_at and pp.sorted_at <= t.cutoff
+          else pp.first_sorted_at <= t.cutoff
+      end
+  and pp.departed_trip_id is distinct from t.trip_id
+  and (pp.departed_at is null or pp.departed_at > t.departed_at)
 group by 1, 2, 3, 4, 5
 having count(*) >= %(least)s
 order by 6 desc, 4
@@ -159,7 +156,7 @@ class Summary(TypedDict):
     queues: dict[str, int]
     staffing_gaps: list[str]
     late_trucks: list[LateTruck]
-    full_trucks: list[FullTruck]  # left with sorted parcels still on the floor, the most left behind first
+    full_trucks: list[FullTruck]  # left without sorted parcels that were promised to them, the most left behind first
     moves: list[Move]
     confirmations: int
     text: str
