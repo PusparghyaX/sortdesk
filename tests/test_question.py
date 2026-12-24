@@ -91,10 +91,12 @@ def test_a_place_without_a_truck_is_still_understood():
         ("สายพานหยุดนานยัง", "sorter"),
         ("is the sorter running?", "sorter"),
         ("วันนี้คัดไปกี่ชิ้น", "totals"),
+        ("กะเช้าเข้ามากี่ชิ้น", "totals"),  # เช้า, morning, is not ช้า, late
         ("ของเหลือในศูนย์เท่าไร", "left"),
         ("รถเข้าคันต่อไปกี่โมง", "inbound"),
         ("คนครบไหม", "staffing"),
         ("คนป้อนมีกี่คน", "floor"),
+        ("ขนลงล่ะ", "floor"),
         ("ตอนนี้คิวป้อนสายพานมีกี่ชิ้น", "floor"),
         ("รถคันไหนเต็ม", "full"),
         ("รถที่จะตัดรอบถัดไป", "next"),
@@ -124,6 +126,24 @@ def test_an_order_with_its_length():
 )
 def test_the_time_asked_about(text, when):
     assert read(text, HUBS).when == when
+
+
+@pytest.mark.parametrize(
+    ("text", "shift", "missed"),
+    [
+        ("กะเช้าเมื่อวานตกรอบกี่ชิ้น", "morning", False),
+        ("สรุปกะบ่าย", "evening", False),
+        ("how was the night shift?", "night", False),
+        ("กะนี้ตกรอบไปแล้วกี่ชิ้น", None, True),
+        ("how many parcels missed their truck this shift", None, True),
+        ("กะบ่ายจะตกรอบกี่ชิ้น", None, False),  # what will miss is an estimate, not a count
+        ("รถคันไหนจะไม่ทัน", None, False),
+        ("สายแล้ว รถชลบุรีไม่ทันแล้วใช่ไหม", None, False),  # about one truck
+    ],
+)
+def test_the_shift_named_and_whether_it_asks_what_has_missed(text, shift, missed):
+    asked = read(text, HUBS)
+    assert (asked.shift, asked.missed) == (shift, missed)
 
 
 def said(*questions):

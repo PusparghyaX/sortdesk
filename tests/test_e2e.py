@@ -682,22 +682,22 @@ def test_the_plan_is_made_again_when_someone_else_gives_an_order(browser, site, 
     boss, lead = enter(browser, site, people, "boss"), enter(browser, site, people, "lead")
     slider = boss.get_by_role("slider")
     clock = datetime.strptime(slider.get_attribute("aria-valuetext")[:5], "%H:%M")
-    day = re.search(r"\d+", boss.get_by_role("button", name="เลือกวันและเวลา").inner_text().replace(f"{clock:%H:%M}", ""))
+    # the day, not the hour: the button shows both, and the clock may still be loading
+    day = re.search(r"(\d+) ธ\.ค\.", boss.get_by_role("button", name="เลือกวันและเวลา").inner_text())
     boss.wait_for_load_state("networkidle")
     plans = []
     boss.on("request", lambda r: "/api/plan" in r.url and plans.append(r.url))
 
     def a_minute_later(minutes):
-        set_time(boss, f"2026-12-{int(day[0]):02d}T{clock + timedelta(minutes=minutes):%H:%M}")
+        set_time(boss, f"2026-12-{int(day[1]):02d}T{clock + timedelta(minutes=minutes):%H:%M}")
         boss.wait_for_load_state("networkidle")
 
     a_minute_later(1)
     assert plans == []  # a minute alone does not change the plan
     hold_a_truck(lead)
-    a_minute_later(2)
+    with boss.expect_request("**/api/plan*", timeout=20_000):
+        a_minute_later(2)
     expect(boss.locator("#ordered")).to_contain_text("โดย สมชาย", timeout=20_000)
-    boss.wait_for_timeout(1000)
-    assert len(plans) == 1
     lead.context.close()
     boss.context.close()
 

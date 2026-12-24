@@ -252,6 +252,7 @@ Topic = Literal[
 ]  # fmt: skip
 SMALL_TALK: tuple[Topic, ...] = ("hello", "thanks", "ok", "bye", "help", "unclear")
 Kind = Literal["rush", "hold", "extra"]
+Shift = Literal["morning", "evening", "night"]
 When = Literal["yesterday", "last_shift", "last_night", "tomorrow", "past"]
 
 
@@ -270,6 +271,9 @@ class Asked:
     gone: bool = False  # whether it has left
     departs: bool = False  # when it leaves
     today: bool = False
+    shift: Shift | None = None  # the shift it names
+    missed: bool = False  # what has missed its truck by now, not what will
+    late: bool = False  # it speaks of being late or in time
     hubs: tuple[Hub, ...] = field(default=(), compare=False)  # of all the places
 
 
@@ -340,7 +344,7 @@ _PEOPLE = re.compile(r"กี่คน|ใครว่าง|คนว่าง|
 _PLAN = re.compile(r"แผน|ขาด|ครบ|พอ(?:ไหม|มั้ย|หรือ|รึ|$|ค)|ไม่มา|มากี่|\bplan|\bshort|\benough|\bmissing|\babsent")
 _FULL = re.compile(r"เต็ม|จุไม่|ขึ้นไม่หมด|\bfull\b|\bcapacity|won'?t fit")
 _NEXT = re.compile(r"(?:คัน|เที่ยว|รอบ|รถ)(?:ต่อไป|ถัดไป|หน้า(?!งาน)|ที่จะออก)|(?:truck|cut-?off|one) (?:is|goes) next|next (?:truck|cut|to (?:leave|cut|depart|go)|departure|one to)|คันไหน(?:ออก|ตัดรอบ)(?:ก่อน|ต่อ)|รถออกอีก")
-_RISKY = r"เสี่ยง|ไม่ทัน|ตกรอบ|ช้า|สาย(?!พาน)|\blate\b|\brisk|\bmiss|\bbehind|\bdelayed"
+_RISKY = r"เสี่ยง|ไม่ทัน|ตกรอบ|(?<!เ)ช้า|สาย(?!พาน)|\blate\b|\brisk|\bmiss|\bbehind|\bdelayed"
 _MANY = r"กี่(?:คัน|เที่ยว)|(?:คัน|เที่ยว|รถ)ไหนบ้าง|(?:คัน|เที่ยว|รถ)อะไรบ้าง|บ้าง|ทุกคัน|รถทั้งหมด|\bhow many\b|\b(?:which|what|any|all|list)\b.{0,12}\btrucks\b|\ball trucks|\bevery truck|\bany truck"
 _COUNT = re.compile(rf"(?=.*(?:{_MANY}))(?=.*(?:{_RISKY}|ทัน|\bon time|\bmake it|\bok\b))|รถ(?:เหลือ|อีก)?กี่คัน|เหลือ(?:รถ)?(?:อีก)?กี่คัน|^how many trucks", re.DOTALL)
 _STATUS = re.compile(r"(?:เป็น(?:ยังไง|ไง|อย่างไร)|โอเคไหม|เรียบร้อยไหม|ปกติไหม|ราบรื่น)|^(?:ตอนนี้|สถานการณ์|ภาพรวม|หน้างาน|สถานะ)\W*$|how(?:'s| is| are) (?:it|things|the (?:shift|floor|hub)|everything)|\bstatus\b|everything ok|what'?s (?:going on|up|happening)|\boverview")
@@ -374,6 +378,16 @@ _WHEN: list[tuple[When, re.Pattern[str]]] = [
     ("tomorrow", re.compile(r"พรุ่งนี้|มะรืน|กะหน้า|กะต่อไป|กะถัดไป|สัปดาห์หน้า|อาทิตย์หน้า|tomorrow|next (?:shift|week)")),
     ("past", re.compile(r"(?:อาทิตย์|สัปดาห์|เดือน)(?:ที่แล้ว|ก่อน)|วันก่อน|last (?:week|month)")),
 ]  # fmt: skip
+_SHIFT: list[tuple[Shift, re.Pattern[str]]] = [
+    ("morning", re.compile(r"กะเช้า|เมื่อเช้า|morning shift|(?:this|yesterday) morning")),
+    ("evening", re.compile(r"กะ(?:บ่าย|เย็น)|เมื่อบ่าย|(?:evening|afternoon) shift|yesterday (?:evening|afternoon)")),
+    ("night", re.compile(r"กะ(?:ดึก|กลางคืน)|night shift")),
+]
+_MISSED = re.compile(
+    r"(?:ตกรอบ|ไม่ทัน)(?:รถ|รอบ)?ไป|(?:ตกรอบ|ไม่ทัน).{0,24}แล้ว(?:$|[^\u0e00-\u0e7f]|กี่|เท่าไ|หรือ|ค)|กะนี้.{0,12}(?:ตกรอบ|ไม่ทัน).{0,8}(?:กี่|เท่าไ)"
+    r"|\bmissed\b|(?:left|been left) behind"
+)
+_AHEAD = re.compile(r"จะ|คาดว่า|\bwill\b|going to|\blikely\b")
 _UNKNOWN_TH = re.compile(
     r"รถ(?:ที่)?ไป(?!ไหน|หรือ|รึ|แล้ว|ยัง|กี่|ถึง|ทัน|ปลายทาง|ต่าง|ภาค|เหนือ|ใต้|อีสาน|ทุก|ที่|คัน|เที่ยว|เร็ว|ช้า|สาย|เมื่อ|ตอน|ก่อน|หมด|ไม่|ส่ง|เลย|อีก|บ้าง"
     r"|รอบ|ตรง|นอก|ใน|จังหวัด|ต่อ|เป็น|จะ|มี|พร้อม|ออก|กับ|แต่|ให้|ค|ได้|ทาง)([\u0e00-\u0e7f]{2,})"
@@ -442,7 +456,7 @@ def _topic(said: str, named: bool, order: Kind | None, role: str | None) -> Topi
         return "staffing" if _PLAN.search(said) else "floor"
     if _RISK.search(said) and re.search(r"คัน|เที่ยว|รถ(?!เข้า)|\btrucks?\b", said):
         return "risk"
-    if _FLOOR.search(said) or role and re.search(r"กี่|เท่าไ|อย่างละ|เยอะ|รอ|how (?:many|much)", said):
+    if _FLOOR.search(said) or role and re.search(r"กี่|เท่าไ|อย่างละ|เยอะ|รอ|ล่ะ|เป็นไง|เป็นยังไง|how (?:many|much|about)", said):
         return "floor"
     if _RISK.search(said):
         return "risk"
@@ -496,6 +510,9 @@ def read(text: str, hubs: Iterable[Hub] = (), history: Sequence[Mapping[str, str
         gone=bool(_GONE.search(said)),
         departs=bool(_DEPARTS.search(said)),
         today=bool(re.search(r"วันนี้|\btoday\b", said)),
+        shift=None if _AHEAD.search(said) else next((s for s, pattern in _SHIFT if pattern.search(said)), None),
+        late=bool(_RISK.search(said)),
+        missed=not named and bool(_MISSED.search(said)) and not _AHEAD.search(said),
     )
     if m := _HOURS.search(said):
         hours = _NUMBERS.get(m[1]) or int(m[1])

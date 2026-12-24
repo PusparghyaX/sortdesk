@@ -36,7 +36,7 @@ from .agent import (
 )
 from .assistant import floor_result, trace, trucks_result
 from .planner import ROLES, Outlook, Plan, advise, shift_end
-from .question import Asked, Hub, Kind, Place
+from .question import Asked, Hub, Kind, Place, Shift
 from .tools import SOURCE, TripRisk
 
 FAR = 24  # hours; the furthest ahead a truck is looked for
@@ -165,6 +165,8 @@ def for_model(q: Asked, as_of: datetime, hours: int, desk: Desk) -> list[int] | 
     None when the answer comes from here. A model is only shown the trucks of the next `hours`."""
     if q.topic not in ASK_MODEL or q.unknown or q.when or q.hours and q.hours != hours:
         return None
+    if _of_a_shift(q):
+        return None
     # a model is not told what rides the belt, so its total would not be the page's; nor does it look for a clock
     if q.topic == "floor" and not q.role or q.clock and not q.places:
         return None
@@ -208,6 +210,8 @@ def _reply(ask: Ask) -> Said:
         return _not_served(ask)
     if q.when and q.topic not in ("order", "moves", "assist", "first"):
         return _other_time(ask)
+    if _of_a_shift(q):
+        return _shift_named(ask)
     if q.topic == "order":
         return _order(ask)
     if q.before and q.clock and q.topic == "truck" and not _goes_at(ask, q.clock):
@@ -989,6 +993,94 @@ def _periods(ask: Ask) -> list[tuple[datetime, datetime]]:
     return [(e - timedelta(hours=8), e) for e in ends if e <= ask.at]
 
 
+SHIFT_STARTS: dict[Shift, int] = {"morning": 7, "evening": 15, "night": 23}
+SHIFT_NAMES = {"morning": ("กะเช้า", "morning shift"), "evening": ("กะบ่าย", "evening shift"),
+               "night": ("กะดึก", "night shift")}  # fmt: skip
+
+
+def _of_a_shift(q: Asked) -> bool:
+    """Whether it asks how a shift it names went, or what has missed its truck so far."""
+    if q.places or q.clock or q.hours:
+        return False
+    return (
+        q.missed
+        and q.topic in ("risk", "count", "other", "totals")
+        or bool(q.shift and q.topic in ("risk", "count", "summary", "totals", "sorter", "other"))
+    )
+
+
+def _period_of(ask: Ask, shift: Shift) -> tuple[datetime, datetime]:
+    """The newest shift of that name that has begun; one that is over, if the question says yesterday or last."""
+    start = ask.at.astimezone(BANGKOK).replace(hour=SHIFT_STARTS[shift], minute=0, second=0, microsecond=0)
+    if start > ask.at:
+        start -= timedelta(days=1)
+    over = timedelta(hours=8)
+    if ask.q.when == "yesterday" and shift != "night" and start.date() == ask.at.astimezone(BANGKOK).date():
+        start -= timedelta(days=1)
+    if start + over > ask.at and (ask.q.when or re.search(r"ที่แล้ว|ก่อน|\blast\b|\bprevious\b", ask.words.lower())):
+        start -= timedelta(days=1)
+    return start, start + over
+
+
+def _shift_named(ask: Ask) -> Said:
+    q = ask.q
+    if q.shift:
+        start, end = _period_of(ask, q.shift)
+        if end <= ask.at:
+            name = _shift_name(ask, q.shift, start, end)
+            return _stopped_in(ask, start, end, name) if q.topic == "sorter" else _earlier(ask, [(start, end)], name)
+    if q.topic == "sorter":
+        return _sorter(ask)
+    return _missed_so_far(ask) if q.missed or q.topic == "risk" else _this_shift(ask)
+
+
+def _shift_name(ask: Ask, shift: Shift, start: datetime, end: datetime) -> str:
+    today = ask.at.astimezone(BANGKOK).date()
+    th, en = SHIFT_NAMES[shift]
+    hours = f"({_hhmm(start)}–{_hhmm(end)})"
+    if shift == "night" and end.date() == today:
+        return ask.say(f"{th}เมื่อคืน {hours}", f"Last night's shift {hours}")
+    days = (today - start.date()).days
+    if days > 1:
+        return ask.say(f"{th} {start:%d/%m} {hours}", f"{en.capitalize()} of {start:%d/%m} {hours}")
+    return ask.say(f"{th}{'เมื่อวาน' if days else 'วันนี้'} {hours}", f"{'Yesterday' if days else 'Today'}'s {en} {hours}")
+
+
+def _missed_so_far(ask: Ask) -> Said:
+    """What missed the trucks that have left, as the handover counts it, and what is still to come."""
+    start = shift_end(ask.at) - timedelta(hours=8)
+    name = ask.say("กะนี้", "this shift")
+    if ask.q.today and not ask.q.shift:
+        start = ask.at.astimezone(BANGKOK).replace(hour=7, minute=0, second=0, microsecond=0)
+        start -= timedelta(days=start > ask.at)
+        name = ask.say("วันนี้", "today")
+    trucks = missed = 0
+    since = start
+    while since < ask.at:  # shift by shift, for the recorded days begin again between two of them
+        until = min(since + timedelta(hours=8), ask.at)
+        with ask.desk.connect(until if until == ask.at else until - timedelta(microseconds=1)) as conn:
+            row: Any = conn.execute(TRUCKS_OF_SQL, {"since": since, "as_of": until}).fetchone()
+        trucks, missed, since = trucks + row["short"], missed + row["missed"], until
+    text = ask.say(
+        f"{ask.when} {name}ตั้งแต่ {_hhmm(start)} "
+        + (f"ของตกรอบไปแล้ว {missed:,} ชิ้น จากรถ {trucks} คัน" if missed else "ยังไม่มีของตกรอบ"),
+        f"{ask.when} "
+        + (f"{missed:,} parcels have missed their truck" if missed else "no parcel has missed its truck")
+        + f" {name}, since {_hhmm(start)}"
+        + (f", on {trucks} {'truck' if trucks == 1 else 'trucks'}." if missed else "."),
+    )
+    trips, hours = _window(ask)
+    ahead = [t for t in trips if t.get("on_time") == "late"]
+    if ahead:
+        more = sum(t.get("will_miss") or 0 for t in ahead)
+        text += ask.say(
+            f"\nใน {hours} ชั่วโมงข้างหน้าน่าจะตกรอบอีกราว {more:,} ชิ้น จากรถ {len(ahead)} คัน",
+            f"\nIn the next {hours} hours about {more:,} more will likely miss {len(ahead)} "
+            f"{'truck' if len(ahead) == 1 else 'trucks'}.",
+        )
+    return Said(text, "kpi.truck, kpi.parcel_progress")
+
+
 def _other_time(ask: Ask) -> Said:
     q = ask.q
     if q.when == "tomorrow":
@@ -1001,9 +1093,10 @@ def _other_time(ask: Ask) -> Said:
             "up to 7 days, and ask again.",
         )
         return Said(text, kind="out_of_scope")
-    periods = _periods(ask)
+    named = _period_of(ask, q.shift) if q.shift and q.when == "yesterday" else None
+    periods = [named] if named else _periods(ask)
     start, end = periods[0][0], periods[-1][1]
-    name = _period_name(ask, start, end)
+    name = _shift_name(ask, q.shift, start, end) if named and q.shift else _period_name(ask, start, end)
     if q.hubs:
         rounds = [r for r in _rounds(ask, start, end)]
         if not rounds:
@@ -1011,16 +1104,20 @@ def _other_time(ask: Ask) -> Said:
             return Said(ask.say(f"{name} ไม่มีรถไป{hubs}", f"{name}: no truck went to {hubs}."), "kpi.truck")
         return Said(name + "".join(f"\n• {_was(ask, r)}" for r in rounds[:12]), SOURCE)
     if q.topic == "sorter":
-        stops = [s for s in _stops(ask, start) if s["state"] == "down" and s["start"] < end]
-        if not stops:
-            return Said(ask.say(f"{name} เครื่องคัดแยกไม่ได้หยุด", f"{name}: the sorter did not stop."), "kpi.sorter_outage")
-        each = ", ".join(f"{_hhmm(s['start'])}–{_hhmm(s['ended'] or ask.at)}" for s in stops)
-        text = ask.say(
-            f"{name} เครื่องคัดแยกหยุด {len(stops)} ครั้ง: {each}",
-            f"{name}: the sorter stopped {'once' if len(stops) == 1 else f'{len(stops)} times'}: {each}.",
-        )
-        return Said(text, "kpi.sorter_outage")
+        return _stopped_in(ask, start, end, name)
     return _earlier(ask, periods, name)
+
+
+def _stopped_in(ask: Ask, start: datetime, end: datetime, name: str) -> Said:
+    stops = [s for s in _stops(ask, start) if s["state"] == "down" and s["start"] < end]
+    if not stops:
+        return Said(ask.say(f"{name} เครื่องคัดแยกไม่ได้หยุด", f"{name}: the sorter did not stop."), "kpi.sorter_outage")
+    each = ", ".join(f"{_hhmm(s['start'])}–{_hhmm(s['ended'] or ask.at)}" for s in stops)
+    text = ask.say(
+        f"{name} เครื่องคัดแยกหยุด {len(stops)} ครั้ง: {each}",
+        f"{name}: the sorter stopped {'once' if len(stops) == 1 else f'{len(stops)} times'}: {each}.",
+    )
+    return Said(text, "kpi.sorter_outage")
 
 
 def _period_name(ask: Ask, start: datetime, end: datetime) -> str:
@@ -1046,7 +1143,8 @@ def _was(ask: Ask, r: Round) -> str:
 
 
 TRUCKS_OF_SQL = """
-select count(*)::int as trucks, coalesce(sum(n.missed), 0)::int as missed
+select count(*)::int as trucks, coalesce(sum(n.missed), 0)::int as missed,
+    (count(*) filter (where n.missed > 0))::int as short
 from kpi.truck t
 cross join lateral (
     select count(*) filter (
@@ -1075,6 +1173,12 @@ def _earlier(ask: Ask, periods: list[tuple[datetime, datetime]], name: str) -> S
     late = [t for s in shifts for t in s["late_trucks"]]
     full = sum(t["left_behind"] for s in shifts for t in s["full_trucks"])
     left = shifts[-1]["backlog"]
+    asked = bool(re.search(r"ตกรอบ|ไม่ทัน|\bmiss", ask.words.lower()))
+    if asked:  # what was asked comes first
+        name += ask.say(
+            f"\nของตกรอบ {missed:,} ชิ้น" if missed else "\nไม่มีของตกรอบ",
+            f"\nParcels that missed their truck: {missed:,}" if missed else "\nNo parcel missed its truck",
+        )
     text = ask.say(
         f"{name}\nเข้า {received:,} ชิ้น ออก {out:,} ชิ้น ค้างในศูนย์ตอนจบ {left:,} ชิ้น\nรถออก {trucks} เที่ยว ",
         f"{name}\nIn {received:,}, out {out:,}, in the hub at the end {left:,}\n{trucks} trucks left, ",
@@ -1093,7 +1197,7 @@ def _earlier(ask: Ask, periods: list[tuple[datetime, datetime]], name: str) -> S
         )
     if len(late) > len(worst):
         text += ask.say(f"\nและอีก {len(late) - len(worst)} เที่ยว", f"\nand {len(late) - len(worst)} more")
-    if missed:
+    if missed and not asked:
         text += ask.say(f"\nของที่คัดไม่ทันรอบ {missed:,} ชิ้น", f"\nParcels not sorted by their cut-off: {missed:,}")
     if full:
         text += ask.say(f"\nรถเต็ม ของขึ้นไม่หมด {full:,} ชิ้น", f"\nFull trucks left {full:,} parcels behind")

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import psycopg
 import pytest
 from conftest import told_by
-from sortdesk_app import answers, api, causes, clock
+from sortdesk_app import answers, api, causes, clock, handover
 from sortdesk_app.agent import BANGKOK, draft_message
 
 AT = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -174,3 +174,43 @@ def test_a_round_past_its_cut_off_says_so_and_what_comes_next(last):
     state = {"question": f"{gone['hub_th']} {at} ออกไปรึยัง", "as_of": last.isoformat(), "hours": 3}
     text = api._fixed(state)[0]["text"]
     assert f"ออกไปแล้วเมื่อ {gone['departed_at'].astimezone(BANGKOK):%H:%M}" in text and "รอบถัดไป" in text
+
+
+@pytest.mark.parametrize(
+    ("words", "at", "start"),
+    [
+        ("กะเช้าเมื่อวาน", "2026-12-26T14:31", "2026-12-25T07:00"),
+        ("กะเช้าเมื่อวาน", "2026-12-26T02:00", "2026-12-25T07:00"),
+        ("กะบ่ายเมื่อวาน", "2026-12-26T23:30", "2026-12-25T15:00"),
+        ("กะดึกเมื่อวาน", "2026-12-26T14:31", "2026-12-25T23:00"),
+        ("กะดึกเมื่อวาน", "2026-12-26T02:00", "2026-12-24T23:00"),  # tonight's is not over
+        ("สรุปกะเช้า", "2026-12-26T14:31", "2026-12-26T07:00"),
+        ("สรุปกะเช้า", "2026-12-26T15:00", "2026-12-26T07:00"),
+        ("สรุปกะบ่าย", "2026-12-26T14:31", "2026-12-25T15:00"),
+        ("สรุปกะเช้าที่แล้ว", "2026-12-26T14:31", "2026-12-25T07:00"),
+    ],
+)
+def test_a_shift_is_the_newest_of_its_name_unless_an_earlier_day_is_said(words, at, start):
+    when = datetime.fromisoformat(at).replace(tzinfo=BANGKOK)
+    q = answers.question.read(words)
+    ask = answers.Ask(q, words, when, 3, "th", None)
+    begins, ends = answers._period_of(ask, q.shift)
+    assert f"{begins:%Y-%m-%dT%H:%M}" == start and ends - begins == timedelta(hours=8)
+    assert answers.for_model(q, when, 3, None) is None
+
+
+@pytest.mark.db
+def test_what_the_chat_says_missed_is_what_the_handover_counts(last):
+    def figures(at):
+        with api.db.connect(at) as conn:
+            return handover.read(conn, at)["figures"]
+
+    def said(question):
+        return api._fixed({"question": question, "as_of": last.isoformat(), "hours": 3})[0]["text"]
+
+    morning = figures(last.replace(hour=15, minute=0) - timedelta(days=1, microseconds=1))["missed"]
+    now = figures(last)["missed"]
+    text = said("กะเช้าเมื่อวานตกรอบกี่ชิ้น").split("\n")
+    assert text[:2] == ["กะเช้าเมื่อวาน (07:00–15:00)", f"ของตกรอบ {morning:,} ชิ้น" if morning else "ไม่มีของตกรอบ"]
+    first = said("กะนี้ตกรอบไปแล้วกี่ชิ้น").split("\n")[0]
+    assert (f"ของตกรอบไปแล้ว {now:,} ชิ้น" if now else "ยังไม่มีของตกรอบ") in first
