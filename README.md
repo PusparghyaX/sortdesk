@@ -116,9 +116,10 @@ instead, [load it from CSV files](docs/your-data.md).
 
 ## Where it stands
 
-- **Online now:** the desk, the assistant, orders, the handover page, and a chat on a real LINE
-  account.
-- **Built, off in the demo:** signing in with names on orders, and messages pushed to LINE.
+- **Online now:** the desk, the assistant, orders, the handover page, and a real LINE account that
+  answers questions and sends alerts to one chat.
+- **Built, off in the demo:** signing in with names on orders, and sending confirmed orders to LINE,
+  because anyone can press confirm there.
 - **Not built:** a live feed from a real hub's scanners. Files can be loaded, a stream cannot.
 - **Not known:** how well the estimates hold in a real hub. They have only been measured on this
   one.
