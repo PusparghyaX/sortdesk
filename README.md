@@ -151,6 +151,12 @@ instead, [load it from CSV files](docs/your-data.md).
 | [Security](docs/security.md) | The OWASP Top 10 for LLM applications, row by row |
 | [Deployment](docs/deploy.md) · [Development](docs/development.md) · [Spec](SPEC.md) | Running it online, working on it, and what it has to do |
 
+## Contributing
+
+Bug reports, questions and pull requests are welcome, in Thai or English. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, and the
+[good first issues](https://github.com/fournarin/sortdesk/labels/good%20first%20issue) are a place to start.
+If you know real sort centers, [tell me what this gets wrong](https://github.com/fournarin/sortdesk/discussions).
+
 ## License
 
 [MIT](LICENSE). Code adapted from other projects is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

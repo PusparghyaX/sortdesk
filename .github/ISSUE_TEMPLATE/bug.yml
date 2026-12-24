@@ -1,0 +1,39 @@
+name: Something is wrong
+description: A number that doesn't add up, a wrong answer, a broken page or an error.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got. A screenshot helps. In Thai or English.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - Online demo
+        - My own copy
+        - LINE
+        - Docs or evals
+    validations:
+      required: true
+  - type: input
+    id: clock
+    attributes:
+      label: Time on the desk's clock
+      description: The figures change every minute, so this is how I find the same moment again.
+      placeholder: 13 Dec 20:40
+  - type: textarea
+    id: question
+    attributes:
+      label: The question and the answer
+      description: Only if it's about the assistant. Copy both.
+  - type: textarea
+    id: log
+    attributes:
+      label: Error output
+      description: Leave out keys and passwords.
+      render: text

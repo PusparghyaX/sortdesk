@@ -1,6 +1,6 @@
 [project]
 name = "sortdesk"
-version = "0.1.0"
+version = "1.0.0"
 description = "A shift-lead desk for a simulated parcel sort center"
 requires-python = ">=3.11"
 dependencies = [
