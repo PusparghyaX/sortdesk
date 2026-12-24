@@ -20,7 +20,7 @@
 
 <br>
 
-[![A 41-second demo with English captions. On 12.12 sale night at 20:40 about 2,300 parcels are about to miss their trucks. The assistant says why: the sorter stopped and 4 of 6 people are on the belt. The plan moves two people there, the shift lead confirms, and the estimate drops to about 1,650.](docs/images/demo.webp)](docs/images/demo.mp4)
+[![A 41-second demo with English captions. On 12.12 sale night at 20:40 about 2,200 parcels are about to miss their trucks. The assistant says why: the sorter stopped and 4 of 6 people are on the belt. The plan moves two people there, the shift lead confirms, and the estimate drops to about 1,600.](docs/images/demo.webp)](docs/images/demo.mp4)
 
 <p align="center"><sub>41 seconds, no sound. <a href="docs/images/demo.mp4">Watch it full size</a>. The assistant's answer is one it gave in the evals, replayed; the rest ran live.</sub></p>
 
