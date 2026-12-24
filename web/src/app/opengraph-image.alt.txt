@@ -1,1 +1,1 @@
-sortdesk: know which truck will miss its cut-off, why, and who to move. Synthetic data. 89.0% of parcels on their truck with the CP-SAT plan, 165 of 212 late-truck causes right, 32 of 34 agent evals passed in all 3 trials.
+SortDesk: know which truck will miss, why, and what to do about it. The shift desk in 3D at 14:31 with the queues, the people and the next trucks. 850 of 883 late trucks called right 1 to 2 hours ahead, 89.0% of parcels on time with the staffing plan, 38 of 39 assistant questions right in all 3 trials. Simulated data.
