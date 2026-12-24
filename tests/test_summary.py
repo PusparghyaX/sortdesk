@@ -135,7 +135,8 @@ from ops.outbound_trip o
 left join lateral (
     select min(ts) as at from ops.scan_event where event = 'depart' and trip_id = o.trip_id and ts <= %(as_of)s
 ) d on true
-where o.planned_departure > %(start)s and o.planned_departure <= %(as_of)s
+where (d.at > %(start)s
+       or d.at is null and o.planned_departure > %(start)s - interval '8 hours' and o.planned_departure <= %(as_of)s)
   and coalesce(d.at, %(as_of)s) > o.planned_departure + interval '10 minutes'
 order by o.planned_departure
 """

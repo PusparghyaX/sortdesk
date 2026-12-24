@@ -130,12 +130,12 @@ export type HandoverTruck = {
   destination_en: string;
   cutoff: string;
   planned_departure: string;
-  departed_at: string | null;
+  departed_at: string;
   capacity: number | null;
   promised: number;
   /** not sorted at its cut-off */
   missed: number;
-  /** sorted in time, but the truck was full */
+  /** promised to it and sorted in time, but the truck was full */
   left_behind: number;
   late_minutes: number;
   causes: { text: string; source: string }[];
@@ -148,7 +148,10 @@ export type Handover = {
   figures: HandoverFigures;
   /** the same shift, at the same time, a day earlier */
   day_before: HandoverFigures | null;
+  /** the trucks that left in the shift */
   trucks: HandoverTruck[];
+  /** past their cut-off and still here */
+  loading: LoadingTruck[];
   next_trucks: Trip[];
   at_doors: { trucks: number; parcels: number; since: string | null };
 };

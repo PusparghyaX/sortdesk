@@ -596,7 +596,8 @@ def test_a_truck_on_the_floor_says_which_one_it_is(page):
 def test_a_running_shift_speaks_only_for_the_trucks_that_left(page):
     page.get_by_role("link", name="ส่งกะ").click()
     report = page.locator("section[aria-labelledby=handover-head]")
-    expect(report).to_contain_text("กะยังไม่จบ", timeout=20_000)
+    state = page.locator("#handover-state")
+    expect(state).to_contain_text("กะนี้กำลังทำงาน นับถึง 20:40", timeout=20_000)
     expect(report).to_contain_text(re.compile(r"อีก \d+ คันใน 3 ชม\. ข้างหน้าจะตกรอบราว [\d,]+ ชิ้น"))
     # the same total as the assistant beside it
     trucks, parcels = re.search(r"อีก (\d+) คันใน.*?ราว ([\d,]+) ชิ้น", report.inner_text()).groups()
@@ -605,7 +606,8 @@ def test_a_running_shift_speaks_only_for_the_trucks_that_left(page):
     # nothing lies ahead of a shift that is over
     page.get_by_role("button", name="กะก่อนหน้า").click()
     expect(page.locator("#handover-shift")).to_contain_text("กะเช้า")
-    expect(report).not_to_contain_text("กะยังไม่จบ", timeout=20_000)
+    expect(state).to_contain_text("กะที่เพิ่งจบ", timeout=20_000)
+    expect(page.locator("#handover-next")).to_have_text("ของและรถที่ค้างให้กะถัดไป", timeout=20_000)
     expect(report).not_to_contain_text("ข้างหน้าจะตกรอบ")
 
 
@@ -613,7 +615,10 @@ def test_the_shift_is_handed_over_and_the_one_before_is_a_step_back(page):
     page.get_by_role("link", name="ส่งกะ").click()
     shift, figures = page.locator("#handover-shift"), page.locator("#handover-figures")
     expect(shift).to_contain_text("กะบ่าย 15:00–23:00", timeout=20_000)
-    expect(figures).to_contain_text("รถออกตรงเวลา", timeout=20_000)
+    # what was here, plus what came, less what went, is what is left
+    expect(figures).to_contain_text("ค้างมาก่อนกะ", timeout=20_000)
+    was, came, went, left = (int(re.sub(r"\D", "", n)) for n in figures.locator(".fig").all_inner_texts())
+    assert was + came - went == left
     page.get_by_label("บันทึกถึงกะถัดไป").fill("ช่อง 4 มีเสียงดัง")
     page.get_by_role("button", name="กะก่อนหน้า").click()
     expect(shift).to_contain_text("กะเช้า 07:00–15:00")
@@ -624,6 +629,31 @@ def test_the_shift_is_handed_over_and_the_one_before_is_a_step_back(page):
     assert table.value.suggested_filename == "sortdesk-2026-12-13-0700.csv"
     page.get_by_role("button", name="กะถัดไป", exact=True).click()
     expect(page.get_by_label("บันทึกถึงกะถัดไป")).to_have_value("ช่อง 4 มีเสียงดัง", timeout=20_000)
+
+
+def test_the_totals_move_between_two_reads(browser, site):
+    """With the real time the page reads the shift once a minute and plays that minute's events meanwhile."""
+    page = browser.new_page()
+
+    def live(route):
+        answer = route.fetch()
+        body = answer.json()
+        body["live"] = True
+        route.fulfill(response=answer, json=body)
+
+    def evening(route):
+        route.continue_(url=re.sub(r"as_of=[^&]+", "as_of=2026-12-13T19:00", route.request.url))
+
+    page.route("**/api/clock*", live)
+    page.route("**/api/overview*", evening)
+    page.goto(site)
+    cards = page.locator("#cards .fig")
+    expect(cards.nth(2)).to_be_visible(timeout=20_000)
+    waiting, done = (int(cards.nth(i).inner_text().replace(",", "")) for i in (1, 2))
+    page.wait_for_timeout(8_000)
+    assert int(cards.nth(2).inner_text().replace(",", "")) > done
+    assert int(cards.nth(1).inner_text().replace(",", "")) != waiting
+    page.close()
 
 
 def test_two_people_at_one_hub_sign_in_and_see_the_same_order(browser, site, people, outbox, monkeypatch):

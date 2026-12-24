@@ -171,6 +171,8 @@ def _queue(thread_id: str, message: str, effect: outbox.Effect | None) -> int:
         raise TooOld
     outbox_id = outbox.add(thread_id, message, effect, **_confirmed.get())
     _overviews.clear()  # the heads in them do not count this move
+    for kept in _handovers.values():
+        kept.clear()
     to_prune.set()
     return outbox_id
 
@@ -624,9 +626,13 @@ def shift_summary(as_of: AsOf, lang: Lang = "th") -> dict[str, Any]:
 def shift_handover(as_of: AsOf, lang: Lang = "th") -> dict[str, Any]:
     """The shift at `as_of` for the lead who takes over: figures, trucks and the floor as it is left."""
     at = clock.moment(as_of)
-    try:
+
+    def read(at: datetime) -> dict[str, Any]:
         with db.connect(at) as conn:
             return dict(handover.read(conn, at, lang))
+
+    try:
+        return _handovers[lang].get(at, read) if clock.live() else read(at)
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 
@@ -689,6 +695,7 @@ class _Overviews:
 
 
 _overviews = _Overviews()
+_handovers = {"th": _Overviews(), "en": _Overviews()}  # by language: a handover has sentences in it
 
 
 def _read_overview(at: datetime) -> dict[str, Any]:

@@ -39,10 +39,47 @@ def test_every_late_and_full_truck_of_the_summary_is_among_the_trucks(last):
         h = handover.read(conn, end - timedelta(hours=8 * back))
         trucks = {t["trip_id"]: t for t in h["trucks"]}
         for late in h["summary"]["late_trucks"]:
+            if late["departed_at"] is None:  # told as still here
+                assert late["trip_id"] not in trucks
+                continue
             assert trucks[late["trip_id"]]["late_minutes"] == late["late_minutes"]
         for full in h["summary"]["full_trucks"]:
             assert trucks[full["trip_id"]]["left_behind"] == full["left_behind"]
         assert all(0 <= t["missed"] <= t["promised"] for t in h["trucks"])
+
+
+@pytest.mark.db
+def test_a_truck_belongs_to_one_shift_and_each_shift_starts_with_what_the_last_one_left(last):
+    conn, end = last
+    seen: set[int] = set()
+    left = None
+    for back in range(8, -1, -1):
+        h = handover.read(conn, end - timedelta(hours=8 * back))
+        trucks = {t["trip_id"] for t in h["trucks"]}
+        assert not trucks & seen
+        seen |= trucks
+        f = h["figures"]
+        # a parcel without a departure drops out of the backlog after 48 hours
+        assert left is None or abs(f["backlog"] - f["received"] + f["dispatched"] - left) <= 20
+        left = f["backlog"]
+
+
+@pytest.mark.db
+def test_what_missed_the_trucks_is_what_did_not_go_with_them(last):
+    conn, end = last
+    for back in range(8):
+        at = end - timedelta(hours=8 * back)
+        h = handover.read(conn, at)
+        ids = [t["trip_id"] for t in h["trucks"]]
+        stayed = conn.execute(
+            """select count(*) as n from kpi.parcel_progress pp join kpi.truck t on t.trip_id = pp.promised_trip_id
+            where t.trip_id = any(%s) and pp.departed_trip_id is distinct from t.trip_id
+              and (pp.departed_at is null or pp.departed_at > t.departed_at)""",
+            (ids,),
+        ).fetchone()["n"]
+        told = h["figures"]["missed"] + h["figures"]["left_behind"]
+        # fewer than FULL_LEAST left by one truck are not told of
+        assert told <= stayed <= told + tools.FULL_LEAST * len(ids) / 2
 
 
 @pytest.mark.db
@@ -59,7 +96,8 @@ def test_nothing_after_the_moment_is_told(last):
     at = end - timedelta(hours=2)
     h = handover.read(conn, at)
     assert not h["over"]
-    assert all(t["departed_at"] is None or t["departed_at"] <= at for t in h["trucks"])
+    assert all(h["summary"]["shift_start"] < t["departed_at"] <= at for t in h["trucks"])
+    assert all(t["cutoff"] <= at for t in h["loading"])
     assert all(t["cutoff"] <= at for t in h["trucks"])
     assert all(t["cutoff"] > at for t in h["next_trucks"])
 
