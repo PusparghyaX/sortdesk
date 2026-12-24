@@ -64,7 +64,8 @@ function TitleBar() {
   const found = useBriefing()
   const mod = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"
   return (
-    <header className="print:hidden flex h-[52px] min-w-0 items-center gap-1 px-1.5 lg:gap-3 lg:px-7 lg:pr-3">
+    <div className={cx("title-bar shrink-0 print:hidden", chat === "closed" && "crowded")}>
+    <header className="flex min-h-[52px] min-w-0 flex-wrap items-center gap-x-1 px-1.5 lg:gap-x-3 lg:px-7 lg:pr-3">
       <button type="button" aria-label={t("open_menu")} className={cx(iconButton, "lg:hidden")} onClick={() => setSheet("nav")}>
         <Menu className="size-5" aria-hidden="true" />
       </button>
@@ -88,7 +89,9 @@ function TitleBar() {
           <span className="truncate">{headline(found, t)}</span>
         </button>
       )}
-      <span className="flex-1" />
+      {/* beside the clock where there is room for a sentence, else a row of its own */}
+      <InsightBar className="insight-place min-w-0" />
+      <span className="insight-gap flex-1" />
       <LangSwitch className="text-xs max-lg:hidden" />
       <ThemeButton className="max-lg:hidden" />
       <AccountMenu className="max-lg:hidden" />
@@ -111,6 +114,7 @@ function TitleBar() {
         </Tooltip>
       )}
     </header>
+    </div>
   )
 }
 
@@ -190,7 +194,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <OutboxProvider>
             <AgentProvider>
               <div className="flex h-dvh flex-col print:block print:h-auto">
-                <InsightBar />
                 <div className="flex min-h-0 flex-1 print:block">
                   <div className="flex min-w-0 flex-1 flex-col">
                     <TitleBar />

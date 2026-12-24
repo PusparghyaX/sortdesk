@@ -653,6 +653,21 @@ def test_the_strip_at_the_top_is_stepped_by_hand_and_opens_what_it_is_about(page
     expect(page.get_by_role("dialog")).to_contain_text("1,000")  # its card, with what it holds
 
 
+def test_the_strip_stands_beside_the_clock_or_under_it(page):
+    strip, clock = page.locator("#insights"), page.locator("header")
+    strip.wait_for()
+
+    def beside():
+        a, b = strip.bounding_box(), clock.get_by_role("link").first.bounding_box()
+        return a["y"] < b["y"] + b["height"] and b["y"] < a["y"] + a["height"]
+
+    page.set_viewport_size({"width": 1440, "height": 900})
+    assert beside()
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert not beside()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def test_a_stopped_sorter_stays_at_the_top(page):
     def stop(d):
         at = d["board"]["flow"][-3]["at"]
