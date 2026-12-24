@@ -286,15 +286,19 @@ def plan(queues: dict[str, int], heads: dict[str, int], at: datetime, outlook: O
     }
 
 
-def _floor(look: Look, heads: dict[str, int]) -> Floor:
-    """The desk's look ahead with these people there until the shift ends."""
-    was, now = look["heads"], Shift(*look["shifts"][0])
+def staffed(now: Shift, was: dict[str, int], heads: dict[str, int], sorter: float) -> Shift:
+    """The shift `now`, counted with the people it `was`, with these `heads` instead."""
     belt = now.belt * heads["induct"] / was["induct"] if was.get("induct") else heads["induct"] * RATE["induct"] / 60
-    here = now._replace(
+    return now._replace(
         docks=min(heads["unload"], MAX_HEADS["unload"]) // 2,
-        belt=min(belt, look["sorter"]),
+        belt=min(belt, sorter),
         by_hand=heads["manual_sort"] * RATE["manual_sort"] / 60,
     )
+
+
+def _floor(look: Look, heads: dict[str, int]) -> Floor:
+    """The desk's look ahead with these people there until the shift ends."""
+    here = staffed(Shift(*look["shifts"][0]), look["heads"], heads, look["sorter"])
     piles = {(stage, inbound): Pile(*pile) for stage, inbound, *pile in look["piles"]}
     shifts = [here, *(Shift(*s) for s in look["shifts"][1:])]
     return Floor(look["at"], [Truck(*t) for t in look["trucks"]], piles, [Some(*s) for s in look["some"]], shifts)

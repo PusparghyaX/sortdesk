@@ -5,7 +5,7 @@ import { api, type Overview, type Plan } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { useI18n } from "@/lib/i18n"
 import { clockMinutes, dayMonth, hhmm, localInput, minutesBetween } from "@/lib/format"
-import { followOtherTabs, givenBy, NONE, read, share } from "@/lib/given"
+import { followOtherTabs, givenBy, NONE, read, share, useOthersOrders } from "@/lib/given"
 import { useMe } from "@/lib/me"
 import { withOutcome } from "@/lib/outcome"
 import { onChance, waitMs } from "@/lib/retry"
@@ -97,27 +97,30 @@ export function OverviewProvider({ children }: { children: React.ReactNode }) {
   }, [failed])
 
   const [plan, setPlan] = useState<Plan | null>(null)
-  const planned = useRef<{ at: string; version: number } | null>(null)
+  // where members sign in, a move that someone else confirmed must not be advised here once more
+  const orders = useOthersOrders()
+  const planned = useRef<{ at: string; version: number; orders: string } | null>(null)
   useEffect(() => {
     if (!asOf) return
     const last = planned.current
     const passed = last ? clockMinutes(asOf) - clockMinutes(last.at) : NaN
-    if (last && last.version === version && passed >= 0 && passed < PLAN_EVERY) return
+    if (last && last.version === version && last.orders === orders && passed >= 0 && passed < PLAN_EVERY) return
     let current = true
     const timer = setTimeout(() => {
-      planned.current = { at: asOf, version }
+      const mine = { at: asOf, version, orders }
+      planned.current = mine
       // without a plan the briefing only leaves out the moves
       api
         .plan(asOf)
         .then(asTheDesk)
-        .then((p) => setPlan((now) => (planned.current?.at === asOf ? p : now)))
+        .then((p) => setPlan((now) => (planned.current === mine ? p : now)))
         .catch(() => current && setPlan(null))
     }, 350)
     return () => {
       current = false
       clearTimeout(timer)
     }
-  }, [asOf, version])
+  }, [asOf, version, orders])
 
   // a confirmed move changes how many people the floor has in each role
   useEffect(() => {

@@ -12,7 +12,7 @@ import re
 import socket
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import psycopg
@@ -658,27 +658,56 @@ def test_the_totals_move_between_two_reads(browser, site):
     page.close()
 
 
+def enter(browser, site, people, who):
+    page = browser.new_context().new_page()
+    page.goto(site)
+    page.get_by_label("ชื่อผู้ใช้").fill(f"{people}.{who}")
+    page.get_by_label("รหัสผ่าน").fill(PASSWORD)
+    expect(page.locator("#trips")).to_have_count(0)  # nothing of the floor before signing in
+    page.get_by_role("button", name="เข้าสู่ระบบ").click()
+    expect(page.locator("#agent-alert h2")).to_be_visible(timeout=20_000)
+    return page
+
+
+def hold_a_truck(page):
+    truck = page.locator("#trips").get_by_role("button", name=re.compile(r"จะตกรอบ \d")).first
+    truck.click(timeout=20_000)
+    page.locator("#truck-orders").get_by_role("button", name="ขอเลื่อนรถ").click(timeout=20_000)
+    page.locator("#ask-approval").get_by_role("button", name="ยืนยัน", exact=True).click(timeout=20_000)
+    expect(chat(page)).to_contain_text("โดย สมชาย", timeout=20_000)
+
+
+def test_the_plan_is_made_again_when_someone_else_gives_an_order(browser, site, people, outbox, monkeypatch):
+    monkeypatch.setenv("SORTDESK_ACCESS", "members")
+    boss, lead = enter(browser, site, people, "boss"), enter(browser, site, people, "lead")
+    slider = boss.get_by_role("slider")
+    clock = datetime.strptime(slider.get_attribute("aria-valuetext")[:5], "%H:%M")
+    day = re.search(r"\d+", boss.get_by_role("button", name="เลือกวันและเวลา").inner_text().replace(f"{clock:%H:%M}", ""))
+    boss.wait_for_load_state("networkidle")
+    plans = []
+    boss.on("request", lambda r: "/api/plan" in r.url and plans.append(r.url))
+
+    def a_minute_later(minutes):
+        set_time(boss, f"2026-12-{int(day[0]):02d}T{clock + timedelta(minutes=minutes):%H:%M}")
+        boss.wait_for_load_state("networkidle")
+
+    a_minute_later(1)
+    assert plans == []  # a minute alone does not change the plan
+    hold_a_truck(lead)
+    a_minute_later(2)
+    expect(boss.locator("#ordered")).to_contain_text("โดย สมชาย", timeout=20_000)
+    boss.wait_for_timeout(1000)
+    assert len(plans) == 1
+    lead.context.close()
+    boss.context.close()
+
+
 def test_two_people_at_one_hub_sign_in_and_see_the_same_order(browser, site, people, outbox, monkeypatch):
     monkeypatch.setenv("SORTDESK_ACCESS", "members")
+    lead = enter(browser, site, people, "lead")
+    hold_a_truck(lead)
 
-    def enter(who):
-        page = browser.new_context().new_page()
-        page.goto(site)
-        page.get_by_label("ชื่อผู้ใช้").fill(f"{people}.{who}")
-        page.get_by_label("รหัสผ่าน").fill(PASSWORD)
-        expect(page.locator("#trips")).to_have_count(0)  # nothing of the floor before signing in
-        page.get_by_role("button", name="เข้าสู่ระบบ").click()
-        expect(page.locator("#agent-alert h2")).to_be_visible(timeout=20_000)
-        return page
-
-    lead = enter("lead")
-    truck = lead.locator("#trips").get_by_role("button", name=re.compile(r"จะตกรอบ \d")).first
-    truck.click(timeout=20_000)
-    lead.locator("#truck-orders").get_by_role("button", name="ขอเลื่อนรถ").click(timeout=20_000)
-    lead.locator("#ask-approval").get_by_role("button", name="ยืนยัน", exact=True).click(timeout=20_000)
-    expect(chat(lead)).to_contain_text("โดย สมชาย", timeout=20_000)
-
-    boss = enter("boss")
+    boss = enter(browser, site, people, "boss")
     expect(boss.locator("#ordered")).to_contain_text("โดย สมชาย", timeout=20_000)
     expect(boss.locator("#orders-effect")).to_contain_text(re.compile(r"[1-9]\d* ชิ้น"), timeout=20_000)
     boss.get_by_role("button", name="บัญชีของ สมหญิง").click()

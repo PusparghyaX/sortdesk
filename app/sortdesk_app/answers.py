@@ -210,6 +210,9 @@ def _reply(ask: Ask) -> Said:
         return _other_time(ask)
     if q.topic == "order":
         return _order(ask)
+    if q.before and q.clock and q.topic == "truck" and not _goes_at(ask, q.clock):
+        # the truck spoken of before has no round then, so the time is another truck's
+        return _at_clock(ask)
     if q.places:
         return _assist(ask) if q.topic == "assist" and len(q.hubs) == 1 else _named(ask)
     if q.clock and q.topic in AT_A_CLOCK and not NEAR_A_CLOCK.search(ask.words):
@@ -321,6 +324,10 @@ def _minutes(delta: timedelta) -> float:
 def _rounds(ask: Ask, since: datetime | None = None, until: datetime | None = None) -> list[Round]:
     ahead = timedelta(hours=FAR)
     return ask.desk.rounds(ask.at, ask.q.hubs, since or ask.at - ahead, until or ask.at + ahead)
+
+
+def _goes_at(ask: Ask, clock: str) -> bool:
+    return any(clock in (_hhmm(r["cutoff"]), _hhmm(r["planned_departure"])) for r in _rounds(ask))
 
 
 def _pick(ask: Ask, rounds: Sequence[Round], hub: Hub) -> Round | None:

@@ -525,7 +525,7 @@ export function AgentChat() {
   }, [count, last, active?.id])
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div id="ask-result" className="flex-1 space-y-7 overflow-y-auto px-5 py-4">
+      <div id="ask-result" className="relative flex-1 space-y-7 overflow-y-auto px-5 py-4">
         {active && active.turns.length ? (
           active.turns.map((x) => (
             <Part key={x.id} name="part_turn" on={x}>

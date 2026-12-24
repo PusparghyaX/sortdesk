@@ -3,7 +3,7 @@
 The scans are recorded, so on their own they never show that somebody did what was ordered. This replays the
 decisions over them: the line keeps its recorded pace and order, except that
 
-- moved people make it faster by what they add at the stage that sets its speed, until the shift ends;
+- moved people work where they went until the shift ends, by the same look ahead the plan was judged by;
 - the parcels of a truck to be sorted first that were on the floor then go ahead of all others;
 - a truck that is held has a later cut-off;
 - an extra truck takes what its truck leaves behind.
@@ -11,15 +11,17 @@ decisions over them: the line keeps its recorded pace and order, except that
 Nothing is written, and the recorded figures are what the assistant, LINE and the evals go on reading.
 """
 
+import json
+from collections import OrderedDict
 from datetime import datetime, timedelta
 from typing import Any
 
 import psycopg
 from typing_extensions import TypedDict
 
-from . import desk, planner, tools
+from . import desk, tools
 from .floor import Floor as LookAhead
-from .planner import RATE, Move, after_moves, shift_end
+from .planner import ROLES, Move, after_moves, shift_end, staffed
 
 
 class Ordered(TypedDict):
@@ -88,16 +90,37 @@ group by 1
 """
 
 
-def _per_min(heads: dict[str, int], queues: dict[str, int]) -> float:
-    """What the line can sort in a minute: the belt's speed, or the docks' when nothing waits at the belt."""
-    belt = heads.get("induct", 0) * RATE["induct"]
-    docks = heads.get("unload", 0) // 2 * planner.DOCK_RATE
-    return min(planner.SORTER_RATE, belt if queues.get("induct", 0) > belt / 12 else min(belt, docks)) / 60
+def _with(at: "Floor", moves: list[Move]) -> LookAhead:
+    """The look ahead with these moves made, for the rest of the shift."""
+    look, was = at["look"], {r: at["heads"].get(r, 0) for r in ROLES}
+    if not moves:
+        return look
+    heads = {r: max(0, n) for r, n in after_moves(was, moves).items()}
+    here = staffed(look.shifts[0], was, heads, at["sorter"])
+    return LookAhead(look.at, look.trucks, look.piles, look.some, [here, *look.shifts[1:]])
 
 
-def boost(m: Moved) -> Boost:
-    gain = _per_min(after_moves(m["heads"], m["moves"]), m["queues"]) - _per_min(m["heads"], m["queues"])
-    return {"at": m["at"], "until": shift_end(m["at"]), "per_min": max(0.0, gain)}
+def boost(at: "Floor", m: Moved) -> Boost:
+    """What the moves add to the line a minute, over the rest of the shift; `at` is the floor they were made on."""
+    until = shift_end(m["at"])
+    ahead = max(1.0, min(180.0, _minutes(m["at"], until)))
+    gain = 0.0 if not at["per_min"] else _with(at, m["moves"]).sorted_in(ahead) - at["look"].sorted_in(ahead)
+    return {"at": m["at"], "until": until, "per_min": max(0.0, gain / ahead)}
+
+
+_boosts: OrderedDict[str, Boost] = OrderedDict()  # the same few moves are asked about every minute
+
+
+def _boost_then(conn: psycopg.Connection[Any], as_of: datetime, now: "Floor", m: Moved) -> Boost:
+    """boost() on the floor of the moment the moves were confirmed."""
+    if m["at"] == as_of:
+        return boost(now, m)
+    key = json.dumps([conn.info.dbname, m["at"].isoformat(), m["moves"]], sort_keys=True)
+    if key not in _boosts:
+        _boosts[key] = boost(_line(conn, m["at"]), m)
+        while len(_boosts) > 500:
+            _boosts.popitem(last=False)
+    return _boosts[key]
 
 
 def _minutes(a: datetime, b: datetime) -> float:
@@ -111,16 +134,28 @@ class Floor(TypedDict):
     loading: dict[int, datetime]  # of those past it and still here
     per_min: float  # 0 while the sorter is stopped
     look: LookAhead
+    heads: dict[str, int]  # who is there by the scans, without the moves
+    sorter: float  # parcels a minute at most
+
+
+def _line(conn: psycopg.Connection[Any], as_of: datetime) -> Floor:
+    pace = tools.sort_pace(conn, as_of, tools.shift_start(as_of))
+    return {
+        "cutoffs": {},
+        "loading": {},
+        "per_min": 0.0 if pace["down"] else pace["per_min"],
+        "look": pace["floor"],
+        "heads": tools.heads(conn, as_of),
+        "sorter": tools.sorter_most(pace["floor"], tools.is_slow(conn, as_of)),
+    }
 
 
 def floor(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 3) -> Floor:
     tools.use_hub(conn)
-    pace = tools.sort_pace(conn, as_of, tools.shift_start(as_of))
     return {
+        **_line(conn, as_of),
         "cutoffs": {t["trip_id"]: t["cutoff"] for t in tools.trips_at_risk(conn, as_of, hours=hours, limit=1000)},
         "loading": {t["trip_id"]: t["cutoff"] for t in desk.loading_trucks(conn, as_of)},
-        "per_min": 0.0 if pace["down"] else pace["per_min"],
-        "look": pace["floor"],
     }
 
 
@@ -136,16 +171,17 @@ def estimate(
 
     `only` one truck is quicker to work out, and comes out the same as among the others."""
     ordered = [o for o in ordered if o["at"] <= as_of]
-    boosts = [b for b in map(boost, (m for m in moved if m["at"] <= as_of)) if b["per_min"] > 0]
-    if not ordered and not boosts:
+    moved = [m for m in moved if m["at"] <= as_of and m["moves"]]
+    if not ordered and not moved:
         return {"trucks": [], "boosts": []}
+    at = at or floor(conn, as_of)
+    boosts = [_boost_then(conn, as_of, at, m) for m in moved]
     began = min([o["at"] for o in ordered] + [b["at"] for b in boosts])
     held = {o["trip_id"]: timedelta(minutes=o["minutes"]) for o in ordered if o["kind"] == "hold"}
     rushed = {o["trip_id"]: o["at"] for o in ordered if o["kind"] == "rush"}
     extra = {o["trip_id"] for o in ordered if o["kind"] == "extra"}
     none = timedelta(0)
 
-    at = at or floor(conn, as_of)
     # a truck past its cut-off is judged at that moment; one that cut off before the first order is left as it was
     cutoffs = at["cutoffs"] | {trip: cut for trip, cut in at["loading"].items() if cut > began}
     cutoffs = {trip: cut + held.get(trip, none) for trip, cut in cutoffs.items() if only in (None, trip)}
@@ -175,15 +211,17 @@ def estimate(
             cur.execute(MISS_SQL, args)
             rows: list[Any] = cur.fetchall()
             missed |= {t: 0 for t in trips} | {r["trip_id"]: r["miss"] for r in rows}
-    # the trucks still to cut off by the same look ahead as the desk's own figures, so that the two agree
+    # the trucks still to cut off by the same look ahead as the desk's own figures and the plan, so that they agree:
+    # what the people moved have added until now, which the scans do not show, then the floor with them in place
     ahead = {trip: cut for trip, cut in cutoffs.items() if cut > as_of}
-    more = {trip: gained(cut) for trip, cut in ahead.items()}
+    more = dict.fromkeys(ahead, gained(as_of))
+    here = _with(at, [move for m in moved if shift_end(m["at"]) > as_of for move in m["moves"]])
     sorted_since = {trip: per_min * _minutes(since, as_of) for trip, since in rushed.items()}
-    missed |= at["look"].with_orders(ahead, more, sorted_since)
+    missed |= here.with_orders(ahead, more, sorted_since)
     trucks: list[After] = []
     for trip, cut in cutoffs.items():
         unknown = not per_min and cut > as_of and trip not in extra
         trucks.append(
             {"trip_id": trip, "cutoff": cut, "missed": None if unknown else 0 if trip in extra else missed[trip]}
         )
-    return {"trucks": trucks, "boosts": boosts}
+    return {"trucks": trucks, "boosts": [b for b in boosts if b["per_min"] > 0]}
