@@ -207,7 +207,14 @@ def test_the_scene_from_question_to_confirmed_move(page, outbox):
     floor = page.get_by_role("group", name="สายคัดแยก")
     for name, now in (("คัดมือ", before["manual_sort"] - 1), ("ป้อนสายพาน", before["induct"] + 1)):
         expect(floor.get_by_role("button", name=f"{name} มีคน {now} ")).to_be_visible(timeout=20_000)
-    expect(chat(page)).to_contain_text("ยืนยันแล้ว")
+    done = page.locator("#order-done")
+    expect(done).to_contain_text("ยืนยันแล้ว")
+    # nothing has sent it, so the page says so and hands over the words
+    expect(done).to_contain_text("ยังไม่ได้ส่งถึงทีม")
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    done.get_by_role("button", name="คัดลอกไปแจ้งทีม").click()
+    expect(done).to_contain_text("คัดลอกแล้ว")
+    assert "ขอให้ย้ายคัดมือ 1 คนไปป้อนสายพาน" in page.evaluate("navigator.clipboard.readText()")
     expect(approval).to_be_hidden()
     assert outbox.queued() == 1
     [(moves,)] = outbox.moves()
@@ -276,6 +283,36 @@ def test_the_assistant_warns_first_and_offers_the_moves(page, outbox):
     expect(page.locator("#ask-approval")).to_be_visible(timeout=20_000)
     expect(alert).to_be_hidden()  # the conversation takes its place
     assert outbox.queued() == 0
+
+
+def test_the_assistant_shows_what_to_ask_and_what_to_do_next(page, outbox):
+    guide, after = page.locator("#guide"), page.locator("#next-steps")
+    expect(guide.get_by_role("listitem")).to_have_count(4, timeout=20_000)
+    expect(after).to_be_hidden()  # nothing has been answered yet
+
+    guide.get_by_role("button", name=re.compile("^คิวตอนนี้")).click()
+    expect(chat(page)).to_contain_text("ชิ้นอยู่ในศูนย์", timeout=20_000)
+    expect(after).to_have_count(1)
+    ask(page, "รถคันไหนเสี่ยงตกรอบ")
+    expect(after).to_have_count(1)  # only under the newest answer
+    after.get_by_role("button", name="กลับหน้าแรกผู้ช่วย").click()
+    expect(guide).to_be_visible()
+    assert outbox.queued() == 0
+
+
+def test_an_order_that_line_has_sent_says_so(page, outbox):
+    ask(page, MOVES)
+    page.locator("#ask-approval").get_by_role("button", name="ยืนยัน", exact=True).click(timeout=20_000)
+    done = page.locator("#order-done")
+    expect(done).to_contain_text("ยังไม่ได้ส่งถึงทีม", timeout=20_000)
+
+    def sent(route):
+        route.fulfill(json=[{**row, "sent_at": row["approved_at"]} for row in route.fetch().json()])
+
+    page.route("**/api/outbox", sent)
+    page.get_by_role("button", name="ย้อนกลับ 15 นาที").click()  # reads the orders again
+    expect(done).to_contain_text("ในกลุ่ม LINE แล้ว", timeout=70_000)
+    expect(done.get_by_role("button")).to_have_count(0)
 
 
 def test_the_time_control_changes_what_is_shown(page):
@@ -636,7 +673,8 @@ def changed_overview(page: Page, change):
 
 def test_the_strip_at_the_top_is_stepped_by_hand_and_opens_what_it_is_about(page):
     def nearly_full(d):
-        truck = next(t for t in d["trips"] if t["cutoff"] > d["as_of"])
+        now = datetime.fromisoformat(d["as_of"])  # the two may be written in different time zones
+        truck = next(t for t in d["trips"] if datetime.fromisoformat(t["cutoff"]) > now)
         truck.update(on_time="ok", capacity=1000, promised=960)
 
     changed_overview(page, nearly_full)

@@ -486,7 +486,7 @@ const dict = {
   od_minutes: { th: "เลื่อนออกไปกี่นาที", en: "Hold for how long" },
   od_min: { th: "{n} นาที", en: "{n} min" },
   od_no_help: { th: "เวลานี้คำสั่งนี้ยังไม่ช่วยให้ของทันเพิ่ม", en: "This would not get more parcels on now" },
-  confirm_means: { th: "ยืนยันแล้วคำสั่งจะเก็บไว้ในหน้านี้และหน้าส่งกะ", en: "Confirming keeps the order here and on the handover page" },
+  confirm_means: { th: "เมื่อยืนยัน คำสั่งจะเก็บไว้ในหน้านี้และหน้าส่งกะ", en: "Confirming keeps the order here and on the handover page" },
   tell_kept: { th: "เก็บไว้ในหน้านี้และหน้าส่งกะแล้ว แต่ยังไม่ได้ส่งถึงทีม แจ้งทีมหน้างานต่อได้เลย", en: "Kept here and on the handover page. It has not reached the team yet, so tell them next" },
   tell_sent: { th: "ทีมหน้างานเห็นข้อความนี้ในกลุ่ม LINE แล้ว และเก็บไว้ในหน้าส่งกะด้วย", en: "The team has it in the LINE group. It is on the handover page too" },
   tell_copy: { th: "คัดลอกไปแจ้งทีม", en: "Copy it for the team" },
