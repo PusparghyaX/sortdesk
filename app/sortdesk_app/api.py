@@ -52,7 +52,7 @@ from . import (
     tools,
 )
 from .agent import ROLE_TH, Answer, Floor, Said, State, build_graph, lang_of, list_moves
-from .assistant import Model, ModelError, Number, gemini
+from .assistant import Model, ModelError, Number, QuotaExhausted, gemini
 from .planner import ROLES, Move, Outlook, Step, advise, after_moves, can_sort, hours_at, wait_now
 
 app = FastAPI(title="sortdesk")
@@ -242,21 +242,23 @@ graph = build_graph(_lookup, _staffing, _queue, _checkpoints, model, _outlook, _
 # answers from fixed queries when the model cannot be reached, e.g. the free quota is used up
 plain_graph = build_graph(_lookup, _staffing, _queue, _checkpoints, outlook=_outlook, fixed=_fixed)
 NO_MODEL_NOTE = {
-    "th": "(โมเดลตอบไม่ได้ตอนนี้ จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)",
-    "en": "(The model can't answer right now, so this answer comes from a fixed query.)",
+    "th": "(ตอนนี้ AI ยังตอบไม่ได้ คำตอบนี้จึงดึงจากข้อมูลในศูนย์โดยตรง ลองถามใหม่ในอีกสักครู่)",
+    "en": "(The AI can't answer right now, so this comes straight from the floor's data. Try again in a moment.)",
+}
+# the day's free questions are used up: Google's own quota, or the demo's cap below
+USED_UP_NOTE = {
+    "th": "(โควตา AI ฟรีของวันนี้หมดแล้ว คำตอบนี้จึงดึงจากข้อมูลในศูนย์โดยตรง ถาม AI ได้อีก{when} "
+    "ระหว่างนี้ปุ่มเมนูกับบอร์ดใช้ได้ตามปกติ)",
+    "en": "(Today's free AI quota is used up, so this comes straight from the floor's data. The AI is back {when}. "
+    "The menu buttons and the board work as usual.)",
 }
 # only set on the public demo (see docs/deploy.md); unset, nothing is limited
 model_limits = limits.ModelLimits.from_env()
-LIMIT_NOTES = {
-    "th": {
-        "hour": "(เดโมนี้ให้ถามโมเดลได้ {n} ครั้งต่อชั่วโมง คำถามนี้จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว ถามโมเดลได้อีกในราว {m} นาที)",
-        "day": "(วันนี้คำถามถึงโมเดลครบจำนวนที่เดโมตั้งไว้แล้ว คำถามนี้จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)",
-    },
-    "en": {
-        "hour": "(This demo lets each visitor ask the model {n} times an hour, "
-        "so this answer comes from a fixed query. You can ask the model again in about {m} minutes.)",
-        "day": "(The demo has used today's questions to the model, so this answer comes from a fixed query.)",
-    },
+HOUR_NOTE = {
+    "th": "(เดโมนี้ให้ถาม AI ได้คนละ {n} ครั้งต่อชั่วโมง คำตอบนี้จึงดึงจากข้อมูลในศูนย์โดยตรง ถาม AI ได้อีกในราว {m} นาที "
+    "ระหว่างนี้ปุ่มเมนูกับบอร์ดใช้ได้ตามปกติ)",
+    "en": "(This demo lets each visitor ask the AI {n} times an hour, so this comes straight from the floor's data. "
+    "You can ask the AI again in about {m} minutes. The menu buttons and the board work as usual.)",
 }
 _approval_lock = threading.Lock()
 MAX_WAITING = 300
@@ -494,7 +496,22 @@ def _limit_note(visitor: str, lang: str) -> str | None:
     hit = model_limits.take(visitor)
     if hit is None:
         return None
-    return LIMIT_NOTES[lang][hit].format(n=model_limits.per_hour, m=model_limits.wait_minutes(visitor))
+    if hit == "day":
+        return _used_up(limits.next_day(clock.BANGKOK), lang)
+    return HOUR_NOTE[lang].format(n=model_limits.per_hour, m=model_limits.wait_minutes(visitor))
+
+
+def _used_up(back: datetime, lang: str) -> str:
+    """The note for a day's quota that is used up, with when it starts again, in Bangkok time."""
+    at = back.astimezone(clock.BANGKOK)
+    today = at.date() == datetime.now(clock.BANGKOK).date()
+    if (at.hour, at.minute) == (0, 0):
+        when = "after midnight, Bangkok time" if lang == "en" else "หลังเที่ยงคืน"
+    elif lang == "en":
+        when = f"{'today' if today else 'tomorrow'} at about {at:%H:%M} Bangkok time"
+    else:
+        when = f"{'วันนี้' if today else 'พรุ่งนี้'}ราว {at:%H:%M} น."
+    return USED_UP_NOTE[lang].format(when=when)
 
 
 def _run_ask(
@@ -527,7 +544,9 @@ def _run_ask(
                 _keep(thread_id, waits=False)
                 thread_id = uuid.uuid4().hex
                 state = plain_graph.invoke(asked, _config(thread_id))
-                state["answer"]["text"] = f"{state['answer']['text']}\n{NO_MODEL_NOTE[lang]}"
+                used_up = isinstance(exc, QuotaExhausted)
+                note = _used_up(limits.next_day(limits.GEMINI_DAY), lang) if used_up else NO_MODEL_NOTE[lang]
+                state["answer"]["text"] = f"{state['answer']['text']}\n{note}"
     except psycopg.Error as exc:  # e.g. data is being reloaded, or the 5 s limit
         _keep(thread_id, waits=False)
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc

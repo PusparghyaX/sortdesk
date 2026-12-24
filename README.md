@@ -35,7 +35,8 @@ parcels up, and works out what would help most. The lead confirms every order.
 > **All data is simulated.** No real company's parcels, staff or systems are in it. The
 > [demo](https://sortdesk.onrender.com) runs at the current time in Bangkok, day and night. It
 > sleeps when nobody is using it, so the first load can take about a minute. The page is in Thai,
-> with an English switch.
+> with an English switch. Typed questions share a free daily AI quota with LINE. If it runs out, answers
+> come from fixed queries until it resets, and everything else works as usual.
 
 ## What the lead gets
 
@@ -52,9 +53,23 @@ agrees to it.
 **A clean handover.** The next lead gets the shift on one page: what left late and why, what is
 still on the floor, who was absent and what was ordered.
 
-![The LINE chat, in Thai. On the left the card for trucks at risk: 22 trucks will leave parcels behind at 20:40, with five of them listed, how late each is and why. On the right the chat's menu: trucks at risk, who to move, the queues, the shift so far and the board.](docs/images/line.jpg)
+[![A phone with the Sortdesk chat in LINE, in Thai. Beside it, English captions and the card they are about, enlarged. At 16:26 it warns, before anyone asks, that the 16:35 truck to Bangkok Central will leave parcels behind. At 16:49 the lead taps through the menu: no trucks at risk now, nobody needs to move, the longest queue is at unloading, and no truck has left late this shift.](docs/images/line.webp)](docs/images/line.mp4)
 
-<p align="center"><sub>The same desk in LINE: the card for trucks at risk, and the chat's menu. Drawn from the app's own cards.</sub></p>
+<p align="center"><sub>The same desk in LINE, recorded on a phone with the online demo on 24 December. 34 seconds, no sound, pauses shortened. <a href="docs/images/line.mp4">Watch it full size</a>.</sub></p>
+
+<a href="https://line.me/R/ti/p/%40862yebfe"><img align="left" src="docs/images/line-qr.svg" alt="QR code that adds Sortdesk as a friend on LINE" width="156" hspace="16"></a>
+
+**Try it on your phone.** [Add Sortdesk on LINE](https://line.me/R/ti/p/%40862yebfe) (@862yebfe) or scan the
+code, then tap **รถเสี่ยง** (trucks at risk) in the menu. The menu is in Thai; typed questions work in Thai or
+English.
+
+Typed questions go to Google's Gemini on a free quota shared with the page, so leave out anything private. On a
+busy day the quota can run out until it resets. The menu buttons do not use it and keep working.
+
+<br clear="left">
+
+Alerts go only to the project owner. The server sleeps after midnight in Bangkok, so a message then may get no
+answer at first.
 
 ## Does it work?
 
