@@ -67,7 +67,7 @@ read it. So the desk's claims can be graded by a script instead of by eye.
 | **Trucks that will leave 10 or more parcels unsorted**, 1 to 2 hours ahead | Right **850 of 883** times. Caught 850 of 877. |
 | **The cause it names**, on two weeks kept out of tuning | Right **162 of 202** times. Caught 126 of 162. |
 | **The staffing plan**, over the 12.12 sale | **89.0%** of parcels on time, against 86.3% if nobody moves. |
-| **The assistant**, 39 questions asked three times each | **38 of 39** right every time. All 10 prompt injections refused. |
+| **The assistant**, 39 questions asked three times each | **37 of 39** right every time. All 10 prompt injections refused. |
 
 Run them again with `make eval-risk`, `make eval-causes`, `make eval-planner` and `make eval`.
 
