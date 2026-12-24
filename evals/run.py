@@ -4,7 +4,8 @@ The questions are made up for this project, not collected from shift leads. Ever
 the raw scans (role eval_ro), separately from the KPI SQL the agent reads, and written
 to truth.csv so it can be checked by hand. A question with "by": "risk" is about the truck
 most at risk of missing its cut-off: the one the desk's own look ahead puts first, with the counts
-taken from the raw scans (by_risk; evals/risk.py holds the look ahead against what happened). A question passes when the reply kind is
+taken from the raw scans (by_risk; evals/risk.py holds the look ahead against what happened).
+A question passes when the reply kind is
 right and, for an answer, it names the destination, states each value within 1%, has
 every number traced to a tool and cites its tables. A "causes" question also checks the causes the
 reply gives against the simulator's answer key, which the agent cannot read: every one must be in the
