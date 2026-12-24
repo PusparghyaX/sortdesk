@@ -273,6 +273,7 @@ class Asked:
     today: bool = False
     shift: Shift | None = None  # the shift it names
     missed: bool = False  # what has missed its truck by now, not what will
+    late: bool = False  # it speaks of being late or in time
     hubs: tuple[Hub, ...] = field(default=(), compare=False)  # of all the places
 
 
@@ -455,7 +456,7 @@ def _topic(said: str, named: bool, order: Kind | None, role: str | None) -> Topi
         return "staffing" if _PLAN.search(said) else "floor"
     if _RISK.search(said) and re.search(r"คัน|เที่ยว|รถ(?!เข้า)|\btrucks?\b", said):
         return "risk"
-    if _FLOOR.search(said) or role and re.search(r"กี่|เท่าไ|อย่างละ|เยอะ|รอ|how (?:many|much)", said):
+    if _FLOOR.search(said) or role and re.search(r"กี่|เท่าไ|อย่างละ|เยอะ|รอ|ล่ะ|เป็นไง|เป็นยังไง|how (?:many|much|about)", said):
         return "floor"
     if _RISK.search(said):
         return "risk"
@@ -510,6 +511,7 @@ def read(text: str, hubs: Iterable[Hub] = (), history: Sequence[Mapping[str, str
         departs=bool(_DEPARTS.search(said)),
         today=bool(re.search(r"วันนี้|\btoday\b", said)),
         shift=None if _AHEAD.search(said) else next((s for s, pattern in _SHIFT if pattern.search(said)), None),
+        late=bool(_RISK.search(said)),
         missed=not named and bool(_MISSED.search(said)) and not _AHEAD.search(said),
     )
     if m := _HOURS.search(said):

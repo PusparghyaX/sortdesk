@@ -235,6 +235,8 @@ def card_of(asked: question.Asked, text: str) -> Card | None:
         return None
     if asked.topic == "floor":
         return "queue" if not asked.role and re.search(r"คิว|queue", text.lower()) else None
+    if asked.topic == "count" and "กี่" in text and not asked.late:
+        return None  # the card's large number is the trucks at risk, not how many there are
     return CARD_OF.get(asked.topic)
 
 

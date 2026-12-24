@@ -202,6 +202,12 @@ def test_only_late_and_stopped_trucks_are_pushed():
     assert line.at_risk([LATE, FINE, STOPPED]) == [LATE, STOPPED]
 
 
+def test_how_many_trucks_there_are_is_not_answered_with_those_at_risk():
+    read = line.question.read
+    assert line.card_of(read("วันนี้มีรถกี่คัน"), "วันนี้มีรถกี่คัน") is None
+    assert line.card_of(read("รถกี่คันจะไม่ทัน"), "รถกี่คันจะไม่ทัน") == "risk"
+
+
 def test_one_alert_card_lists_every_truck():
     card = line.alert_message([LATE, STOPPED], AS_OF, BOARD)
     body = str(card["contents"]["body"])
