@@ -1258,12 +1258,12 @@ def _floor_reader(at: datetime) -> line_push.Reader:
 
 @app.post("/api/line/check")
 def line_check() -> LineChecked:
-    """Push what is new to LINE_ALERT_TO. The schedule in .github/workflows/line-alerts.yml calls this.
+    """Push what is new to LINE_ALERT_TO. The app does this by itself while it is awake (_check_line_every).
 
     It needs no key: a caller cannot choose what is sent, to whom or how often, and learns only what kind of
     message went out.
     """
-    if not (LINE_TOKEN and LINE_ALERT_TO and clock.live()):
+    if not _line_alerts_on():
         return LineChecked(status="off")
     at = now()
     if not push_gate.opens(at):
@@ -1271,6 +1271,29 @@ def line_check() -> LineChecked:
     return LineChecked(
         status="checked", sent=line_push.check(at, LINE_ALERT_TO, LINE_TOKEN, _floor_reader(at), BOARD_URL)
     )
+
+
+def _line_alerts_on() -> bool:
+    return bool(LINE_TOKEN and LINE_ALERT_TO and clock.live())
+
+
+LINE_CHECK_EVERY = 20 * 60  # seconds
+LINE_CHECK_FROM = 7  # Bangkok; from midnight until then nothing is due, so a free database may sleep
+
+
+def _check_line_every(seconds: float) -> None:
+    time.sleep(60)  # the first visitor after a start goes first
+    while True:
+        if now().astimezone(clock.BANGKOK).hour >= LINE_CHECK_FROM:
+            try:
+                line_check()
+            except Exception:  # one bad look must not end the alerts until the next restart
+                log.exception("could not look for LINE news")
+        time.sleep(seconds)
+
+
+if _line_alerts_on():
+    threading.Thread(target=_check_line_every, args=(LINE_CHECK_EVERY,), daemon=True, name="line-alerts").start()
 
 
 @app.get("/api/outbox")
