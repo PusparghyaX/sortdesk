@@ -164,12 +164,14 @@ export type ShiftNote = { shift_end: string; note: string; written_by: string; w
 export type Role = "lead" | "manager";
 export type Account = { account_id: number; username: string; name: string; role: Role; disabled: boolean };
 /** Who is looking, and whether signing in is possible here or needed (accounts.py). */
-export type Me = { sign_in: boolean; required: boolean; hub: string | null; user: Account | null };
+export type Me = { sign_in: boolean; /** whether anybody can sign in yet */ anyone?: boolean; required: boolean; hub: string | null; user: Account | null };
 
 /** Sent when the server no longer knows who this is, so the page asks again. */
 export const SIGNED_OUT = "sortdesk:signed-out";
 
-/** A refused call. `status` lets the page say why in its own language; the API's words are Thai. */
+/** A refused call. `status` lets the page say why in its own language; the API's words are Thai. It is 0 when no
+ * answer came at all, and NO_ANSWER when what came was not the API's: a proxy's page while the server starts. */
+export const NO_ANSWER = 502;
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -180,10 +182,15 @@ export class ApiError extends Error {
 }
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(url, init);
-  const body = await r.json().catch(() => ({}));
+  const r = await fetch(url, init).catch(() => {
+    throw new ApiError("no connection", 0);
+  });
+  const body = await r.json().catch(() => {
+    if (r.ok) throw new ApiError("not JSON", NO_ANSWER);
+    return {};
+  });
   if (r.status === 401 && url !== "/api/login") window.dispatchEvent(new Event(SIGNED_OUT));
-  if (!r.ok) throw new ApiError(typeof body.detail === "string" ? body.detail : `HTTP ${r.status}`, r.status);
+  if (!r.ok) throw new ApiError(typeof body?.detail === "string" ? body.detail : `HTTP ${r.status}`, r.status);
   return body as T;
 }
 
@@ -221,7 +228,7 @@ export const api = {
   changePassword: (old: string, next: string) => call<Account>("/api/me/password", post({ old, new: next })),
   accounts: () => call<Account[]>("/api/accounts"),
   addAccount: (x: { username: string; name: string; role: Role; password: string }) => call<Account>("/api/accounts", post(x)),
-  changeAccount: (id: number, to: Partial<{ role: Role; disabled: boolean; password: string }>) => call<Account>(`/api/accounts/${id}`, post(to, "PATCH")),
+  changeAccount: (id: number, to: Partial<{ name: string; role: Role; disabled: boolean; password: string }>) => call<Account>(`/api/accounts/${id}`, post(to, "PATCH")),
   nameHub: (name: string) => call<unknown>("/api/hub", post({ name }, "PUT")),
   note: (end: string) => call<ShiftNote | null>(`/api/handover/note?shift_end=${encodeURIComponent(end)}`),
   writeNote: (shift_end: string, note: string, seen: string | null) => call<ShiftNote>("/api/handover/note", post({ shift_end, note, seen }, "PUT")),

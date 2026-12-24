@@ -11,6 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Decision } from "@/components/Decide"
 import { Briefing, headline, useBriefing } from "@/components/desk/Briefing"
 import { Mascot } from "@/components/Mascot"
+import { Part } from "@/components/Part"
 import { MovePlan } from "@/components/MovePlan"
 import { OrderCard } from "@/components/OrderCard"
 import { OUTBOX_CHANGED } from "@/lib/events"
@@ -30,6 +31,8 @@ import { HOLD, intent } from "@/lib/intent"
 import { giveMoves, giveOrder, givenBy, useGiven } from "@/lib/given"
 import { useLayout, useWide } from "@/lib/layout"
 import { useMe } from "@/lib/me"
+import { keep, kept, merged } from "@/lib/sessions"
+import { onOtherTab } from "@/lib/storage"
 import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
@@ -57,6 +60,8 @@ export type Turn = {
   /** what the lead decided on the draft, once they have, and the message it became */
   decided?: string
   outboxId?: number
+  /** counts the changes to it, so that two tabs know whose is the later (lib/sessions.ts) */
+  rev?: number
 }
 export type Session = { id: string; title: string; kind: Kind; turns: Turn[]; at?: number }
 
@@ -110,29 +115,31 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
   // the computer in a control room is shared, so each person who signs in has conversations of their own
   const { me } = useMe()
   const store = me && (me.user ? `${STORE}.${me.user.username}` : STORE)
+  const closed = useRef<string[]>([])
   useEffect(() => {
     if (!store) return
-    let kept: Session[] = []
-    try {
-      const saved = JSON.parse(localStorage.getItem(store) ?? "null") as { sessions: Session[] } | null
-      // a reload cuts off any answer still on its way
-      kept = (saved?.sessions ?? []).map((s) => ({ ...s, turns: s.turns.filter((x) => x.status !== "loading") }))
-    } catch {}
+    const saved = kept(store)
+    closed.current = saved.closed
     // what was asked before the answer to "who is this" came is kept too
-    setSessions((now) => (known.current ? kept : [...now, ...kept]))
+    setSessions((now) => (known.current ? saved.sessions : merged(now, saved.sessions, saved.closed)))
     if (known.current) setActiveId(null)
     known.current = true
     setOwner(store)
+    return onOtherTab(store, () => {
+      const there = kept(store)
+      closed.current = there.closed
+      setSessions((now) => merged(now, there.sessions, there.closed))
+    })
   }, [store])
   useEffect(() => {
     // on the render that changes who is here, these are still the other person's
-    if (store && owner === store) localStorage.setItem(store, JSON.stringify({ sessions }))
+    if (store && owner === store) keep(store, sessions, closed.current)
   }, [sessions, store, owner])
 
   const active = sessions.find((s) => s.id === activeId) ?? null
 
   const patch = useCallback((sid: string, tid: string, change: Partial<Turn>) => {
-    setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, turns: s.turns.map((x) => (x.id === tid ? { ...x, ...change } : x)) })))
+    setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, turns: s.turns.map((x) => (x.id === tid ? { ...x, ...change, rev: (x.rev ?? 0) + 1 } : x)) })))
   }, [])
 
   // The clock waits while the lead reads a plan asked for in this visit: played on, the plan would be too old
@@ -164,7 +171,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         setActiveId(sid)
       } else {
         // an empty session takes its name from its first question
-        setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, title: s.turns.length ? s.title : title, turns: [...s.turns, turn] })))
+        setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, title: s.turns.length ? s.title : title, turns: [...s.turns, turn], at: Date.now() })))
       }
       if (now) return
       const run = wish ? api.order({ ...wish, as_of: at, lang }) : kind === "ask" ? api.ask(q, at, history) : kind === "moves" ? api.moves(at, lang) : api.summary(at, lang)
@@ -196,6 +203,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
     select: setActiveId,
     newSession: () => setActiveId(null),
     close: (id) => {
+      closed.current = [...closed.current, id]
       setSessions((all) => all.filter((s) => s.id !== id))
       if (id === activeId) setActiveId(null)
     },
@@ -518,7 +526,11 @@ export function AgentChat() {
     <div className="flex h-full min-h-0 flex-col">
       <div id="ask-result" className="flex-1 space-y-7 overflow-y-auto px-5 py-4">
         {active && active.turns.length ? (
-          active.turns.map((x) => <TurnView key={x.id} turn={x} />)
+          active.turns.map((x) => (
+            <Part key={x.id} name="part_turn" on={x}>
+              <TurnView turn={x} />
+            </Part>
+          ))
         ) : (
           <Briefing>
             <Guide />

@@ -95,6 +95,7 @@ export function Transport({ summary }: { summary?: Summary }) {
 export function TimePicker({ summary }: { summary?: Summary }) {
   const { t, lang } = useI18n()
   const { asOf, setAsOf, range, setPlaying, live, behind, toNow } = useAsOf()
+  const { stale } = useOverview()
   const ready = asOf.length === 16
   const [day, time] = ready ? asOf.split("T") : ["", "--:--"]
   const [draft, setDraft] = useState(time)
@@ -122,7 +123,7 @@ export function TimePicker({ summary }: { summary?: Summary }) {
             aria-label={t("time_pick")}
             className={cx("flex h-9 shrink-0 items-center gap-2.5 rounded-[10px] px-2.5 transition-colors duration-[120ms] hover:bg-hover data-[state=open]:bg-hover max-md:h-11", focusRing)}
           >
-            {live && <span aria-hidden="true" className={cx("size-1.5 rounded-full", behind ? "bg-faint" : "bg-[var(--good)]")} title={behind ? undefined : t("time_live")} />}
+            {live && <span aria-hidden="true" className={cx("size-1.5 rounded-full", behind || stale ? "bg-faint" : "bg-[var(--good)]")} title={behind || stale ? undefined : t("time_live")} />}
             <span className="fig text-[22px] font-medium leading-none text-ink">{time}</span>
             {ready && <span className="text-[13px] leading-none text-mute max-sm:hidden">{dayLabel(day, { weekday: "short", day: "numeric", month: "short" })}</span>}
             <ChevronDown className="size-3.5 text-faint" aria-hidden="true" />
@@ -179,6 +180,7 @@ export function TimePicker({ summary }: { summary?: Summary }) {
         </div>
       </PopoverContent>
     </Popover>
+    {stale && <span id="stale" className="num truncate text-[13px] text-mute max-sm:hidden">{t("stale_at", { at: stale })}</span>}
     {behind > 0 && (
       <span className="flex min-w-0 items-center gap-2 text-[13px] text-mute">
         <span className="num truncate max-xl:hidden">{t("time_past")}</span>

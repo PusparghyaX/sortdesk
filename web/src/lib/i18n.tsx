@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
+import { load, save } from "@/lib/storage";
 
 export type Lang = "th" | "en";
 
@@ -130,7 +131,6 @@ const dict = {
   lang: { th: "ภาษา", en: "Language" },
   theme: { th: "สลับโหมดสว่าง/มืด", en: "Toggle light/dark" },
   data_range: { th: "ข้อมูล {from} ถึง {to}", en: "Data {from} to {to}" },
-  db_down: { th: "ต่อฐานข้อมูลไม่ได้: {why}", en: "Cannot reach the database: {why}" },
   as_of: { th: "ณ เวลา", en: "As of" },
   time_pick: { th: "เลือกวันและเวลา", en: "Pick a day and time" },
   time_prev: { th: "ย้อนกลับ 15 นาที", en: "Back 15 min" },
@@ -151,11 +151,28 @@ const dict = {
   scrub: { th: "เลื่อนดูเวลาในกะ", en: "Scrub through the shift" },
   shift: { th: "กะ {from}–{to}", en: "Shift {from}–{to}" },
   loading: { th: "กำลังดูข้อมูล…", en: "Reading the data…" },
-  err_offline: { th: "ต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้ง", en: "no connection to the server, try again" },
+  err_offline: { th: "ต่อเซิร์ฟเวอร์ไม่ได้", en: "no connection to the server" },
+  err_server: { th: "เซิร์ฟเวอร์ยังตอบไม่ได้ ลองใหม่อีกครั้ง", en: "the server could not answer, try again" },
+  err_input: { th: "ข้อมูลที่กรอกไม่ถูกต้อง", en: "something that was filled in is not right" },
+  err_odd: { th: "หน้าเว็บอ่านข้อมูลไม่ได้ ลองโหลดหน้านี้ใหม่", en: "the page could not read the data, reload it" },
   err_busy: { th: "เรียกถี่เกินไป รอสักครู่แล้วลองใหม่", en: "too many requests, wait a moment and try again" },
   err_data: { th: "อ่านข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", en: "the data could not be read, try again" },
   err_gone: { th: "รายการนี้หมดอายุแล้ว ลองถามใหม่", en: "this one has expired, ask again" },
   err_stale: { th: "หน้างานเปลี่ยนไปหลังคำแนะนำนี้ ลองถามใหม่", en: "the floor has changed after this suggestion, ask again" },
+  waking: { th: "กำลังปลุกเซิร์ฟเวอร์ ใช้เวลาราว 1 นาที", en: "The server is waking up. It takes about a minute" },
+  trying: { th: "{why} กำลังลองใหม่ให้เอง", en: "{why}. Trying again by itself" },
+  stale_at: { th: "ข้อมูล ณ {at}", en: "Data as of {at}" },
+  part_broken: { th: "แสดง{what}ไม่ได้ตอนนี้", en: "Cannot show {what} right now" },
+  part_floor: { th: "ภาพหน้างาน", en: "the floor" },
+  part_board: { th: "กระดานรถ", en: "the truck board" },
+  part_strip: { th: "กราฟคิวของกะ", en: "the chart of the shift" },
+  part_figures: { th: "ยอดรวมของกะ", en: "the totals" },
+  part_agent: { th: "ผู้ช่วย", en: "the assistant" },
+  part_turn: { th: "คำตอบนี้", en: "this answer" },
+  part_briefing: { th: "สรุปสถานการณ์", en: "the briefing" },
+  broken_title: { th: "หน้านี้แสดงไม่ได้", en: "This page cannot be shown" },
+  broken_body: { th: "มีบางอย่างในหน้าเว็บขัดข้อง คำสั่งที่ยืนยันไปแล้วไม่หาย ลองโหลดหน้านี้ใหม่", en: "Something in the page went wrong. Orders already confirmed are not lost. Load the page again." },
+  broken_again: { th: "โหลดใหม่", en: "Load again" },
   failed: { th: "ทำไม่สำเร็จ: {why}", en: "Failed: {why}" },
   k_in: { th: "เข้า", en: "In" },
   k_out: { th: "ออก", en: "Out" },
@@ -596,24 +613,26 @@ const subscribe = (fn: () => void) => {
   listeners.add(fn);
   return () => void listeners.delete(fn);
 };
-const stored = (): Lang => (localStorage.getItem("lang") === "en" ? "en" : "th");
+/** the choice made in this tab, which counts also where the browser keeps nothing */
+let chosen: Lang | null = null;
+export const savedLang = (): Lang => ((chosen ?? load("lang")) === "en" ? "en" : "th");
+const words = (key: Key, lang: Lang, vars: Vars) => dict[key][lang].replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? ""));
+/** For the few places outside the provider. */
+export const say = (lang: Lang, key: Key, vars: Vars = {}) => words(key, lang, vars);
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   // the saved choice is an outside store, so the first render matches the exported page (Thai)
-  const lang = useSyncExternalStore(subscribe, stored, () => "th" as Lang);
+  const lang = useSyncExternalStore(subscribe, savedLang, () => "th" as Lang);
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
   const setLang = useCallback((l: Lang) => {
-    localStorage.setItem("lang", l);
+    chosen = l;
+    save("lang", l);
     listeners.forEach((fn) => fn());
   }, []);
-  const t = useCallback(
-    (key: Key, vars: Vars = {}) =>
-      dict[key][lang].replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? "")),
-    [lang],
-  );
+  const t = useCallback((key: Key, vars: Vars = {}) => words(key, lang, vars), [lang]);
   const value = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
   return <I18n.Provider value={value}>{children}</I18n.Provider>;
 }

@@ -12,6 +12,7 @@ import { Drawer, DrawerBody, DrawerContent, DrawerHeader, DrawerTitle } from "@/
 import { AccountMenu } from "@/components/account/AccountMenu"
 import { Logo } from "@/components/Logo"
 import { Mascot } from "@/components/Mascot"
+import { Part } from "@/components/Part"
 import { Tooltip } from "@/components/Tooltip"
 import { InsightBar } from "@/components/shell/InsightBar"
 import { AgentPanel } from "@/components/shell/AgentPanel"
@@ -90,7 +91,9 @@ function TitleBar() {
         </button>
       )}
       {/* beside the clock where there is room for a sentence, else a row of its own */}
-      <InsightBar className="insight-place min-w-0" />
+      <Part on={data}>
+        <InsightBar className="insight-place min-w-0" />
+      </Part>
       <span className="insight-gap flex-1" />
       <LangSwitch className="text-xs max-lg:hidden" />
       <ThemeButton className="max-lg:hidden" />
@@ -121,6 +124,7 @@ function TitleBar() {
 /** The menu and the assistant as sheets, for the screens too narrow to have them in the frame. */
 function Sheets() {
   const { sheet, setSheet } = useLayout()
+  const { data } = useOverview()
   const wide = useWide()
   useEffect(() => {
     if (wide) setSheet(null)
@@ -161,7 +165,11 @@ function Sheets() {
               </DrawerTitle>
             </DrawerHeader>
           </div>
-          <div className="min-h-0 flex-1">{!wide && <AgentChat />}</div>
+          <div className="min-h-0 flex-1">{!wide && (
+            <Part name="part_agent" on={data} className="h-full">
+              <AgentChat />
+            </Part>
+          )}</div>
         </DrawerContent>
       </Drawer>
     </>

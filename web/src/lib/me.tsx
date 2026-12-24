@@ -5,6 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
 import { SignInPage } from "@/components/account/SignIn"
 import { api, SIGNED_OUT, type Me } from "@/lib/api"
+import { untilAnswered } from "@/lib/retry"
 
 type Ctx = { me: Me | null; reload: () => Promise<void> }
 const Account = createContext<Ctx>({ me: null, reload: async () => {} })
@@ -14,9 +15,12 @@ export function MeProvider({ children }: { children: React.ReactNode }) {
   // without an answer the page is as for a visitor who is not signed in
   const reload = useCallback(() => api.me().then(setMe, () => {}), [])
   useEffect(() => {
-    void reload()
+    const stop = untilAnswered(api.me, setMe)
     window.addEventListener(SIGNED_OUT, reload)
-    return () => window.removeEventListener(SIGNED_OUT, reload)
+    return () => {
+      stop()
+      window.removeEventListener(SIGNED_OUT, reload)
+    }
   }, [reload])
   const value = useMemo(() => ({ me, reload }), [me, reload])
   return <Account.Provider value={value}>{me?.required && !me.user ? <SignInPage /> : children}</Account.Provider>

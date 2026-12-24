@@ -66,7 +66,7 @@ export function DataStatus({ className }: { className?: string }) {
   const { t, lang } = useI18n()
   const { range, dbError } = useAsOf()
   const status = dbError
-    ? t("db_down", { why: dbError })
+    ? dbError
     : range
       ? t("data_range", { from: dayMonth(range.first, lang), to: dayMonth(range.last, lang) })
       : "…"

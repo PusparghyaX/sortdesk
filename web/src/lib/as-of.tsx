@@ -6,11 +6,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { api, type Clock } from "@/lib/api"
 import { clockMinutes, localInput, shiftLocal } from "@/lib/format"
+import { useI18n } from "@/lib/i18n"
+import { untilAnswered } from "@/lib/retry"
+import { nobodyThere, why } from "@/lib/why"
 
 type Ctx = {
   asOf: string
   setAsOf: (v: string) => void
   range: { first: string; last: string } | null
+  /** why there is no clock yet; it is asked for again and again meanwhile */
   dbError: string | null
   /** whether the clock moves forward on its own */
   playing: boolean
@@ -30,6 +34,8 @@ type Ctx = {
 const AsOf = createContext<Ctx | null>(null)
 
 const DAY_MS = 86400000
+/** a server that is awake has answered by now; a sleeping one takes about a minute */
+const WAKING_MS = 5000
 
 /** The moment a page with a fixed clock opens at: the server's, or the last evening of data that lacks it. */
 function opening(c: Clock): string {
@@ -42,7 +48,11 @@ function opening(c: Clock): string {
 export function AsOfProvider({ children }: { children: React.ReactNode }) {
   const [moment, setMoment] = useState("")
   const [range, setRange] = useState<Ctx["range"]>(null)
-  const [dbError, setDbError] = useState<string | null>(null)
+  const { t } = useI18n()
+  /** what went wrong with the last try, and whether it is time to say so */
+  const [failed, setFailed] = useState<unknown>(null)
+  const [late, setLate] = useState(false)
+  const dbError = !late ? null : failed && !nobodyThere(failed) ? t("trying", { why: why(failed, t) }) : t("waking")
   const [running, setPlaying] = useState(false)
   const [hold, setHold] = useState(false)
   const [paused, setPaused] = useState(false)
@@ -60,9 +70,12 @@ export function AsOfProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   useEffect(() => {
-    api
-      .clock()
-      .then((c) => {
+    const patience = setTimeout(() => setLate(true), WAKING_MS)
+    const stop = untilAnswered(
+      api.clock,
+      (c) => {
+        clearTimeout(patience)
+        setLate(false)
         setRange({ first: c.first, last: c.last })
         setLive(c.live)
         if (c.live) {
@@ -73,8 +86,13 @@ export function AsOfProvider({ children }: { children: React.ReactNode }) {
         setMoment(opening(c))
         // the shift plays on by itself, unless the visitor has asked for less motion
         setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-      })
-      .catch((e: Error) => setDbError(e.message))
+      },
+      setFailed,
+    )
+    return () => {
+      clearTimeout(patience)
+      stop()
+    }
   }, [])
 
   // the real time, read again as each minute turns; a tab nobody sees waits until it is looked at

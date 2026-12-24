@@ -7,6 +7,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 
 import { CHAT_MAX, CHAT_MIN, KEYS } from "@/lib/layout-script"
+import { save } from "@/lib/storage"
 
 export type Chat = "open" | "closed"
 export type Sheet = "nav" | "chat" | null
@@ -21,7 +22,7 @@ type Ctx = {
   /** brings the assistant up wherever it lives: the side panel on a wide screen, the sheet below that */
   showChat: () => void
   chatWidth: number
-  setChatWidth: (px: number, save: boolean) => void
+  setChatWidth: (px: number, keep: boolean) => void
 }
 const Layout = createContext<Ctx | null>(null)
 
@@ -40,18 +41,18 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
   const toggleChat = useCallback(() => {
     const next: Chat = root().dataset.chat === "open" ? "closed" : "open"
     root().dataset.chat = next
-    localStorage.setItem(KEYS.chat, next)
+    save(KEYS.chat, next)
     setChatState(next)
   }, [])
   const showChat = useCallback(() => {
     if (!window.matchMedia(WIDE).matches) setSheet("chat")
     else if (root().dataset.chat !== "open") toggleChat()
   }, [toggleChat])
-  const setChatWidth = useCallback((px: number, save: boolean) => {
+  const setChatWidth = useCallback((px: number, keep: boolean) => {
     const w = Math.round(Math.min(CHAT_MAX, Math.max(CHAT_MIN, px, 0)))
     root().style.setProperty("--chat-size", `${w}px`)
     setWidthState(w)
-    if (save) localStorage.setItem(KEYS.chatWidth, String(w))
+    if (keep) save(KEYS.chatWidth, String(w))
   }, [])
 
   // Cmd/Ctrl+L opens and closes the chat, as in VS Code and Cursor
