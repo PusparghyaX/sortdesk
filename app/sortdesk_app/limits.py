@@ -19,14 +19,23 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi import Request
 
 from .agent import BANGKOK
 
 HOUR = 3600.0
+# Google counts a day's requests from midnight Pacific time (https://ai.google.dev/gemini-api/docs/rate-limits)
+GEMINI_DAY = ZoneInfo("America/Los_Angeles")
 log = logging.getLogger(__name__)
+
+
+def next_day(zone: ZoneInfo, now: datetime | None = None) -> datetime:
+    """The next midnight in `zone`, when a count kept by its days starts again."""
+    here = (now or datetime.now(zone)).astimezone(zone)
+    return datetime.combine(here.date() + timedelta(days=1), datetime.min.time(), zone)
 
 
 def _env_int(name: str) -> int | None:

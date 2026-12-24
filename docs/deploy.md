@@ -35,7 +35,8 @@ whatever the visitor sent. If the header is missing, everyone counts as one visi
 
 Over a model limit the question is still answered, from the fixed query, with a note that says
 why. The counts are kept in memory, so they start again when the service wakes; Gemini's
-own daily quota is the last limit, and the app already falls back when it runs out.
+own daily quota is the last limit, and the app falls back the same way when it runs out. For either daily limit
+the note says when the AI is back: after midnight in Bangkok for the demo's own, after midnight Pacific time for Gemini's.
 Approved messages stay in the outbox table and are never sent, because anyone can press
 confirm on the demo. The LINE bot online replies to people who write to it, and sends
 alerts to one chat once `LINE_ALERT_TO` is set; its setup is

@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sortdesk_app import api, outbox, tools
 from sortdesk_app.agent import BANGKOK, answer, build_graph
-from sortdesk_app.assistant import ModelError
+from sortdesk_app.assistant import ModelError, QuotaExhausted
 from sortdesk_app.planner import NOTHING_COMING, Move
 from sortdesk_app.question import Hub
 
@@ -276,6 +276,25 @@ def test_a_model_that_cannot_be_reached_still_gets_an_answer_from_the_data(clien
     )
     a = ask(client)
     assert a["model"] is None and "812" in a["text"] and api.NO_MODEL_NOTE["th"] in a["text"]
+
+
+@pytest.mark.parametrize(
+    ("question", "said"),
+    [
+        ("รถคันไหนจะไม่ทัน", ["โควตา AI ฟรีของวันนี้หมดแล้ว", "ปุ่มเมนูกับบอร์ดใช้ได้ตามปกติ", "น."]),
+        ("Which truck is at risk?", ["Today's free AI quota is used up", "the board work as usual", "Bangkok time"]),
+    ],
+)
+def test_a_used_up_quota_is_said_in_plain_words(client, monkeypatch, question, said):
+    def used_up(*args, **kwargs):
+        raise QuotaExhausted("429 daily quota used up")
+
+    floor = {"queues": {}, "heads": {}, "confirmed": [], "seen": 0}
+    monkeypatch.setattr(
+        api, "graph", build_graph(api._lookup, lambda at: floor, api._queue, api._checkpoints, ("m", used_up))
+    )
+    text = client.post("/api/ask", json={"question": question, "as_of": "2026-12-13T20:40"}).json()["text"]
+    assert "812" in text and all(words in text for words in said)
 
 
 @pytest.mark.parametrize("year", ["0001", "1999", "2101", "9999"])

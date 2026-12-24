@@ -1,6 +1,6 @@
 """The demo's cap on questions sent to the model."""
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from sortdesk_app import api, limits
@@ -53,6 +53,20 @@ def test_the_day_count_starts_again_on_a_new_bangkok_day():
     assert lim.take("b") == "day"
     clock.day = date(2026, 12, 17)
     assert lim.take("b") is None
+
+
+def test_a_used_up_day_says_when_the_ai_is_back():
+    def at(hhmm, month=12):
+        return datetime.fromisoformat(f"2026-{month:02}-24T{hhmm}+07:00")
+
+    def back(zone, now):
+        return limits.next_day(zone, now).astimezone(api.clock.BANGKOK).strftime("%d %H:%M")
+
+    # Gemini's day ends at midnight Pacific time: 15:00 in Bangkok, 14:00 in summer
+    assert back(limits.GEMINI_DAY, at("10:00")) == "24 15:00"
+    assert back(limits.GEMINI_DAY, at("20:40")) == "25 15:00"
+    assert back(limits.GEMINI_DAY, at("10:00", month=7)) == "24 14:00"
+    assert back(api.clock.BANGKOK, at("20:40")) == "25 00:00"
 
 
 def test_over_the_limit_the_fixed_query_answers_with_a_note(monkeypatch):
