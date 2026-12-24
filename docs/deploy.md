@@ -41,6 +41,12 @@ confirm on the demo. The LINE bot online replies to people who write to it, and 
 alerts to one chat once `LINE_ALERT_TO` is set; its setup is
 in [line.md](line.md).
 
+The app looks for LINE news itself, every 20 minutes from 07:00 to midnight, but only while it is
+awake. To get the alerts on the free plan, let an uptime monitor open `/api/health` every 10 minutes in
+those hours. That is about 530 of the 750 free hours a month, and the health check asks the database at
+most once an hour, so the monitor does not keep Neon awake. GitHub's own schedule is not enough: in a trial it
+started one run in almost six hours, and Render answered that one 429.
+
 ## Setting it up
 
 1. **Neon.** Sign up, create a project in AWS Asia Pacific (Singapore) with Postgres 17, and

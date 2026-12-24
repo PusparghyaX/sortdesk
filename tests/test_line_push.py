@@ -144,6 +144,27 @@ def test_calling_the_check_often_looks_only_once(monkeypatch):
     assert client.post("/api/line/check").json() == {"status": "too soon", "sent": []}
 
 
+def test_the_app_looks_by_itself_in_the_day_and_survives_a_bad_look(monkeypatch):
+    hours, looked = iter([3, 7, 23]), []
+
+    def look():
+        looked.append(1)
+        raise RuntimeError("database asleep")
+
+    def sleep(seconds):
+        if seconds == 1200 and sleep.left == 0:
+            raise StopIteration
+        sleep.left -= seconds == 1200
+
+    sleep.left = 2
+    monkeypatch.setattr(api, "now", lambda: datetime(2026, 11, 5, next(hours), 5, tzinfo=BANGKOK))
+    monkeypatch.setattr(api, "line_check", look)
+    monkeypatch.setattr(api.time, "sleep", sleep)
+    with pytest.raises(StopIteration):
+        api._check_line_every(1200)
+    assert len(looked) == 2  # not at 03:05
+
+
 @pytest.fixture
 def database():
     dsn = os.environ.get("SORTDESK_DSN", "postgresql://postgres:postgres@localhost:5432/sortdesk")
