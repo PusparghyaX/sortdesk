@@ -35,7 +35,8 @@ parcels up, and works out what would help most. The lead confirms every order.
 > **All data is simulated.** No real company's parcels, staff or systems are in it. The
 > [demo](https://sortdesk.onrender.com) runs at the current time in Bangkok, day and night. It
 > sleeps when nobody is using it, so the first load can take about a minute. The page is in Thai,
-> with an English switch.
+> with an English switch. Typed questions share a free daily AI quota with LINE. If it runs out, answers
+> come from fixed queries until it resets, and everything else works as usual.
 
 ## What the lead gets
 
@@ -62,10 +63,13 @@ still on the floor, who was absent and what was ordered.
 code, then tap **รถเสี่ยง** (trucks at risk) in the menu. The menu is in Thai; typed questions work in Thai or
 English.
 
-Alerts go only to the project owner. The server sleeps after midnight in Bangkok, so a message then may get
-no answer at first. Typed questions may go to Google's Gemini, so leave out anything private.
+Typed questions go to Google's Gemini on a free quota shared with the page, so leave out anything private. On a
+busy day the quota can run out until it resets. The menu buttons do not use it and keep working.
 
 <br clear="left">
+
+Alerts go only to the project owner. The server sleeps after midnight in Bangkok, so a message then may get no
+answer at first.
 
 ## Does it work?
 
