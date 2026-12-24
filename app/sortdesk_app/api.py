@@ -48,7 +48,7 @@ from . import (
 )
 from .agent import Floor, Said, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
-from .planner import Move, Outlook, Step, advise, after_moves
+from .planner import ROLES, Move, Outlook, Step, advise, after_moves, hours_to_clear
 
 app = FastAPI(title="sortdesk")
 # the overview is a few hundred KB of JSON; compressed it is a small part of that
@@ -730,6 +730,10 @@ def overview(as_of: AsOf) -> Overview:
     )
 
 
+def _finite(hours: float) -> float | None:
+    return None if hours == float("inf") else round(hours, 2)
+
+
 class PlanPreview(BaseModel):
     """What moving people would do, to show before anyone asks. Nothing waits for the lead because of it."""
 
@@ -738,6 +742,7 @@ class PlanPreview(BaseModel):
     missed_before: int
     missed_after: int
     until: str
+    hours: dict[str, float | None]  # to clear each queue with who is there now, None when nobody is
 
 
 @app.get("/api/plan")
@@ -755,6 +760,7 @@ def plan_preview(as_of: AsOf) -> PlanPreview:
         missed_before=best["missed_before"],
         missed_after=best["missed_after"],
         until=best["until"].isoformat(),
+        hours={r: _finite(hours_to_clear(r, floor["queues"].get(r, 0), floor["heads"].get(r, 0))) for r in ROLES},
     )
 
 

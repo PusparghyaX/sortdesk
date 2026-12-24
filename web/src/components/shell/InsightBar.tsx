@@ -1,8 +1,8 @@
 "use client"
 
-// The line at the very top: one thing worth knowing at a time, with its number, what it means and where to act
-// on it. It turns over by itself, stands still while it is pointed at or read by keyboard, and an urgent line
-// does not give way to the rest.
+// The line beside the clock, or under it where the title bar has no room: one thing worth knowing at a time,
+// with its number, what it means and where to act on it. It turns over by itself, stands still while it is
+// pointed at or read by keyboard, and an urgent line does not give way to the rest.
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
@@ -76,7 +76,7 @@ function useGo() {
     let tries = 0
     const open = () => {
       const key = go.to === "truck" ? truckKey("out", go.id) : ""
-      const row = key ? document.querySelector<HTMLElement>(`[data-truck="${key}"]`) ?? document.querySelector<HTMLElement>(`[data-trucks~="${key}"]`) : null
+      const row = key ? (document.querySelector<HTMLElement>(`[data-truck="${key}"]`) ?? document.querySelector<HTMLElement>(`[data-trucks~="${key}"]`)) : null
       const place = row ?? document.getElementById(go.to === "stage" ? "floor" : "trips")
       if (!place || (key && !row && tries < 10)) return ++tries < 30 && setTimeout(open, 100)
       place.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
@@ -86,7 +86,7 @@ function useGo() {
   }
 }
 
-export function InsightBar() {
+export function InsightBar({ className }: { className?: string }) {
   const { t, lang } = useI18n()
   const { data, plan } = useOverview()
   const go = useGo()
@@ -122,14 +122,14 @@ export function InsightBar() {
   const line = (
     <>
       <span aria-hidden="true" className={cx("size-1.5 shrink-0 rounded-[2px]", x?.urgent ? "bg-crit" : x && x.rank >= 58 ? "bg-accent-500" : "bg-faint")} />
-      <span className="min-w-0 lg:flex lg:items-baseline lg:gap-2.5">
-        <span className={cx("block truncate lg:shrink-0", x ? "font-medium text-ink" : "text-faint")}>{fact}</span>
-        {advice && <span className="block truncate text-mute max-lg:text-xs max-lg:leading-[18px]">{advice}</span>}
+      <span className="insight-say min-w-0">
+        <span className={cx("block truncate", x ? "font-medium text-ink" : "text-faint")}>{fact}</span>
+        {advice && <span className="block truncate text-xs leading-[18px] text-mute">{advice}</span>}
       </span>
       {x?.go && <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-faint transition-transform max-lg:hidden duration-[120ms] group-hover:translate-x-0.5 group-hover:text-ink" />}
     </>
   )
-  const inside = "num group flex h-full min-w-0 max-w-full items-center gap-2.5 px-2 text-left text-[13px] leading-5"
+  const inside = "num group flex h-11 min-w-0 max-w-full items-center gap-2.5 px-2 text-left text-[13px] leading-5"
   return (
     <section
       id="insights"
@@ -138,40 +138,48 @@ export function InsightBar() {
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHeld(false)}
-      className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-side px-2 lg:h-9 lg:pl-5 lg:pr-3 print:hidden"
+      className={className}
     >
-      <div key={x ? nameOf(x) : "none"} className="insight-in h-full min-w-0 flex-1" data-kind={x?.kind}>
-        {!data ? null : x?.go ? (
-          <button type="button" onClick={() => go(x.go!)} className={cx(inside, "rounded-md hover:bg-hover", focusRing, "-outline-offset-2")}>
-            {line}
-          </button>
-        ) : (
-          <p className={inside}>{line}</p>
+      <div className="flex items-center gap-1">
+        <div key={x ? nameOf(x) : "none"} className="insight-in min-w-0 flex-1" data-kind={x?.kind}>
+          {!data ? null : x?.go ? (
+            <button type="button" onClick={() => go(x.go!)} className={cx(inside, "rounded-md hover:bg-hover", focusRing, "-outline-offset-2")}>
+              {line}
+            </button>
+          ) : (
+            <p className={inside}>{line}</p>
+          )}
+        </div>
+        <p className="sr-only" role="status">
+          {x?.urgent ? `${fact} ${advice}` : ""}
+        </p>
+        {n > 1 && (
+          <div className="flex shrink-0 items-center text-faint">
+            <Step label={t("in_prev")} onClick={() => step(-1)} className="max-lg:hidden">
+              <ChevronLeft className="size-3.5" aria-hidden="true" />
+            </Step>
+            <span className="num min-w-[30px] text-center text-[11px]" aria-label={t("in_of", { i: at + 1, n })}>
+              {at + 1}/{n}
+            </span>
+            <Step label={t("in_next")} onClick={() => step(1)}>
+              <ChevronRight className="size-3.5" aria-hidden="true" />
+            </Step>
+          </div>
         )}
       </div>
-      <p className="sr-only" role="status">
-        {x?.urgent ? `${fact} ${advice}` : ""}
-      </p>
-      {n > 1 && (
-        <div className="flex shrink-0 items-center text-faint">
-          <Step label={t("in_prev")} onClick={() => step(-1)} className="max-lg:hidden">
-            <ChevronLeft className="size-3.5" aria-hidden="true" />
-          </Step>
-          <span className="num min-w-[30px] text-center text-[11px]" aria-label={t("in_of", { i: at + 1, n })}>
-            {at + 1}/{n}
-          </span>
-          <Step label={t("in_next")} onClick={() => step(1)}>
-            <ChevronRight className="size-3.5" aria-hidden="true" />
-          </Step>
-        </div>
-      )}
     </section>
   )
 }
 
 function Step({ label, onClick, className, children }: { label: string; onClick: () => void; className?: string; children: React.ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} onClick={onClick} className={cx("grid size-7 place-items-center rounded-md hover:bg-hover hover:text-ink max-lg:size-11", focusRing, className)}>
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={cx("grid size-7 place-items-center rounded-md hover:bg-hover hover:text-ink max-lg:size-11", focusRing, className)}
+    >
       {children}
     </button>
   )

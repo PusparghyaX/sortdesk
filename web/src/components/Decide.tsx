@@ -2,8 +2,8 @@
 
 // The message that goes out and the two buttons, the same for a staffing plan and for an order about one
 // truck. Nothing leaves until the lead confirms, and each draft is decided once.
-import { Check, X } from "lucide-react"
-import { useState } from "react"
+import { Check, Copy, X } from "lucide-react"
+import { useEffect, useState } from "react"
 import { Button } from "@/components/Button"
 import { MascotFigure } from "@/components/Mascot"
 import { api, ApiError, type Seen } from "@/lib/api"
@@ -61,9 +61,12 @@ export function Decide(p: {
     )
   if (p.decided === "confirmed")
     return (
-      <div className="flex items-center gap-3.5 pt-4">
-        <MascotFigure state="done" className="size-[60px]" />
-        <Sent id={p.outboxId} message={p.seen.draft} className="flex-1" />
+      <div id="order-done" className="rounded-2xl bg-raise px-4 pb-4 pt-6">
+        <div className="flex items-center gap-3.5">
+          <MascotFigure state="done" className="size-[60px]" />
+          <Sent id={p.outboxId} message={p.seen.draft} className="min-w-0 flex-1 !bg-transparent !p-0" />
+        </div>
+        <Tell id={p.outboxId} message={p.seen.draft} />
       </div>
     )
   if (p.decided)
@@ -105,7 +108,38 @@ export function Decide(p: {
           </Button>
         </div>
       )}
+      {!p.stale && behind === 0 && <p className="mt-2.5 text-xs leading-[18px] text-faint">{t("confirm_means")}</p>}
     </section>
+  )
+}
+
+/** Where a confirmed order went, and how it reaches the team while nothing has sent it for the lead. */
+function Tell({ id, message }: { id?: number; message: string }) {
+  const { t } = useI18n()
+  const row = useOutbox().find((r) => r.outbox_id === id)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 2500)
+    return () => clearTimeout(timer)
+  }, [copied])
+  if (row?.sent_at) return <p className="mt-3 text-[13px] leading-5 text-mute">{t("tell_sent")}</p>
+  return (
+    <div className="mt-3">
+      <p className="text-[13px] leading-5 text-mute">{t("tell_kept")}</p>
+      <div className="mt-3 flex gap-2">
+        <Button className="flex-1" onClick={() => navigator.clipboard.writeText(message).then(() => setCopied(true), () => {})}>
+          {copied ? <Check className="mr-1.5 size-4" aria-hidden="true" /> : <Copy className="mr-1.5 size-4" aria-hidden="true" />}
+          <span aria-live="polite">{t(copied ? "tell_copied" : "tell_copy")}</span>
+        </Button>
+        {/* LINE opens its own list of chats to pick from; its app for computers does not know this address */}
+        <Button asChild variant="secondary" className="flex-1 lg:hidden">
+          <a href={`https://line.me/R/share?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer">
+            {t("tell_line")}
+          </a>
+        </Button>
+      </div>
+    </div>
   )
 }
 

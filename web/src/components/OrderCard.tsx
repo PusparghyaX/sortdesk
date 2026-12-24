@@ -1,9 +1,10 @@
 "use client"
 
 // An order about one truck, to decide on: what it brings, what it costs the others, then the message.
+import { Card } from "@/components/assistant/Card"
 import { Decide, type Decision } from "@/components/Decide"
 import type { OrderReply } from "@/lib/api"
-import { num } from "@/lib/format"
+import { hhmm, num } from "@/lib/format"
 import { duration, useI18n, type Lang } from "@/lib/i18n"
 import { cx, focusRing } from "@/lib/utils"
 
@@ -30,11 +31,12 @@ export function OrderCard({
   onAgain: () => void
   onMinutes: (n: number) => void
 }) {
-  const { t } = useI18n()
+  const { t, lang: here } = useI18n()
   const o = reply.order
   const gain = o.before - o.after
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-2.5">
+      <Card title={`${t(`od_${o.kind}`)} · ${here === "th" ? o.hub_th : o.hub_en} ${hhmm(o.cutoff)}`} at={hhmm(o.as_of)}>
       <div id="order-effect" className={cx("num transition-opacity", busy && "opacity-60")}>
         {!o.known ? (
           <p className="text-sm leading-6 text-ink">{t("od_unknown")}</p>
@@ -60,7 +62,7 @@ export function OrderCard({
               aria-pressed={Number(n) === o.minutes}
               disabled={busy || stale}
               onClick={() => Number(n) !== o.minutes && onMinutes(Number(n))}
-              className={cx("rounded-lg px-2 py-1.5 text-[13px] leading-5 text-mute hover:text-ink aria-pressed:bg-raise aria-pressed:text-ink", focusRing)}
+              className={cx("rounded-lg px-2 py-1.5 text-[13px] leading-5 text-mute hover:text-ink aria-pressed:bg-pop aria-pressed:text-ink", focusRing)}
             >
               <span className="block font-medium">{t("od_min", { n })}</span>
               {o.known && <span className="block text-xs text-faint">{left ? t("od_left", { n: num(left) }) : t("od_left_none")}</span>}
@@ -68,6 +70,7 @@ export function OrderCard({
           ))}
         </div>
       )}
+      </Card>
       {/* an order that brings nothing is not worth sending */}
       {(gain > 0 || !o.known) && (
         <Decide

@@ -111,6 +111,29 @@
 }
 
 /* a new line at the top settles into place */
+/* the insight stands beside the clock where the title bar has room for a sentence, else on a row of its own */
+.title-bar { container: title-bar / inline-size; }
+.insight-place {
+  container: insight / inline-size;
+  order: 1;
+  flex: 0 0 100%;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+@container title-bar (min-width: 1000px) {
+  .title-bar:not(.crowded) .insight-place { order: 0; flex: 1 1 0%; max-width: 560px; margin-right: auto; padding: 0; border-top: 0; }
+  .title-bar:not(.crowded) .insight-gap { display: none; }
+}
+/* the assistant closed puts its headline in the bar too */
+@container title-bar (min-width: 1300px) {
+  .title-bar.crowded .insight-place { order: 0; flex: 1 1 0%; max-width: 560px; margin-right: auto; padding: 0; border-top: 0; }
+  .title-bar.crowded .insight-gap { display: none; }
+}
+/* the fact over the advice, or both on one line where they fit */
+@container insight (min-width: 660px) {
+  .insight-say { display: flex; align-items: baseline; gap: 10px; }
+  .insight-say > :first-child { flex-shrink: 0; }
+}
 @keyframes insight-in {
   from { opacity: 0; transform: translateY(5px); }
 }

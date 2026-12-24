@@ -272,7 +272,7 @@ export type LoadingTruck = {
   unsorted: number
 }
 /** What moving people would do, without a draft to confirm. */
-export type Plan = { as_of: string; moves: Move[]; missed_before: number; missed_after: number; until: string }
+export type Plan = { as_of: string; moves: Move[]; missed_before: number; missed_after: number; until: string; /** to clear each queue with who is there now; null when nobody is */ hours?: Record<string, number | null> }
 export type Overview = {
   as_of: string
   summary: Summary
