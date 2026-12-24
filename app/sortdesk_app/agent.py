@@ -89,6 +89,7 @@ class Floor(TypedDict):
     heads: dict[str, int]  # with the confirmed moves already applied
     confirmed: list[Move]  # this shift's, in effect at as_of
     seen: int  # how many confirmations that is
+    to_sort: NotRequired[int]  # in the hub and not sorted: the queues and what rides the belt, as the page counts
     own_data: NotRequired[bool]  # a hub's own records, not the simulated hub
     stopped_since: NotRequired[datetime | None]  # when the sorter stopped, None while it runs
     look: NotRequired[Look | None]  # what the time to clear a queue is worked out from

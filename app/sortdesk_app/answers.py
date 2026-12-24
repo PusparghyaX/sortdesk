@@ -7,7 +7,7 @@ this answer, and a question about one truck is never answered with another.
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -165,6 +165,9 @@ def for_model(q: Asked, as_of: datetime, hours: int, desk: Desk) -> list[int] | 
     None when the answer comes from here. A model is only shown the trucks of the next `hours`."""
     if q.topic not in ASK_MODEL or q.unknown or q.when or q.hours and q.hours != hours:
         return None
+    # a model is not told what rides the belt, so its total would not be the page's; nor does it look for a clock
+    if q.topic == "floor" and not q.role or q.clock and not q.places:
+        return None
     if q.topic != "truck":
         return []
     ask = Ask(q, "", as_of, hours, "th", desk)
@@ -209,6 +212,8 @@ def _reply(ask: Ask) -> Said:
         return _order(ask)
     if q.places:
         return _assist(ask) if q.topic == "assist" and len(q.hubs) == 1 else _named(ask)
+    if q.clock and q.topic in AT_A_CLOCK and not NEAR_A_CLOCK.search(ask.words):
+        return _at_clock(ask)
     if q.topic == "other" and OF_A_TRUCK.search(ask.words.strip()):
         return _which(ask)
     return ABOUT.get(q.topic, _decline)(ask)
@@ -424,6 +429,29 @@ def _named(ask: Ask) -> Said:
     )
 
 
+# "will the 15:05 make it?": the trucks of that time, unless it says before, after or between
+AT_A_CLOCK = ("risk", "other", "count", "next", "full", "left")
+NEAR_A_CLOCK = re.compile(
+    r"ก่อน|หลัง|ถึง|ภายใน|ระหว่าง|\b(?:before|after|until|till|by|between|from|since)\b", re.IGNORECASE
+)
+
+
+def _at_clock(ask: Ask) -> Said:
+    """The trucks that cut off at the time asked about, or that are due out then when none does."""
+    clock, everywhere = ask.q.clock, tuple(ask.desk.hubs())
+    near = ask.desk.rounds(ask.at, everywhere, ask.at - timedelta(hours=3), ask.at + timedelta(hours=FAR))
+    for time in ("cutoff", "planned_departure"):
+        if then := [r for r in near if _hhmm(r[time]) == clock]:  # type: ignore[literal-required]
+            day = min(then, key=lambda r: abs(r["cutoff"] - ask.at))["cutoff"]
+            names = {r["hub_en"] for r in then if abs(r["cutoff"] - day) < timedelta(hours=1)}
+            return _named(replace(ask, q=replace(ask.q, hubs=tuple(h for h in everywhere if h.en in names))))
+    text = ask.say(f"{ask.when} ไม่มีรถตัดรอบ {clock}", f"{ask.when} no truck cuts off at {clock}.")
+    if later := min((r for r in near if r["cutoff"] > ask.at), key=lambda r: r["cutoff"], default=None):
+        at = _day(ask, later["cutoff"])
+        text += ask.say(f" คันถัดไปคือรถไป{ask.hub(later)} ตัดรอบ {at}", f" The next one goes to {ask.hub(later)} at {at}.")
+    return Said(text, "kpi.truck")
+
+
 def _where_held(ask: Ask, trip: TripRisk) -> str:
     """For a late truck that nothing in the data explains: where most of its parcels wait."""
     with ask.desk.connect(ask.at) as conn:
@@ -495,9 +523,11 @@ def _count(ask: Ask) -> Said:
             f"with parcels still to sort: {len(waiting)}",
         )
     elif late:
+        miss = sum(t.get("will_miss") or 0 for t in late if t.get("on_time") == "late")
+        lost = ask.say(f" รวมราว {miss:,} ชิ้น", f", about {miss:,} parcels in all") if miss and len(late) > 1 else ""
         text = ask.say(
-            f"{ask.when} {within}มีรถ {n} คัน น่าจะมีของตกรอบ {len(late)} คัน",
-            f"{ask.when} trucks cutting off {within}: {n}. Likely to leave parcels behind: {len(late)}",
+            f"{ask.when} {within}มีรถ {n} คัน น่าจะมีของตกรอบ {len(late)} คัน{lost}",
+            f"{ask.when} trucks cutting off {within}: {n}. Likely to leave parcels behind: {len(late)}{lost}",
         )
     else:
         first = min(trips, key=lambda t: t["cutoff"])
@@ -790,9 +820,12 @@ def _floor(ask: Ask) -> Said:
     queues, heads, name = floor["queues"], floor["heads"], ROLE_NAMES[ask.lang]
     if ask.q.role == "load":
         return _staffing(ask)
-    evidence = [floor_result(queues, {r: heads.get(r, 0) for r in queues})]
+    # the page counts what rides the belt as waiting too, and so does the total here
+    total = max(sum(queues.values()), floor.get("to_sort", 0))
+    belt = total - sum(queues.values())
+    result = floor_result(queues, {r: heads.get(r, 0) for r in queues})
+    evidence = [{**result, "waiting_parcels": {**queues, "belt": belt}, "waiting_total": total}]
     source = "kpi.parcel_progress, kpi.staff_on_shift"
-    total = sum(queues.values())
 
     def one(role: str) -> str:
         n, people = queues.get(role, 0), heads.get(role, 0)
@@ -811,9 +844,11 @@ def _floor(ask: Ask) -> Said:
         )
     elif total:
         each = ", ".join(one(r) for r in by_size)
+        if belt:
+            each += ask.say(f", บนสายพาน {belt:,} ชิ้น", f", on the belt {belt:,}")
         text = ask.say(
-            f"{ask.when} ทั้งศูนย์มีของรอ {total:,} ชิ้น: {each}",
-            f"{ask.when} {total:,} parcels are waiting in the whole center: {each}.",
+            f"{ask.when} ทั้งศูนย์มีของรอคัด {total:,} ชิ้น: {each}",
+            f"{ask.when} {total:,} parcels are waiting to be sorted: {each}.",
         )
     else:
         each = ", ".join(one(r) for r in queues)

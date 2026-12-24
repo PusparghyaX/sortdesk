@@ -71,6 +71,7 @@ def client(monkeypatch):
     monkeypatch.setattr(api.tools, "trips_by_risk", fake_trips)
     monkeypatch.setattr(api.outbox, "add", fake_add)
     monkeypatch.setattr(api.tools, "confirmed_moves", lambda conn, as_of: [])
+    monkeypatch.setattr(api.tools, "waiting", lambda conn, as_of: {"to_sort": 0, "to_load": 0})
     monkeypatch.setattr(api.tools, "own_data", lambda conn: False)
     monkeypatch.setattr(api.tools, "sorter_stop", lambda conn, as_of: None)
     monkeypatch.setattr(api.tools, "queues", lambda conn, as_of: {})

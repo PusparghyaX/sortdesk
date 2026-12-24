@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import psycopg
 import pytest
 from conftest import told_by
-from sortdesk_app import api, causes, clock
+from sortdesk_app import answers, api, causes, clock
 from sortdesk_app.agent import BANGKOK, draft_message
 
 AT = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -52,6 +52,32 @@ def test_the_next_truck_to_cut_off_is_the_earliest_not_the_riskiest():
 def test_how_many_are_late_is_a_number_and_a_list():
     text = told("รถกี่คันจะไม่ทัน")[0]["text"]
     assert "มีรถ 2 คัน" in text and "ตกรอบ 1 คัน" in text and "ลำปาง ไม่ทันราว 120 ชิ้น" in text
+
+
+def test_several_late_trucks_come_with_the_parcels_in_all():
+    also = truck(4, "ตาก", "Tak", 100, on_time="late", will_miss=30)
+    assert "ตกรอบ 2 คัน รวมราว 150 ชิ้น" in told("รถกี่คันจะไม่ทัน", [LATE, also, SOON])[0]["text"]
+
+
+@pytest.mark.parametrize("question", ["รถ 20:55 ทันไหม", "คัน 20:55", "will the 20:55 truck make it?", "20:55"])
+def test_a_truck_named_by_its_cut_off_is_that_truck_and_not_the_riskiest(question):
+    said, _ = told(question)
+    assert [t["hub_en"] for t in said["trips"]] == ["Chonburi"] and "411" not in said["text"]
+
+
+def test_a_time_no_truck_has_is_said_and_a_time_to_be_done_by_is_not_a_truck():
+    said, draft = told("รถ 20:57 ทันไหม")
+    assert "ไม่มีรถตัดรอบ 20:57" in said["text"] and "ชลบุรี ตัดรอบ 20:55" in said["text"] and draft is None
+    assert "ลำปาง" in told("รถคันไหนเสี่ยงก่อน 23:00")[0]["text"]
+
+
+def test_the_queue_of_the_whole_center_is_the_number_on_the_page():
+    floor = {"queues": {"unload": 90, "induct": 7, "manual_sort": 1}, "heads": {"unload": 4, "induct": 3},
+             "confirmed": [], "seen": 0, "to_sort": 140}  # fmt: skip
+    text = told("คิวตอนนี้", floor=floor)[0]["text"]
+    assert "รอคัด 140 ชิ้น" in text and "บนสายพาน 42 ชิ้น" in text
+    q = answers.question.read("คิวตอนนี้เป็นไง")
+    assert answers.for_model(q, AT, 3, None) is None  # a model would leave the belt out
 
 
 def test_a_stopped_sorter_is_said_first():
