@@ -625,6 +625,17 @@ def _shift(start: float, heads: dict[str, int], sorter: float) -> Shift:
     )
 
 
+def is_slow(conn: psycopg.Connection[Any], as_of: datetime) -> bool:
+    """Whether the sorter runs, but slower than it should."""
+    with conn.cursor() as cur:
+        return cur.execute(SLOW_SQL, {"as_of": as_of}).fetchone() is not None
+
+
+def sorter_most(floor: Floor, slow: bool) -> float:
+    """Parcels a minute the sorter takes at most, however many feed it. While it is slow that is what it does now."""
+    return floor.shifts[0].belt if slow else planner.SORTER_RATE / 60
+
+
 def look_ahead(conn: psycopg.Connection[Any], as_of: datetime, stops: list[Span]) -> Floor:
     """The floor at `as_of` and how it empties (floor.py). `stops` are the times the sorter stood in this shift.
 
@@ -861,7 +872,7 @@ def outlook(conn: psycopg.Connection[Any], as_of: datetime) -> Outlook:
     ahead = queue_ahead(conn, as_of, [t["trip_id"] for t in trips])
     pace = sort_pace(conn, as_of, shift_start(as_of))
     space = truck_space(conn, as_of, [t["trip_id"] for t in every], pace)
-    floor = pace["floor"]
+    floor, slow = pace["floor"], is_slow(conn, as_of)
     # the belt as it was seen to run, for who is there by the scans
     look: Look = {
         "at": as_of,
@@ -870,15 +881,12 @@ def outlook(conn: psycopg.Connection[Any], as_of: datetime) -> Outlook:
         "some": [list(s) for s in floor.some if s.trip_id in ahead],
         "shifts": [list(s) for s in floor.shifts],
         "heads": heads(conn, as_of),
-        "sorter": planner.SORTER_RATE / 60,
+        "sorter": sorter_most(floor, slow),
         "cutoffs": [(t["trip_id"], t["cutoff"]) for t in trips if t["trip_id"] in ahead],
     }
     with conn.cursor() as cur:
         cur.execute(ARRIVALS_SQL, {"as_of": as_of, "step": STEP_MIN, "steps": MAX_STEPS})
         rows: list[Any] = cur.fetchall()
-        slow = cur.execute(SLOW_SQL, {"as_of": as_of}).fetchone() is not None
-    if slow:
-        look["sorter"] = floor.shifts[0].belt
     return {
         "trucks": [
             # a parcel older than the 48 h window is not in the line, so `ahead` can lack the truck

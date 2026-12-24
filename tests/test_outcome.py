@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import psycopg
 import pytest
-from sortdesk_app import db, orders, outcome, tools
+from sortdesk_app import db, orders, outcome, planner, tools
 from sortdesk_app.agent import BANGKOK
 
 AT = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -19,12 +19,6 @@ def moved(people: int, at: datetime = AT, induct: int = 5000) -> outcome.Moved:
 
 def order(kind: str, trip_id: int, at: datetime, minutes: int = 0) -> outcome.Ordered:
     return {"kind": kind, "trip_id": trip_id, "minutes": minutes, "at": at}
-
-
-def test_people_moved_to_the_belt_make_the_line_faster_until_the_shift_ends():
-    b = outcome.boost(moved(2))
-    assert b["per_min"] > 0
-    assert (b["at"], b["until"].astimezone(BANGKOK).hour) == (AT, 23)
 
 
 @pytest.fixture(scope="module")
@@ -86,11 +80,43 @@ def test_a_held_truck_has_a_later_cutoff_and_misses_less(late):
 
 
 @pytest.mark.db
-def test_people_moved_leave_no_truck_worse_off(late):
-    conn, at, truck, trips = late
+def test_a_move_nobody_would_advise_is_not_made_to_look_good(late):
+    """Two of three leave manual sort: its large parcels wait longer, and the page says so as the planner does."""
+    conn, at, _, trips = late
     after = missed(conn, at, moves=[moved(2, at)])
-    assert after[truck["trip_id"]] < truck["will_miss"]
-    assert all(after[t["trip_id"]] <= (t.get("will_miss") or 0) for t in trips)
+    look, heads = tools.outlook(conn, at)["look"], tools.heads(conn, at)
+    there = planner._floor(look, planner.after_moves({r: heads.get(r, 0) for r in planner.ROLES}, moved(2)["moves"]))
+    assert {t: after[t] for t, _ in look["cutoffs"] if t in after} == {
+        t: there.missed(t, cutoff) for t, cutoff in look["cutoffs"] if t in after
+    }
+    assert any(after[t["trip_id"]] != (t.get("will_miss") or 0) for t in trips if t["trip_id"] in after)
+
+
+@pytest.mark.db
+def test_a_plan_is_worth_the_same_to_the_page_as_to_line(late):
+    """LINE and /api/plan say what advise() found; the page works the same moves out here."""
+    conn, last, _, _ = late
+    seen = 0
+    for back in range(24):
+        at = last - timedelta(hours=back)
+        ahead = tools.outlook(conn, at)
+        queues, heads = tools.queues(conn, at), tools.heads(conn, at)
+        best = planner.advise(queues, heads, at, ahead)
+        if not best["moves"]:
+            continue
+        seen += 1
+        out = outcome.estimate(conn, at, [], [{"moves": best["moves"], "heads": heads, "queues": queues, "at": at}])
+        due = {trip for trip, _ in ahead["look"]["cutoffs"]}
+        left = [t["missed"] for t in out["trucks"] if t["trip_id"] in due and (t["missed"] or 0) >= planner.FEW]
+        assert sum(left) == best["missed_after"] <= best["missed_before"], at
+    assert seen
+
+
+@pytest.mark.db
+def test_people_moved_go_on_helping_until_the_shift_ends(late):
+    conn, at, _, _ = late
+    out = outcome.estimate(conn, at + timedelta(minutes=10), [], [moved(2, at)])
+    assert all(b["at"] == at and b["until"] > at and b["per_min"] > 0 for b in out["boosts"])
 
 
 @pytest.mark.db

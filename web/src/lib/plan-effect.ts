@@ -1,10 +1,10 @@
-// What a staffing plan should bring, by the estimate the desk goes on with once it is confirmed. The plan is
-// worked out with a simpler picture of the floor, so its own figures would not be the ones the desk shows next.
+// What a staffing plan should bring, with what this page's visitor has confirmed counted in. The server judges a
+// plan by the same look ahead, so on a floor without orders both say the same.
 import { stake } from "@/components/board/shared"
 import { api, type Moves, type Overview, type Plan } from "@/lib/api"
 import { localInput } from "@/lib/format"
 import { givenAt } from "@/lib/given"
-import { saved, withOutcome } from "@/lib/outcome"
+import { withOutcome } from "@/lib/outcome"
 
 /** parcels it gets onto their truck, and what will still miss one: the figure in the desk's own heading */
 export type Effect = { gain: number; left: number }
@@ -16,7 +16,7 @@ async function judge({ as_of, moves, heads, queues }: Pick<Moves, "as_of" | "mov
   const own = givenAt(at)
   const [d, ...outs] = await Promise.all([api.overview(at), api.outcome(at, own), api.outcome(at, own, { moves, heads, queues, at: as_of })])
   const [now, then] = outs.map((out) => withOutcome(d, out, out.given ?? own))
-  return { gain: Math.max(0, saved(then) - saved(now)), left: left(then) }
+  return { gain: Math.max(0, left(now) - left(then)), left: left(then) }
 }
 
 /** The plan with what it should bring; as it came when that cannot be worked out. */

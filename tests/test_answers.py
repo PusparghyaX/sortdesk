@@ -65,6 +65,12 @@ def test_a_truck_named_by_its_cut_off_is_that_truck_and_not_the_riskiest(questio
     assert [t["hub_en"] for t in said["trips"]] == ["Chonburi"] and "411" not in said["text"]
 
 
+def test_a_time_after_talk_of_another_truck_is_the_truck_of_that_time():
+    before = [{"question": "ลำปางทันไหม", "answer": "รถไปลำปาง ตัดรอบ 22:10"}]
+    for question, hub in (("รถ 20:55 ทันไหม", "Chonburi"), ("รอบ 22:10 ทันไหม", "Lampang"), ("ทำไม", "Lampang")):
+        assert [t["hub_en"] for t in told(question, history=before)[0]["trips"]] == [hub], question
+
+
 def test_a_time_no_truck_has_is_said_and_a_time_to_be_done_by_is_not_a_truck():
     said, draft = told("รถ 20:57 ทันไหม")
     assert "ไม่มีรถตัดรอบ 20:57" in said["text"] and "ชลบุรี ตัดรอบ 20:55" in said["text"] and draft is None
