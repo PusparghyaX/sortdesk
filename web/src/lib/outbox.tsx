@@ -5,7 +5,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react"
 import { api, type OutboxRow } from "@/lib/api"
 import { OUTBOX_CHANGED } from "@/lib/events"
-import { useGiven, type MovesGiven, type OrderGiven } from "@/lib/given"
+import { useGiven, useOthersOrders, type MovesGiven, type OrderGiven } from "@/lib/given"
 import { useMe } from "@/lib/me"
 
 const EVERY_MS = 15000
@@ -16,6 +16,7 @@ const Outbox = createContext<OutboxRow[]>([])
 
 export function OutboxProvider({ children }: { children: React.ReactNode }) {
   const [rows, setRows] = useState<OutboxRow[]>([])
+  const orders = useOthersOrders()
   useEffect(() => {
     let live = true
     const read = () => {
@@ -28,11 +29,14 @@ export function OutboxProvider({ children }: { children: React.ReactNode }) {
     }
     read()
     window.addEventListener(OUTBOX_CHANGED, read)
+    // an order may have come in while the tab was behind another
+    document.addEventListener("visibilitychange", read)
     return () => {
       live = false
       window.removeEventListener(OUTBOX_CHANGED, read)
+      document.removeEventListener("visibilitychange", read)
     }
-  }, [])
+  }, [orders])
   const waiting = rows.some((r) => !r.sent_at)
   useEffect(() => {
     if (!waiting) return

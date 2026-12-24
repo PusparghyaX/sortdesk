@@ -83,6 +83,13 @@ export const useGiven = () =>
     () => NONE,
   )
 
+/** Another word each time anyone at the hub gives an order or calls one off; empty on the open demo, where the
+ *  orders are only this browser's. What the page has read about orders is out of date once it changes. */
+export function useOthersOrders(): string {
+  const all = useGiven()
+  return shared ? [...all.orders, ...all.moves].map((x) => `${x.id}${x.cancelled ? "-" : ""}`).join() : ""
+}
+
 /** What counts at `asOf`: ordered by then, and neither called off by then nor days ago. */
 export function givenBy(all: Given, asOf: string): Given {
   const t = Date.parse(asOf)
