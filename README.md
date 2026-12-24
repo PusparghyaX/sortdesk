@@ -56,7 +56,7 @@ still on the floor, who was absent and what was ordered.
 
 <p align="center"><sub>The same desk in LINE, recorded on a phone with the online demo on 24 December. 34 seconds, no sound, pauses shortened. <a href="docs/images/line.mp4">Watch it full size</a>.</sub></p>
 
-<a href="https://line.me/R/ti/p/%40862yebfe"><img align="left" src="docs/images/line-qr.svg" alt="QR code that adds Sortdesk as a friend on LINE" width="128" hspace="16"></a>
+<a href="https://line.me/R/ti/p/%40862yebfe"><img align="left" src="docs/images/line-qr.svg" alt="QR code that adds Sortdesk as a friend on LINE" width="156" hspace="16"></a>
 
 **Try it on your phone.** [Add Sortdesk on LINE](https://line.me/R/ti/p/%40862yebfe) (@862yebfe) or scan the
 code, then tap **รถเสี่ยง** (trucks at risk) in the menu. The menu is in Thai; typed questions work in Thai or
