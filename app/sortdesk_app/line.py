@@ -74,6 +74,8 @@ WORDS: dict[str, dict[str, str]] = {
         "moves_saves": "ทันรถเพิ่ม ก่อน {0}",
         "moves_clear": "เวลาที่{0}ใช้ทำของที่รออยู่",
         "moves_hours": "{0:.1f} ชม.",
+        "moves_queue": "คิว{0} จาก {1}",
+        "moves_only_queue": "คิวสั้นลง แต่ไม่ทำให้ของทันรถเพิ่มก่อน {0}",
         "moves_nobody": "ไม่มีคนทำ",
         "moves_stay": "ถ้าไม่ย้าย",
         "moves_go": "ถ้าย้ายตามนี้",
@@ -149,6 +151,8 @@ WORDS: dict[str, dict[str, str]] = {
         "moves_saves": "more make it by {0}",
         "moves_clear": "Time to clear {0}",
         "moves_hours": "{0:.1f} h",
+        "moves_queue": "queue at {0}, was {1}",
+        "moves_only_queue": "The queue gets shorter, but no more parcels make a truck by {0}",
         "moves_nobody": "nobody there",
         "moves_stay": "If nobody moves",
         "moves_go": "With these moves",
@@ -489,6 +493,12 @@ def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | No
     if after < before:
         saved = words["pieces"].format(f"{before - after:,}")
         figures.append(ui.figure(saved, words["moves_saves"].format(until), ui.GREEN))
+    elif before == after:
+        name, move = next(iter(into.items()))
+        was = move["hours_before"]
+        stay = words["moves_nobody"] if was is None else words["moves_hours"].format(was)
+        label = words["moves_queue"].format(role[name], stay)
+        figures.append(ui.figure(words["moves_hours"].format(move["hours_after"]), label, ui.GREEN))
     body = [
         ui.row(
             ui.bold(f"{role[m['from_role']]} → {role[m['to_role']]}", "md", flex=1, wrap=True),
@@ -509,6 +519,7 @@ def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | No
                 ui.small(words["moves_clear"].format(role[name])),
                 *_versus(will * 2 if was is None else was, will, (stay, words["moves_hours"].format(will)), words),
             ]
+        body.append(ui.small(words["moves_only_queue"].format(until)))
     slowest = max(ROLES, key=lambda r: _hours(floor, r))
     # the queue card may show the longest wait where people are taken from, so say why; manual sort is a way
     # around the belt, so the reason holds only from the doors to the belt
@@ -665,10 +676,17 @@ def report_message(report: Summary, board_url: str | None, right_now: RightNow |
     if report["moves"]:
         checks.append(_check("ย้ายคนไปแล้ว", "", ui.GREEN, under=list_moves(report["moves"], "th")))
     body = [*flow, *hub, ui.rule(), *checks]
+    # trucks without a known cause share one block, so the card says that once
+    unknown: list[ui.Node] = []
     for truck in late[:SHOWN_TRUCKS]:
-        why = "; ".join(c["text"] for c in truck["causes"]) or "ข้อมูลที่มีไม่ได้บอกสาเหตุ"
-        name = f"รถไป{truck['destination']} ช้า {truck['late_minutes']} นาที"
-        body += [ui.rule(), ui.column(ui.bold(name, wrap=True), ui.small(why), spacing="xs")]
+        late_by = ui.bold(f"รถไป{truck['destination']} ช้า {truck['late_minutes']} นาที", wrap=True)
+        if truck["causes"]:
+            why = "; ".join(c["text"] for c in truck["causes"])
+            body += [ui.rule(), ui.column(late_by, ui.small(why), spacing="xs")]
+        else:
+            unknown.append(late_by)
+    if unknown:
+        body += [ui.rule(), ui.column(*unknown, ui.small("ข้อมูลที่มีไม่ได้บอกสาเหตุ"), spacing="xs")]
     if len(late) > SHOWN_TRUCKS:
         body.append(ui.small(WORDS["th"]["more_trucks"].format(len(late) - SHOWN_TRUCKS)))
     alt = f"{title}: เข้า {came:,} ออก {gone:,} ค้าง {report['backlog']:,} ชิ้น รถออกช้า {len(late)} เที่ยว"
@@ -680,7 +698,7 @@ def report_message(report: Summary, board_url: str | None, right_now: RightNow |
         first = ui.figure(f"{len(late)} เที่ยว", "ออกช้ากว่าแผน", ui.AMBER if late else ui.GREEN)
     figures = [first, ui.figure(f"{report['backlog']:,}", "ชิ้นในศูนย์" if ended else "ชิ้นในศูนย์ตอนนี้")]
     state = ui.RED if risky else ui.AMBER if late or report["full_trucks"] or report["staffing_gaps"] else ui.GREEN
-    name = f"{SHIFTS.get(start, 'กะ')} {period}" + (" จบแล้ว" if ended else "")
+    name = ("จบ" if ended else "") + f"{SHIFTS.get(start, 'กะ')} {period}"
     top = ui.head(name, _at(as_of, "th"), state, figures, _picture("shift", board_url))
     return _flex(ui.bubble(top, body, [*see, *_to_board(board_url, WORDS["th"]["open"])]), alt, "th")
 

@@ -244,6 +244,8 @@ def test_the_moves_card_says_who_what_it_saves_and_that_nothing_is_ordered():
     assert "ยังไม่ได้สั่งย้าย" in card
     same = str(line.moves_message({**PLAN, "missed_after": 2270}, FLOOR, AS_OF, BOARD))
     assert "2,270" not in same and "1.0 ชม." in same and "0.7 ชม." in same
+    assert "คิวป้อนสายพาน จาก 1.0 ชม." in same and "ไม่ทำให้ของทันรถเพิ่มก่อน" in same
+    assert "ไม่ทำให้ของทันรถเพิ่ม" not in card
     stuck = str(line.moves_message({**PLAN, "moves": [], "missed_after": 2270}, FLOOR, AS_OF, BOARD))
     assert "ยังไม่ต้องย้ายใคร" in stuck and "2,270" in stuck
     calm = str(line.moves_message({**PLAN, "moves": [], "missed_before": 0, "missed_after": 0}, FLOOR, AS_OF, BOARD))
@@ -566,10 +568,12 @@ REPORT = {
 def test_the_shift_report_is_one_card_within_lines_limits():
     card = line.report_message(REPORT, BOARD)
     body = str(card["contents"]["body"])
-    assert "กะบ่าย 15:00–23:00 จบแล้ว" in body and "+70,123" in body and "7 เที่ยว" in body
+    assert "จบกะบ่าย 15:00–23:00" in body and "+70,123" in body and "7 เที่ยว" in body
     assert "คัดมือ → ป้อนสายพาน 1 คน" in body
     assert "ปลายทาง4" in body and "ปลายทาง5" not in body and "อีก 2 คัน" in body
     assert "ข้อมูลที่มีไม่ได้บอกสาเหตุ" in body  # a late truck without a cause says so
+    unknown = {**REPORT, "late_trucks": [{**t, "causes": []} for t in REPORT["late_trucks"][:3]]}
+    assert str(line.report_message(unknown, BOARD)["contents"]["body"]).count("ไม่ได้บอกสาเหตุ") == 1
     assert len(card["altText"]) <= 400
     filled = {**REPORT, "staffing_gaps": ["ขนลง 4/6 คน (ย้ายมาเพิ่มแล้ว 2 คน)"]}
     filled_body = str(line.report_message(filled, BOARD)["contents"]["body"])
