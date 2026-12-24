@@ -1,7 +1,14 @@
-import type { Board, OnTime, Overview, Trip } from "@/lib/api"
+import type { Board, OnTime, Outage, Overview, Trip } from "@/lib/api"
 
 /** Look back over this much running time for the sort rate. */
 const LOOK_BACK = 15 * 60
+
+/** What is wrong with the sorter now. Stops overlap, so any that goes on counts: a full stop before a slow run,
+ *  then the one that began first. */
+export function trouble(board: Board): Outage | undefined {
+  const now = board.outages.filter((o) => o.ongoing)
+  return now.find((o) => o.state === "down") ?? now[0]
+}
 
 /**
  * How fast the line is sorting now: parcels per minute over the last 15 minutes it was running.
@@ -9,7 +16,7 @@ const LOOK_BACK = 15 * 60
  * `down` is true when the sorter is stopped right now.
  */
 export function sortPace(board: Board): { perMin: number; down: boolean } {
-  const down = board.outages.some((o) => o.ongoing && o.state === "down")
+  const down = trouble(board)?.state === "down"
   return { perMin: ratePerMin(board, "sort") + (down ? 0 : (board.boost ?? 0)), down }
 }
 
@@ -59,7 +66,7 @@ export function bottleneck(d: Overview): Stage | null {
  */
 function slowest(d: Overview): Stage | null {
   const { board, heads } = d
-  if (board.outages.at(-1)?.ongoing) return null
+  if (trouble(board)) return null
   const q = d.summary.queues
   const perHead = (s: Stage) => (q[s] ?? 0) / Math.max(1, heads[s] ?? 0)
   if ((q.manual_sort ?? 0) >= REAL_MANUAL_QUEUE && perHead("manual_sort") > Math.max(perHead("unload"), perHead("induct"))) return "manual_sort"

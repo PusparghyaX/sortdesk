@@ -95,43 +95,6 @@ group by s.role
 """
 
 
-# what the estimate needs, from the raw scans: parcels sorted for good inside the given stretches
-# of running time, the parcels waiting to be sorted (arrived in the last 48 hours), and for each
-# truck how many of those go through up to its own last one
-PACE_TRUTH = """
-with s as (
-    select p.parcel_id, p.promised_trip_id,
-        min(e.ts) filter (where e.event = 'arrive') as arrived,
-        (array_agg(e.event::text order by e.ts desc)
-            filter (where e.event in ('sort', 'noread', 'missort') and e.ts <= %(as_of)s))[1] as last,
-        max(e.ts) filter (where e.event = 'sort' and e.ts <= %(as_of)s) as sorted_at
-    from ops.scan_event e join ops.parcel p using (parcel_id)
-    where e.ts > %(start)s - interval '48 hours'
-    group by p.parcel_id, p.promised_trip_id
-), w as (
-    select promised_trip_id, arrived from s
-    where arrived <= %(as_of)s and arrived > %(as_of)s - interval '48 hours' and last is distinct from 'sort'
-)
-select
-    (select count(*) from s
-     join unnest(%(lo)s::timestamptz[], %(hi)s::timestamptz[]) as r(lo, hi)
-       on s.sorted_at > r.lo and s.sorted_at <= r.hi
-     where s.last = 'sort' and s.arrived > %(start)s - interval '48 hours') as sorted,
-    (select count(*) from w) as waiting,
-    (select coalesce(json_object_agg(trip_id, ahead), '{}') from (
-        select l.trip_id, (select count(*) from w where w.arrived <= l.last_in) as ahead
-        from (select promised_trip_id as trip_id, max(arrived) as last_in from w
-              where promised_trip_id is not null group by 1) l
-    ) a) as ahead
-"""
-
-DOWN_TRUTH = """
-select greatest(start_ts, %(start)s) as start, least(end_ts, %(as_of)s) as "end", end_ts > %(as_of)s as ongoing
-from ops.sorter_state
-where state = 'down' and start_ts < %(as_of)s and end_ts > %(start)s
-"""
-
-
 # the incidents the answer key blames for parcels of these trucks that missed them
 CAUSE_TRUTH = """
 select p.promised_trip_id as trip_id, array_agg(distinct i.type::text) as types
@@ -142,7 +105,7 @@ group by 1
 
 
 # whether each truck is full, from the raw scans: the trucks to the same places that are still here, and
-# every parcel for those places that has not left, in the order the line has them
+# every parcel for those places that is sorted and has not left
 HUB_TRUCKS_TRUTH = """
 select o.trip_id, o.dest_hub_id as hub, o.cutoff, o.planned_departure, r.capacity,
     (select min(ts) from ops.scan_event e where e.event = 'depart' and e.trip_id = o.trip_id) as departed
@@ -162,9 +125,7 @@ with s as (
     where e.ts > %(as_of)s - interval '48 hours' and e.ts <= %(as_of)s
     group by p.parcel_id, p.dest_hub_id
 )
-select hub, arrived, case when last = 'sort' then sorted_at end as sorted_at
-from s where arrived is not null and not gone
-order by arrived
+select hub, sorted_at from s where arrived is not null and not gone and last = 'sort'
 """
 # what happened: parcels sorted by a truck's cut-off for its destination that did not leave on it or before
 STAYED_TRUTH = """
@@ -183,57 +144,35 @@ group by 1
 """
 
 
-def left_behind(conn, as_of: datetime, trips: list[int], pace: dict) -> dict[int, dict]:
-    """What tools.truck_space estimates, worked out one parcel at a time."""
-    here: dict[int, list] = {}
-    line = []
+def left_behind(conn, as_of: datetime, trips: list[int], pace: tools.Pace) -> dict[int, dict]:
+    """What tools.truck_space estimates, with the parcels ready to go counted one at a time in the raw scans."""
+    ready: dict[int, list] = {}
     for p in conn.execute(HUB_PARCELS_TRUTH, {"as_of": as_of}):
-        here.setdefault(p["hub"], []).append(p)
-        if p["sorted_at"] is None:
-            line.append(p)
-    # parcels off one inbound truck are in the line together, evenly mixed
-    batches: dict[datetime, list] = {}
-    for p in line:
-        batches.setdefault(p["arrived"], []).append(p)
-    before, share = 0, {}
-    for at in sorted(batches):
-        share[at] = (before, len(batches[at]))
-        before += len(batches[at])
+        ready.setdefault(p["hub"], []).append(p["sorted_at"])
     room, gone = {}, {}
     for t in conn.execute(HUB_TRUCKS_TRUTH, {"as_of": as_of, "trips": trips}).fetchall():
-        minutes = (t["cutoff"] - as_of).total_seconds() / 60
         left_already = t["departed"] is not None and t["departed"] <= as_of
-        if minutes <= 0 and (left_already or (as_of - t["planned_departure"]).total_seconds() >= 3600):
+        if t["cutoff"] <= as_of and (left_already or (as_of - t["planned_departure"]).total_seconds() >= 3600):
             continue
-        reach = 0 if pace["down"] else pace["per_min"] * max(0, minutes)
-        load = 0.0
-        for p in here.get(t["hub"], []):
-            if p["sorted_at"] is not None:
-                load += p["sorted_at"] <= t["cutoff"]
-            else:
-                ahead, size = share[p["arrived"]]
-                load += min(1, max(0, (reach - ahead) / size))
-        load = max(0, round(load) - gone.get(t["hub"], 0))
+        load = sum(at <= t["cutoff"] for at in ready.get(t["hub"], []))
+        if not pace["down"]:
+            load += pace["floor"].coming(t["hub"], t["cutoff"])
+        load = max(0, load - gone.get(t["hub"], 0))
         gone[t["hub"]] = gone.get(t["hub"], 0) + min(load, t["capacity"])
         room[t["trip_id"]] = {"capacity": t["capacity"], "left_behind": max(0, load - t["capacity"])}
     return {t: room[t] for t in trips if t in room}
 
 
 def by_risk(conn, as_of: datetime, trucks: list[dict]) -> list[dict]:
-    """The trucks most at risk first, each with its on_time state, from the raw scans."""
-    start = tools.shift_start(as_of)
-    args = {"as_of": as_of, "start": start}
-    downs = conn.execute(DOWN_TRUTH, args).fetchall()
-    stretches = tools._running(start, as_of, [(d["start"], d["end"]) for d in downs])
-    got = conn.execute(PACE_TRUTH, args | {"lo": [a for a, _ in stretches], "hi": [b for _, b in stretches]}).fetchone()
-    minutes = sum((b - a).total_seconds() for a, b in stretches) / 60
-    pace = {"per_min": got["sorted"] / minutes if minutes else 0.0, "waiting": got["waiting"],
-            "down": any(d["ongoing"] for d in downs)}  # fmt: skip
-    ahead = {int(k): v for k, v in got["ahead"].items()}
+    """The trucks most at risk first, each with its on_time state. The counts come from the raw scans; when the
+    line gets to them is the desk's own look ahead, which evals/risk.py holds against what happened."""
+    pace = tools.sort_pace(conn, as_of, tools.shift_start(as_of))
     room = left_behind(conn, as_of, [t["trip_id"] for t in trucks], pace)
     rows = []
     for t in (t | room.get(t["trip_id"], {}) for t in trucks):
-        state, by = tools.on_time(t, pace, as_of, ahead.get(t["trip_id"]))
+        if not pace["down"]:
+            t["will_miss"] = pace["floor"].missed(t["trip_id"], t["cutoff"])
+        state, by = tools.on_time(t, pace)
         rows.append({**t, "on_time": state, "sorted_by": by})
     return sorted(rows, key=lambda t: (tools.RISK_ORDER[t["on_time"]], t["cutoff"], -t["waiting_sort"], t["trip_id"]))
 

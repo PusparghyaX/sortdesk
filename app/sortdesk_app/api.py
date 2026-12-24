@@ -48,7 +48,7 @@ from . import (
 )
 from .agent import Floor, Said, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
-from .planner import ROLES, Move, Outlook, Step, advise, after_moves, hours_to_clear
+from .planner import ROLES, Move, Outlook, Step, advise, after_moves, can_sort, hours_at, wait_now
 
 app = FastAPI(title="sortdesk")
 # the overview is a few hundred KB of JSON; compressed it is a small part of that
@@ -750,6 +750,8 @@ class PlanPreview(BaseModel):
     missed_after: int
     until: str
     hours: dict[str, float | None]  # to clear each queue with who is there now, None when nobody is
+    can: int | None  # parcels an hour the people there can sort, None while the sorter stands
+    wait: float | None  # minutes until a parcel that reaches the hub now is sorted, None when nobody can say
 
 
 @app.get("/api/plan")
@@ -761,13 +763,16 @@ def plan_preview(as_of: AsOf) -> PlanPreview:
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     best = advise(floor["queues"], floor["heads"], at, outlook)
+    look = None if outlook["sorter_down"] else outlook.get("look")
     return PlanPreview(
         as_of=at.isoformat(),
         moves=best["moves"],
         missed_before=best["missed_before"],
         missed_after=best["missed_after"],
         until=best["until"].isoformat(),
-        hours={r: _finite(hours_to_clear(r, floor["queues"].get(r, 0), floor["heads"].get(r, 0))) for r in ROLES},
+        hours={r: _finite(hours_at(r, floor["queues"].get(r, 0), floor["heads"], outlook.get("look"))) for r in ROLES},
+        can=can_sort(look, floor["heads"]) if look else None,
+        wait=wait_now(look, floor["heads"]) if look else None,
     )
 
 

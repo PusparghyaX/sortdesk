@@ -2,7 +2,7 @@
 // trucks at a door, parcels waiting at each stage, the sorter's state.
 import type { Move, Overview, Trip } from "@/lib/api"
 import { stake } from "@/components/board/shared"
-import { bottleneck, sortPace } from "@/lib/pace"
+import { bottleneck, sortPace, trouble } from "@/lib/pace"
 import { truckKey } from "@/lib/truck"
 import { CAP, DOCKS, ROLES, type Role, type Station } from "./layout"
 
@@ -53,7 +53,7 @@ function doorsFor(ids: number[], before: Doors): Map<number, number> {
 
 export function floorState(d: Overview, moves: Move[] | null, before: Doors = new Map()): { state: FloorState; doors: Doors } {
   const { queues } = d.summary
-  const stop = d.board.outages.at(-1)
+  const stop = trouble(d.board)
 
   const inbound: (FloorTruck | null)[] = Array(DOCKS).fill(null)
   const queued: FloorTruck[] = []
@@ -91,8 +91,8 @@ export function floorState(d: Overview, moves: Move[] | null, before: Doors = ne
       heads: roles((r) => d.heads[r] ?? 0),
       planned: roles((r) => d.board.planned_heads[r] ?? 0),
       preview: (moves ?? []).flatMap((m) => (isRole(m.from_role) && isRole(m.to_role) ? [{ from: m.from_role, to: m.to_role, people: m.people }] : [])),
-      sorter: stop?.ongoing ? stop.state : "run",
-      since: stop?.ongoing ? stop.start : null,
+      sorter: stop ? stop.state : "run",
+      since: stop ? stop.start : null,
       perMin: sortPace(d.board).perMin,
       stuck: bottleneck(d),
     },

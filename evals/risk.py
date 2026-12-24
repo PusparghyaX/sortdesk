@@ -5,9 +5,9 @@ Every half hour of the 28 days, each truck that cuts off in the next three hours
 were already in the center at that time were still not sorted at its cut-off. Parcels that came in later
 are left out, because the estimate says nothing about them. No model is involved.
 
-A truck counts as late in fact with at least 1 parcel left unsorted, and again with at least 20, the same
-line evals/causes.py uses. "right" is the share of the late calls that were, "found" the share of
-the trucks late in fact that were called so. A truck called "stopped" (no estimate while the sorter is
+A truck counts as late in fact with at least 10 parcels left unsorted, the line the desk uses for the word, and
+again with at least 20, the line evals/causes.py uses. "right" is the share of the late calls that were, "found"
+the share of the trucks late in fact that were called so. A truck called "stopped" (no estimate while the sorter is
 down) is counted apart.
 
 "full" is scored on its own: the desk says that at least 20 parcels sorted by the cut-off will not fit
@@ -31,7 +31,7 @@ HERE = Path(__file__).parent
 FIRST_DAY, DAYS = datetime(2026, 12, 1, tzinfo=BANGKOK), 26  # the first day has no day before it, the last none after
 EVERY = timedelta(minutes=30)
 LEAD = ((0, 30), (30, 60), (60, 120), (120, 180))  # minutes before the cut-off
-LEAST = (1, 20)  # parcels left unsorted that make a truck late in fact
+LEAST = (tools.FEW, tools.FULL_LEAST)  # parcels left unsorted that make a truck late in fact
 
 LEFT = """
 select p.promised_trip_id as trip_id, count(*)::int as unsorted
@@ -63,12 +63,11 @@ def one_day(day: datetime) -> list[tuple[float, str, int, int, int]]:
             trips = tools.trips_by_risk(conn, as_of, hours=3, limit=1000)
             ids = [t["trip_id"] for t in trips]
             pace = tools.sort_pace(conn, as_of, tools.shift_start(as_of))
-            ahead = tools.queue_ahead(conn, as_of, [t["trip_id"] for t in trips if t["waiting_sort"]])
             left = {r["trip_id"]: r["unsorted"] for r in conn.execute(LEFT, {"trips": ids, "as_of": as_of})}
             for t in trips:
                 minutes = (t["cutoff"] - as_of) / timedelta(minutes=1)
                 # a full truck is judged on its sorting too, as if it had room
-                sorting, _ = tools.on_time({**t, "left_behind": 0}, pace, as_of, ahead.get(t["trip_id"]))
+                sorting, _ = tools.on_time({**t, "left_behind": 0}, pace)
                 seen.append((minutes, sorting, left.get(t["trip_id"], 0), t["left_behind"], t["trip_id"]))
     return seen
 

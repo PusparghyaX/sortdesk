@@ -3,7 +3,7 @@
 import type { Overview, Plan, Trip } from "@/lib/api"
 import { behind } from "@/components/board/shared"
 import { minutesBetween } from "@/lib/format"
-import { ratePerMin, RISKY, sortPace, type Stage } from "@/lib/pace"
+import { ratePerMin, RISKY, sortPace, trouble, type Stage } from "@/lib/pace"
 
 /** Where a line leads when it is clicked. */
 export type Go = { to: "truck"; id: number } | { to: "stage"; stage: Stage | "sorter" } | { to: "moves" } | { to: "arrivals" }
@@ -34,6 +34,9 @@ const HOUR = 60
 const HALF_HOUR = 6
 const plus = (iso: string, minutes: number) => new Date(Date.parse(iso) + minutes * 60_000).toISOString()
 
+/** From this rank on a line asks to be looked at: it gets the orange dot, and the desk is not calm (lib/briefing.ts). */
+export const ALARM = 58
+
 /** The API lists at most this many inbound trucks, so a longer hour ahead can't be added up. */
 const INBOUND_LISTED = 8
 
@@ -46,20 +49,25 @@ export function insights(d: Overview, plan: Plan | null): Insight[] {
   if (!last) return out
   const pace = sortPace(board)
   const waiting = last.waiting
-  const stop = board.outages.at(-1)
-  const stopped = !!stop?.ongoing
+
+  // parcels on the floor that wait for the belt or for manual sort. When they only wait for a dock the line is not
+  // slow, it has nothing to do yet
+  const q = d.summary.queues
+  const lately = ratePerMin(board, "sort") + (board.boost ?? 0)
+  const held = Math.max(q.induct ?? 0, q.manual_sort ?? 0) >= Math.max(100, lately * 5)
 
   // --- the queue: how long it is in time, and where it is going
   if (pace.down) {
     const grows = Math.round((pace.perMin * 10) / 10) * 10
     if (grows > 0) add(100, { kind: "stopped", grows }, { to: "stage", stage: "sorter" }, true)
-  } else if (pace.perMin > 0) {
-    const minutes = Math.round(waiting / pace.perMin)
+  } else if (pace.perMin > 0 || plan?.wait) {
+    // the plan's figure knows the docks and who is there; the pace of a line with nothing to do says nothing
+    const minutes = Math.round(plan?.wait ?? waiting / pace.perMin)
     const before = flow.at(-1 - HALF_HOUR)
     const perMin = before ? (waiting - before.waiting) / minutesBetween(before.at, last.at) : 0
     if (minutes >= HOUR) add(80, { kind: "wait", minutes, until: plus(now, minutes) }, { to: "stage", stage: "sorter" })
-    else if (perMin > 0) {
-      const till = (HOUR * pace.perMin - waiting) / perMin
+    else if (perMin > 0 && held) {
+      const till = minutes > 0 ? (waiting * (HOUR / minutes - 1)) / perMin : Infinity
       if (till <= HOUR) add(72, { kind: "wait_soon", at: plus(now, till), now: minutes }, { to: "stage", stage: "sorter" })
     }
   }
@@ -67,22 +75,24 @@ export function insights(d: Overview, plan: Plan | null): Insight[] {
   // --- the pace against the hour before, when nothing stopped in it and there was work to do
   const quarter = flow.at(-4)
   const hour = flow.at(-13)
-  if (quarter && hour && !stopped && !board.outages.some((o) => o.end > hour.at)) {
+  let slowing = false
+  if (quarter && hour && held && !trouble(board) && !board.outages.some((o) => o.end > hour.at)) {
     const fast = (quarter.sorted - hour.sorted) / minutesBetween(hour.at, quarter.at)
-    const lately = ratePerMin(board, "sort") + (board.boost ?? 0)
     const pct = Math.round((1 - lately / fast) * 100)
-    if (fast > 0 && pct >= 20 && waiting > lately * 10) add(pct >= 40 ? 85 : 66, { kind: "slowing", pct, perMin: Math.round(lately) }, { to: "stage", stage: "sorter" })
+    slowing = fast > 0 && pct >= 20
+    if (slowing) add(pct >= 40 ? 85 : 66, { kind: "slowing", pct, perMin: Math.round(lately) }, { to: "stage", stage: "sorter" })
   }
 
-  // --- the hour ahead: what comes in against what the line can take, by its best quarter of an hour this shift,
-  // since a line with nothing to do is not a slow one
+  // --- the hour ahead: what comes in against what the line can take: what the people there now get
+  // through, or its best quarter of an hour this shift, since a line with nothing to do is not a slow one
   const best = Math.max(0, ...flow.slice(3).map((p, i) => (p.sorted - flow[i].sorted) / Math.max(1, minutesBetween(flow[i].at, p.at))))
-  if (!pace.down && best > 0 && d.inbound.length < INBOUND_LISTED) {
+  const able = plan?.can ?? best * HOUR
+  if (!pace.down && able > 0 && d.inbound.length < INBOUND_LISTED) {
     const due = d.inbound.filter((x) => !x.arrived_at && minutesBetween(now, x.planned_arrival) <= HOUR)
     const coming = due.reduce((n, x) => n + x.parcel_count, 0)
-    const can = Math.round((best * HOUR) / 100) * 100
+    const can = Math.round(able / 100) * 100
     if (coming > can) add(60, { kind: "over", coming, can }, { to: "arrivals" })
-    else if (coming > 0 && waiting + coming < can * 0.8) add(20, { kind: "slack", coming, can }, { to: "arrivals" })
+    else if (coming > 0 && !slowing && !d.trips.some((x) => RISKY.has(x.on_time)) && waiting + coming < can * 0.8) add(20, { kind: "slack", coming, can }, { to: "arrivals" })
   }
 
   // --- trucks that look fine on the board but have little to spare

@@ -82,7 +82,8 @@ function figures(d: Overview, shown: FlowPoint | undefined, t: T): { label: stri
     },
     {
       label: t("kd_wait"),
-      value: now.waiting,
+      // not played like the others: the assistant and the floor say how much waits too, as it was read
+      value: read.waiting,
       note: !before ? "" : change === 0 ? t("fig_hour_same") : t(change > 0 ? "fig_hour_up" : "fig_hour_down", { n: num(Math.abs(change)) }),
     },
     { label: t("fig_sorted", { at }), value: now.sorted, note: pace.down ? t("sorter_down").replace("● ", "") : t("fig_rate", { n: num(Math.round(pace.perMin)) }) },

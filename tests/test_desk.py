@@ -120,3 +120,32 @@ def test_the_page_tools_refuse_a_time_without_zone():
     for read in (desk.loading_trucks, desk.at_doors):
         with pytest.raises(ValueError):
             read(None, naive)
+
+
+@pytest.mark.parametrize("hhmm", ["09:00", "14:58", "15:02", "20:40", "23:00"])
+def test_what_waits_to_be_sorted_is_one_number_wherever_it_is_said(conn, hhmm):
+    at = datetime.fromisoformat(f"2026-12-13T{hhmm}").replace(tzinfo=BANGKOK)
+    d = TestClient(api.app).get("/api/overview", params={"as_of": at.isoformat()}).json()
+    waiting = d["board"]["flow"][-1]["waiting"]
+    assert waiting == d["summary"]["backlog"] - d["summary"]["ready"] == tools.waiting(conn, at)["to_sort"]
+    assert sum(d["summary"]["queues"].values()) <= waiting  # the rest is on the belt
+
+
+def test_what_a_truck_leaves_behind_does_not_shrink_once_it_has_cut_off(conn):
+    row = conn.execute(
+        "select t.trip_id, t.cutoff from kpi.truck t join kpi.parcel_progress p on p.promised_trip_id = t.trip_id "
+        "where p.first_sorted_at > t.cutoff and p.first_sorted_at < t.cutoff + interval '5 minutes' "
+        "and p.arrived_at < t.cutoff and t.departed_at > t.cutoff + interval '6 minutes' "
+        "and t.planned_departure > t.cutoff group by 1, 2 having count(*) > 3 order by t.cutoff limit 1"
+    ).fetchone()
+    if row is None:
+        pytest.skip("no truck in this load is still being sorted for at its cut-off")
+    left = [
+        next(
+            t["unsorted"]
+            for t in desk.loading_trucks(conn, row["cutoff"] + timedelta(minutes=m))
+            if t["trip_id"] == row["trip_id"]
+        )
+        for m in (0, 6)
+    ]
+    assert left[0] == left[1] > 0

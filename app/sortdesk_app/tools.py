@@ -11,7 +11,8 @@ from typing_extensions import TypedDict
 
 from . import planner
 from .causes import Cause
-from .planner import MAX_STEPS, STEP_MIN, Move, Outlook, shift_end
+from .floor import Floor, Pile, Shift, Some, Truck
+from .planner import MAX_STEPS, STEP_MIN, Look, Move, Outlook, shift_end
 
 log = logging.getLogger(__name__)
 SOURCE = "kpi.parcel_progress, kpi.truck"
@@ -474,9 +475,9 @@ def queue_ahead(conn: psycopg.Connection[Any], as_of: datetime, trip_ids: list[i
         return {r["trip_id"]: r["ahead"] for r in cur.fetchall()}
 
 
-# The desk's estimate of whether each truck makes its cut-off: the line keeps the pace of its last 15
-# running minutes and parcels go through in the order they reached the centre. The page, the assistant
-# and LINE all show this one, so the truck called most at risk is the one the board marks first.
+# The desk's estimate of whether each truck makes its cut-off: the floor goes on as it is, with the trucks at
+# the docks, the queues and the people of this shift and the next (floor.py). The page, the assistant and
+# LINE all show this one, so the truck called most at risk is the one the board marks first.
 PACE_LOOK_BACK = timedelta(minutes=15)
 TIGHT = timedelta(minutes=10)
 FULL_LEAST = 20  # parcels left behind that make a truck "full"; fewer is within the estimate's error
@@ -490,26 +491,12 @@ where state = 'down' and start_ts < %(as_of)s and end_ts > %(start)s
 order by start_ts
 """
 
-# parcels sorted for good (as the shift board counts them) inside the given stretches of time
-PACE_SORTED_SQL = """
-with p as (
-    select case when exception_at is null or exception_at > %(as_of)s then first_sorted_at
-                when sorted_at > exception_at then sorted_at end as sorted_at
-    from kpi.parcel_progress
-    where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
-)
-select count(*)::int as n
-from p
-join unnest(%(lo)s::timestamptz[], %(hi)s::timestamptz[]) as w(lo, hi)
-  on p.sorted_at > w.lo and p.sorted_at <= w.hi
-"""
-
-
 STOP_SQL = """
 select start_ts as start, case when end_ts <= %(as_of)s then end_ts end as ended
 from kpi.sorter_outage
 where state = 'down' and start_ts <= %(as_of)s and end_ts > %(as_of)s - interval '3 hours'
-order by start_ts desc
+-- stops overlap: one that goes on counts before any that is over, and then the one that ended last
+order by least(end_ts, %(as_of)s) desc, start_ts
 limit 1
 """
 
@@ -527,65 +514,191 @@ def sorter_stop(conn: psycopg.Connection[Any], as_of: datetime) -> SorterStop | 
 
 
 class Pace(TypedDict):
-    per_min: float  # parcels sorted per minute over the last 15 minutes the line was running
+    per_min: float  # parcels the line sorts a minute while there is work, by the look ahead; 0 while it is stopped
     waiting: int  # parcels waiting to be sorted at as_of
     down: bool  # the sorter is stopped at as_of
+    floor: Floor  # when each of them will be sorted if nobody does anything
 
 
 Span = tuple[datetime, datetime]
 
 
-def _running(start: datetime, as_of: datetime, stops: list[Span]) -> list[Span]:
-    """The last PACE_LOOK_BACK of running time before `as_of`, not before `start`, as stretches newest first."""
-    left, hi, out = PACE_LOOK_BACK, as_of, []
-    for a, b in sorted(stops, key=lambda s: s[1], reverse=True) + [(start, start)]:
-        if b < hi:
-            lo = max(b, hi - left)
-            out.append((lo, hi))
-            left -= hi - lo
-        hi = min(hi, a)
-        if left <= timedelta(0) or hi <= start:
-            break
-    return [(lo, hi) for lo, hi in out if hi > lo]
-
-
 def sort_pace(conn: psycopg.Connection[Any], as_of: datetime, start: datetime) -> Pace:
-    """How fast the line is sorting at `as_of` in the shift that began at `start`. Stops are left out."""
-    args = {"as_of": as_of, "start": start}
+    """How the line goes on from `as_of` in the shift that began at `start`."""
     with conn.cursor() as cur:
-        cur.execute(PACE_DOWN_SQL, args)
+        cur.execute(PACE_DOWN_SQL, {"as_of": as_of, "start": start})
         downs: list[Any] = cur.fetchall()
-        stretches = _running(start, as_of, [(d["start"], d["end"]) for d in downs])
-        cur.execute(PACE_SORTED_SQL, args | {"lo": [s[0] for s in stretches], "hi": [s[1] for s in stretches]})
-        sorted_: Any = cur.fetchone()
-        cur.execute(BOARD_WAITING_SQL, {"at": as_of})
-        waiting: Any = cur.fetchone()
-    minutes = sum((hi - lo for lo, hi in stretches), timedelta(0)) / timedelta(minutes=1)
+    floor = look_ahead(conn, as_of, [(d["start"], d["end"]) for d in downs])
+    down = any(d["ongoing"] for d in downs)
     return {
-        "per_min": sorted_["n"] / minutes if minutes else 0.0,
-        "waiting": waiting["to_sort"],
-        "down": any(d["ongoing"] for d in downs),
+        "per_min": 0.0 if down else floor.pace(),
+        "waiting": sum(s.n for s in floor.some),
+        "down": down,
+        "floor": floor,
     }
 
 
-def on_time(trip: TripRisk, pace: Pace, as_of: datetime, ahead: int | None = None) -> tuple[str, datetime | None]:
-    """(state, when its last waiting parcel should be sorted), as the truck list works them out.
+# Everything in the hub that is not sorted, by where it is, the inbound truck it came on and the truck it is
+# promised to, and the inbound trucks it is on. The one read of the parcels all estimates are made from.
+LINE_SQL = """
+with w as (
+    select inbound_trip_id, promised_trip_id, dest_hub_id,
+        case when exception_at <= %(as_of)s then 'manual_sort'
+             when unloaded_at is null or unloaded_at > %(as_of)s
+                 then case when is_large then 'unload_large' else 'unload' end
+             when is_large then 'manual_sort'
+             when inducted_at is null or inducted_at > %(as_of)s then 'induct'
+             else 'belt' end as stage,
+        case when exception_at <= %(as_of)s then exception_at
+             when unloaded_at <= %(as_of)s then unloaded_at end as since
+    from kpi.parcel_progress
+    where arrived_at <= %(as_of)s and arrived_at > %(as_of)s - interval '48 hours'
+      and (case when exception_at <= %(as_of)s
+                then sorted_at > exception_at and sorted_at <= %(as_of)s
+                else first_sorted_at <= %(as_of)s
+           end) is not true
+)
+select coalesce(inbound_trip_id, 0) as inbound, coalesce(promised_trip_id, 0) as trip_id,
+    coalesce(dest_hub_id, 0) as hub_id, stage, count(*)::int as n, min(since) as since, max(since) as until
+from w
+group by 1, 2, 3, 4
+"""
+
+# the trucks those are on, and the ones still on the road that will want a dock before long
+DOCKS_SQL = """
+select trip_id, parcel_count,
+    case when actual_arrival <= %(as_of)s then actual_arrival end as arrived_at, planned_arrival,
+    case when unload_start <= %(as_of)s then unload_start end as unload_start
+from kpi.inbound_truck
+where trip_id = any(%(on_board)s)
+   or planned_arrival > %(as_of)s - interval '1 hour' and planned_arrival <= %(as_of)s + interval '3 hours'
+      and (actual_arrival is null or actual_arrival > %(as_of)s)
+"""
+
+# who the plan wants in the shifts after this one
+NEXT_STAFF_SQL = """
+select until_ts, role, planned_heads as heads
+from kpi.planned_staff
+where until_ts > %(end)s and until_ts <= %(end)s + interval '16 hours'
+"""
+
+SLOW_SQL = """
+select start_ts from kpi.sorter_outage where state = 'slow' and start_ts <= %(as_of)s and end_ts > %(as_of)s
+"""
+
+INDUCTED_SQL = """
+select count(*)::int as n from kpi.parcel_progress where inducted_at > %(lo)s and inducted_at <= %(as_of)s
+"""
+
+LARGE = 0.05  # of the parcels on a truck still on the road
+SEEN_LEAST = 5.0  # minutes of work at the belt before its own speed says more than the usual one
+
+
+def _shift(start: float, heads: dict[str, int], sorter: float) -> Shift:
+    """What the people of a shift get through; a role the data says nothing about is taken as fully staffed."""
+
+    def at(role: str) -> int:
+        return min(heads.get(role, 0) if heads else planner.MAX_HEADS[role], planner.MAX_HEADS[role])
+
+    return Shift(
+        start,
+        at("unload") // 2,
+        planner.DOCK_RATE / 60,
+        min(at("induct") * planner.RATE["induct"] / 60, sorter),
+        at("manual_sort") * planner.RATE["manual_sort"] / 60,
+    )
+
+
+def look_ahead(conn: psycopg.Connection[Any], as_of: datetime, stops: list[Span]) -> Floor:
+    """The floor at `as_of` and how it empties (floor.py). `stops` are the times the sorter stood in this shift.
+
+    The speeds are the usual ones for the people there. The belt's is the measured one once it has had parcels
+    waiting for a while: a queue that never emptied since its oldest parcel came shows what the belt can do.
+    """
+    use_hub(conn)
+    args = {"as_of": as_of}
+
+    def minutes(t: datetime) -> float:
+        return (t - as_of) / timedelta(minutes=1)
+
+    end = shift_end(as_of)
+    with conn.cursor() as cur:
+        line: list[Any] = cur.execute(LINE_SQL, args).fetchall()
+        on_board = sorted({r["inbound"] for r in line if r["stage"].startswith("unload")})
+        docks: list[Any] = cur.execute(DOCKS_SQL, args | {"on_board": on_board}).fetchall()
+        later: list[Any] = cur.execute(NEXT_STAFF_SQL, {"end": end}).fetchall()
+        slow: Any = cur.execute(SLOW_SQL, args).fetchone()
+        waits = [r["since"] for r in line if r["stage"] == "induct"]
+        # the belt has been busy since the oldest parcel there came, or since it last changed speed
+        lo = max(
+            [min(waits, default=as_of), as_of - PACE_LOOK_BACK, end - timedelta(hours=8)]
+            + [b for _, b in stops]
+            + ([slow["start_ts"]] if slow else [])
+        )
+        seen: Any = cur.execute(INDUCTED_SQL, args | {"lo": lo}).fetchone()
+
+    some: list[Some] = []
+    piles: dict[tuple[str, int], Pile] = {}
+    left: dict[int, list[int]] = {}
+    for r in line:
+        some.append(Some(r["trip_id"], r["hub_id"], r["stage"], r["inbound"], r["n"]))
+        if r["stage"] in ("induct", "manual_sort"):
+            key = r["stage"], r["inbound"]
+            a, b = minutes(r["since"]), minutes(r["until"])
+            had = piles.get(key, Pile(a, b, 0))
+            piles[key] = Pile(min(a, had.since), max(b, had.until), had.n + r["n"])
+        elif r["stage"] != "belt":
+            on = left.setdefault(r["inbound"], [0, 0])
+            on[r["stage"] == "unload_large"] += r["n"]
+    known = {d["trip_id"]: d for d in docks}
+    trucks = []
+    for trip, (machine, large) in left.items():
+        d = known.pop(trip, None)
+        came = minutes(d["arrived_at"]) if d and d["arrived_at"] else 0.0
+        trucks.append(Truck(trip, came, machine, large, bool(d and d["unload_start"])))
+    for trip, d in known.items():
+        if d["arrived_at"] is None:  # one that is overdue is expected any moment
+            large = round(d["parcel_count"] * LARGE)
+            trucks.append(Truck(trip, max(5.0, minutes(d["planned_arrival"])), d["parcel_count"] - large, large, False))
+
+    full = planner.SORTER_RATE / 60
+    now = _shift(0.0, heads(conn, as_of), full)
+    sorter = full
+    if -minutes(lo) >= SEEN_LEAST:
+        measured = seen["n"] / -minutes(lo)
+        now = now._replace(belt=min(full, measured))
+        sorter = measured if slow else full
+    shifts = [now]
+    for until in sorted({r["until_ts"] for r in later}):
+        people = {r["role"]: r["heads"] for r in later if r["until_ts"] == until}
+        shifts.append(_shift(minutes(until - timedelta(hours=8)), people, sorter))
+    return Floor(as_of, trucks, piles, some, shifts)
+
+
+FEW = 10  # parcels left behind that make a truck late; with fewer it is tight, one more trolley gets them on
+
+
+def on_time(trip: TripRisk, pace: Pace) -> tuple[str, datetime | None]:
+    """(state, when its last waiting parcel should be sorted), the one word for a truck on the page, in LINE,
+    in the assistant and in what is pushed.
 
     full: more parcels for its destination than it holds, so sorting faster would not get them on.
-    late: after the cut-off. tight: less than 10 minutes before it. ok: earlier. done: nothing left
-    to sort. short: all of it here is sorted but some has not reached the centre. stopped: parcels
-    wait and the sorter is not sorting, so there is no estimate.
+    late: at least FEW of its parcels here are not sorted by the cut-off. tight: fewer are not, or the last one
+    is sorted less than 10 minutes before it. ok: earlier. done: nothing left to sort. short: all of it here is
+    sorted but some has not reached the centre. stopped: parcels wait and the sorter is not sorting, so there
+    is no estimate.
     """
     full = trip.get("left_behind", 0) >= FULL_LEAST
     if trip["waiting_sort"] == 0:
         return ("full" if full else "short" if trip["not_arrived"] > 0 else "done"), None
-    if pace["down"] or pace["per_min"] <= 0:
+    if pace["down"]:
         return ("full" if full else "stopped"), None
-    finish = as_of + timedelta(minutes=(pace["waiting"] if ahead is None else ahead) / pace["per_min"])
-    cutoff = trip["cutoff"]
+    finish = pace["floor"].finish(trip["trip_id"])
     if full:
         return "full", finish
-    return ("late" if finish > cutoff else "tight" if finish > cutoff - TIGHT else "ok"), finish
+    if (trip.get("will_miss") or 0) >= FEW:
+        return "late", finish
+    return ("ok" if finish and finish <= trip["cutoff"] - TIGHT else "tight"), finish
 
 
 def shift_start(as_of: datetime) -> datetime:
@@ -607,44 +720,22 @@ where hub_id in (select hub_id from kpi.truck where trip_id = any(%(trips)s))
 order by hub_id, cutoff
 """
 
-# For each truck, the parcels for its destination that are sorted and still here (`ready`), and those in the
-# line that get sorted by its cut-off if the line sorts `reach` more parcels until then (`coming`).
-SPACE_SQL = """
+# For each truck, the parcels for its destination that are sorted by now (by its cut-off if that is past) and
+# still here.
+READY_SQL = """
 with t as (
-    select * from unnest(%(trips)s::int[], %(hubs)s::int[], %(cutoffs)s::timestamptz[], %(reach)s::float8[])
-        as t(trip_id, hub_id, cutoff, reach)
+    select * from unnest(%(trips)s::int[], %(hubs)s::int[], %(cutoffs)s::timestamptz[]) as t(trip_id, hub_id, cutoff)
 ), p as (
-    select dest_hub_id as hub_id, arrived_at, sorted_at
-    from (
-        select dest_hub_id, arrived_at, departed_at,
-            case when exception_at is null or exception_at > %(as_of)s then first_sorted_at
-                 when sorted_at > exception_at then sorted_at end as sorted_at
-        from kpi.parcel_progress
-        where arrived_at <= %(as_of)s and arrived_at > %(as_of)s - interval '48 hours'
-    ) x
-    where departed_at is null or departed_at > %(as_of)s
-), line as (
-    -- an inbound truck's parcels arrive at once, so each step of the line is one truck
-    select arrived_at, count(*) as n, sum(count(*)) over (order by arrived_at) as upto
-    from p
-    where sorted_at is null or sorted_at > %(as_of)s
-    group by 1
-), waiting as (
-    select hub_id, arrived_at, count(*) as n
-    from p
-    where (sorted_at is null or sorted_at > %(as_of)s) and hub_id = any(%(hubs)s)
-    group by 1, 2
-), ready as (
-    select t.trip_id, count(*) as n
-    from t join p on p.hub_id = t.hub_id and p.sorted_at <= least(t.cutoff, %(as_of)s)
-    group by 1
-), coming as (
-    select t.trip_id, sum(w.n * least(1, greatest(0, (t.reach - line.upto + line.n) / line.n))) as n
-    from t join waiting w using (hub_id) join line using (arrived_at)
-    group by 1
+    select dest_hub_id as hub_id,
+        case when exception_at is null or exception_at > %(as_of)s then first_sorted_at
+             when sorted_at > exception_at then sorted_at end as sorted_at
+    from kpi.parcel_progress
+    where arrived_at <= %(as_of)s and arrived_at > %(as_of)s - interval '48 hours'
+      and (departed_at is null or departed_at > %(as_of)s) and dest_hub_id = any(%(hubs)s)
 )
-select t.trip_id, coalesce(ready.n, 0)::int as ready, round(coalesce(coming.n, 0))::int as coming
-from t left join ready using (trip_id) left join coming using (trip_id)
+select t.trip_id, count(*)::int as n
+from t join p on p.hub_id = t.hub_id and p.sorted_at <= least(t.cutoff, %(as_of)s)
+group by 1
 """
 
 
@@ -671,22 +762,20 @@ def truck_space(conn: psycopg.Connection[Any], as_of: datetime, trip_ids: list[i
         conn.rollback()
         log.warning("kpi.truck has no capacity: full trucks are not estimated (see docs/deploy.md)")
         return {}
-    per_min = 0.0 if pace["down"] else pace["per_min"]
     args = {
         "as_of": as_of,
         "trips": [t["trip_id"] for t in trucks],
         "hubs": [t["hub_id"] for t in trucks],
         "cutoffs": [t["cutoff"] for t in trucks],
-        "reach": [per_min * max(0.0, (t["cutoff"] - as_of) / timedelta(minutes=1)) for t in trucks],
     }
     with conn.cursor() as cur:
-        cur.execute(SPACE_SQL, args)
-        there: dict[int, Any] = {r["trip_id"]: r for r in cur.fetchall()}
+        cur.execute(READY_SQL, args)
+        ready: dict[int, int] = {r["trip_id"]: r["n"] for r in cur.fetchall()}
     space: dict[int, Space] = {}
     gone: dict[int, int] = {}  # per destination, on the trucks before
     for t in trucks:
-        row = there[t["trip_id"]]
-        load = max(0, row["ready"] + row["coming"] - gone.get(t["hub_id"], 0))
+        coming = 0 if pace["down"] else pace["floor"].coming(t["hub_id"], t["cutoff"])
+        load = max(0, ready.get(t["trip_id"], 0) + coming - gone.get(t["hub_id"], 0))
         gone[t["hub_id"]] = gone.get(t["hub_id"], 0) + min(load, t["capacity"])
         space[t["trip_id"]] = {"capacity": t["capacity"], "left_behind": max(0, load - t["capacity"])}
     return {t: space[t] for t in trip_ids if t in space}
@@ -702,57 +791,26 @@ def trips_by_risk(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 3
     if not trips:
         return []
     pace = sort_pace(conn, as_of, shift_start(as_of))
-    ahead = queue_ahead(conn, as_of, [t["trip_id"] for t in trips if t["waiting_sort"]])
     space = truck_space(conn, as_of, [t["trip_id"] for t in trips], pace)
     miss = will_miss(conn, as_of, [t for t in trips if t["waiting_sort"]], pace)
-    known = not pace["down"] and pace["per_min"] > 0
     for trip in trips:
-        trip["will_miss"] = miss.get(trip["trip_id"], 0) if known or not trip["waiting_sort"] else None
+        trip["will_miss"] = miss.get(trip["trip_id"], 0) if not pace["down"] or not trip["waiting_sort"] else None
         if room := space.get(trip["trip_id"]):
             trip["capacity"], trip["left_behind"] = room["capacity"], room["left_behind"]
-        trip["on_time"], trip["sorted_by"] = on_time(trip, pace, as_of, ahead.get(trip["trip_id"]))
+        trip["on_time"], trip["sorted_by"] = on_time(trip, pace)
     trips.sort(key=lambda t: (RISK_ORDER[t["on_time"]], t["cutoff"], -t["waiting_sort"], t["trip_id"]))
     return trips[:limit]
 
 
-# Of each truck's waiting parcels, those the line does not get to by the cut-off if it sorts `reach` more
-# parcels until then, in the order they reached the centre (as SPACE_SQL counts the ones it does get to).
-MISS_SQL = """
-with t as (
-    select * from unnest(%(trips)s::int[], %(reach)s::float8[]) as t(trip_id, reach)
-), w as (
-    select promised_trip_id as trip_id, arrived_at
-    from kpi.parcel_progress
-    where arrived_at <= %(as_of)s and arrived_at > %(as_of)s - interval '48 hours'
-      and (case when exception_at <= %(as_of)s
-                then sorted_at > exception_at and sorted_at <= %(as_of)s
-                else first_sorted_at <= %(as_of)s
-           end) is not true
-), line as (
-    select arrived_at, count(*) as n, sum(count(*)) over (order by arrived_at) as upto
-    from w
-    group by 1
-), mine as (
-    select trip_id, arrived_at, count(*) as n from w where trip_id = any(%(trips)s) group by 1, 2
-)
-select t.trip_id, round(sum(m.n * (1 - least(1, greatest(0, (t.reach - l.upto + l.n) / l.n)))))::int as miss
-from t join mine m using (trip_id) join line l using (arrived_at)
-group by 1
-"""
-
-
 def will_miss(conn: psycopg.Connection[Any], as_of: datetime, trips: list[TripRisk], pace: Pace) -> dict[int, int]:
-    """For each truck, how many of its waiting parcels will not be sorted by its cut-off at the pace of now.
+    """For each truck, how many of its waiting parcels will not be sorted by its cut-off (tools.look_ahead).
 
     What a late truck stands to lose: a truck can be late by an hour over ten parcels. Empty while the
-    sorter is not sorting, because then nobody knows.
+    sorter is stopped, because then nobody knows.
     """
-    if pace["down"] or pace["per_min"] <= 0 or not trips:
+    if pace["down"]:
         return {}
-    reach = [pace["per_min"] * max(0.0, (t["cutoff"] - as_of) / timedelta(minutes=1)) for t in trips]
-    with conn.cursor() as cur:
-        cur.execute(MISS_SQL, {"as_of": as_of, "trips": [t["trip_id"] for t in trips], "reach": reach})
-        return {r["trip_id"]: r["miss"] for r in cur.fetchall()}
+    return {t["trip_id"]: pace["floor"].missed(t["trip_id"], t["cutoff"]) for t in trips}
 
 
 # parcels the forecast expects in each step after `as_of`, from the plan known before the shift
@@ -762,10 +820,6 @@ from generate_series(0, %(steps)s - 1) as k
 left join kpi.volume_plan v
   on v.forecast_hour = date_trunc('hour', %(as_of)s::timestamptz + make_interval(mins => k * %(step)s))
 order by k
-"""
-
-SLOW_SQL = """
-select 1 from kpi.sorter_outage where state = 'slow' and start_ts <= %(as_of)s and end_ts > %(as_of)s
 """
 
 
@@ -792,10 +846,24 @@ def outlook(conn: psycopg.Connection[Any], as_of: datetime) -> Outlook:
     ahead = queue_ahead(conn, as_of, [t["trip_id"] for t in trips])
     pace = sort_pace(conn, as_of, shift_start(as_of))
     space = truck_space(conn, as_of, [t["trip_id"] for t in every], pace)
+    floor = pace["floor"]
+    # the belt as it was seen to run, for who is there by the scans
+    look: Look = {
+        "at": as_of,
+        "trucks": [list(t) for t in floor.trucks],
+        "piles": [[*key, *pile] for key, pile in floor.piles.items()],
+        "some": [list(s) for s in floor.some if s.trip_id in ahead],
+        "shifts": [list(s) for s in floor.shifts],
+        "heads": heads(conn, as_of),
+        "sorter": planner.SORTER_RATE / 60,
+        "cutoffs": [(t["trip_id"], t["cutoff"]) for t in trips if t["trip_id"] in ahead],
+    }
     with conn.cursor() as cur:
         cur.execute(ARRIVALS_SQL, {"as_of": as_of, "step": STEP_MIN, "steps": MAX_STEPS})
         rows: list[Any] = cur.fetchall()
         slow = cur.execute(SLOW_SQL, {"as_of": as_of}).fetchone() is not None
+    if slow:
+        look["sorter"] = floor.shifts[0].belt
     return {
         "trucks": [
             # a parcel older than the 48 h window is not in the line, so `ahead` can lack the truck
@@ -805,10 +873,11 @@ def outlook(conn: psycopg.Connection[Any], as_of: datetime) -> Outlook:
         ],
         "arrivals": [r["parcels"] or 0 for r in rows],
         "sorter_down": pace["down"],
-        "sorter_rate": round(pace["per_min"] * 60) if slow else None,
+        "sorter_rate": round(floor.shifts[0].belt * 60) if slow else None,
         "full": [
             {"hub_en": t["hub_en"], "left_behind": space[t["trip_id"]]["left_behind"]}
             for t in every
             if t["trip_id"] in space and space[t["trip_id"]]["left_behind"] >= FULL_LEAST
         ],
+        "look": look,
     }

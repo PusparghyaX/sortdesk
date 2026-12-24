@@ -33,7 +33,10 @@ export function headline(b: Found, t: T): string {
   if (b.sorter) return t(b.sorter.state === "slow" ? "br_h_slow" : "br_h_down", { d: duration(t, Math.max(1, b.sorter.minutes)) })
   if (b.late.length) return t("br_h_late", { n: b.late.length, p: num(b.late.reduce((n, x) => n + stake(x), 0)) })
   if (b.full.length) return t("br_h_full", { n: b.full.length })
-  return t("br_h_calm")
+  if (b.stuck.length) return t("br_h_stuck", { n: b.stuck.length, p: num(b.stuck.reduce((n, x) => n + x.still_here, 0)) })
+  if (b.left.length) return t("br_h_left", { n: b.left.length, p: num(b.left.reduce((n, x) => n + x.unsorted, 0)) })
+  if (b.moves) return t("br_h_move", { n: num(b.moves.missed_before - b.moves.missed_after) })
+  return t(b.alarms.length ? "br_h_watch" : "br_h_calm")
 }
 
 export function useBriefing(): Found | null {
@@ -144,7 +147,7 @@ export function Briefing({ id = "agent-alert", className, children }: { id?: str
       ? t(b.stage.have < b.stage.need ? "br_s_stage" : "br_s_stage_full", { stage: t(`stage_${b.stage.name}` as Key), have: b.stage.have, need: b.stage.need })
       : b.full.length && !b.late.length
         ? t("br_s_full")
-        : calm
+        : !b.late.length && !b.full.length && !b.left.length && !b.stuck.length && !b.moves
           ? b.stage
             ? t("br_s_calm_stage", { stage: t(`stage_${b.stage.name}` as Key), have: b.stage.have, need: b.stage.need })
             : t("br_s_calm")
@@ -165,6 +168,11 @@ export function Briefing({ id = "agent-alert", className, children }: { id?: str
       <FromLastShift />
       <ol aria-label={t("br_list")} className="mt-4 flex flex-col">
         {todo.map((x, i) => x.item(i === 0))}
+        {b.stuck.slice(0, FEW_ROWS).map((x) => (
+          <Item key={`stuck${x.trip_id}`} title={t("br_stuck", { hub: lang === "th" ? x.destination : x.destination_en, at: hhmm(x.planned_departure) })}>
+            <p>{t("br_stuck_more", { n: num(x.still_here) })}</p>
+          </Item>
+        ))}
         {b.doors && (
           <Item title={t("br_doors", { n: b.doors.trucks })}>
             <p>{t("br_doors_more", { parcels: num(b.doors.parcels), d: duration(t, b.doors.minutes) })}</p>

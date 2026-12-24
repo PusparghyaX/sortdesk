@@ -129,9 +129,11 @@ def estimate(
     def gained(until: datetime) -> float:
         return sum(b["per_min"] * _minutes(b["at"], min(until, b["until"])) for b in boosts)
 
+    # a truck past its cut-off is judged by the scans of that moment
     seen: dict[datetime, list[int]] = {}
     for trip, cut in cutoffs.items():
-        seen.setdefault(min(as_of, cut), []).append(trip)
+        if cut <= as_of:
+            seen.setdefault(cut, []).append(trip)
     missed: dict[int, int] = {}
     with conn.cursor() as cur:
         for at, trips in seen.items():
@@ -148,6 +150,11 @@ def estimate(
             cur.execute(MISS_SQL, args)
             rows: list[Any] = cur.fetchall()
             missed |= {t: 0 for t in trips} | {r["trip_id"]: r["miss"] for r in rows}
+    # the trucks still to cut off by the same look ahead as the desk's own figures, so that the two agree
+    ahead = {trip: cut for trip, cut in cutoffs.items() if cut > as_of}
+    more = {trip: gained(cut) for trip, cut in ahead.items()}
+    sorted_since = {trip: per_min * _minutes(at, as_of) for trip, at in rushed.items()}
+    missed |= pace["floor"].with_orders(ahead, more, sorted_since)
     trucks: list[After] = []
     for trip, cut in cutoffs.items():
         unknown = not per_min and cut > as_of and trip not in extra

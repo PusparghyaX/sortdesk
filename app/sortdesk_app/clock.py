@@ -86,12 +86,16 @@ def too_old_to_decide(as_of: datetime) -> bool:
 
 
 def shift(as_of: datetime) -> timedelta:
-    """How much later `as_of` is than the recorded moment that stands for it."""
+    """How much later `as_of` is than the recorded moment that stands for it.
+
+    The moment the stretch starts again still belongs to the one that ends: a shift ends then, and what it
+    left behind has to stay what it was a minute before.
+    """
     loop = _setting().loop
     if loop is None:
         return timedelta(0)
     start, end = loop
-    return (as_of - start) // (end - start) * (end - start)
+    return -((end - as_of) // (end - start)) * (end - start)
 
 
 def reading(first: datetime, last: datetime) -> Clock:

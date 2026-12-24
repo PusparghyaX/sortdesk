@@ -237,7 +237,7 @@ def test_the_desk_shows_the_shift_before_anyone_asks(page):
     expect(floor).to_contain_text("เครื่องคัดแยก")
     expect(floor.get_by_role("button")).to_have_count(5, timeout=20_000)  # with or without the 3D model
     expect(page.locator("#shift")).to_have_text("กะ 15:00–23:00")
-    expect(trips).to_contain_text("ประเมินจากอัตราคัด")  # every leaving truck is weighed against the sort rate
+    expect(trips).to_contain_text("ประเมินจากคิว")  # every leaving truck is weighed against what waits
     expect(page.locator("#ask-approval")).to_be_hidden()
 
     leaving = trips.get_by_role("button", name="รถออก", exact=True)
@@ -246,7 +246,7 @@ def test_the_desk_shows_the_shift_before_anyone_asks(page):
     arriving.click()
     expect(arriving).to_have_attribute("aria-pressed", "true")
     expect(trips.get_by_role("heading", name="รถที่กำลังจะเข้า")).to_be_attached()
-    expect(trips).not_to_contain_text("ประเมินจากอัตราคัด")
+    expect(trips).not_to_contain_text("ประเมินจากคิว")
 
 
 def test_a_full_truck_is_shown_and_asks_for_a_truck_not_for_people(page, outbox):
@@ -652,7 +652,9 @@ def test_the_totals_move_between_two_reads(browser, site):
     waiting, done = (int(cards.nth(i).inner_text().replace(",", "")) for i in (1, 2))
     page.wait_for_timeout(8_000)
     assert int(cards.nth(2).inner_text().replace(",", "")) > done
-    assert int(cards.nth(1).inner_text().replace(",", "")) != waiting
+    # what waits is not played: it is the figure the assistant and the floor say too
+    assert int(cards.nth(1).inner_text().replace(",", "")) == waiting
+    expect(page.locator("#guide")).to_contain_text(f"รอคัด {waiting:,} ชิ้น")
     page.close()
 
 

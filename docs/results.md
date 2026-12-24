@@ -17,18 +17,20 @@ What to keep in mind while reading them:
 `make eval-risk` · 28 days loaded, no model · [results-risk.json](../evals/results-risk.json)
 
 Every half hour from 1 to 26 December, each truck of the next three hours gets the desk's estimate.
-A truck is late in fact when at least 20 of the parcels already in the center were still not sorted
-at its cut-off.
+A truck is late in fact when at least 10 of the parcels already in the center were still not sorted
+at its cut-off. That is also where the desk starts to call a truck late.
 
 | before the cut-off | called late, and was | late, and was called |
 | --- | --- | --- |
-| 0 to 30 min | 357 of 442 | 357 of 371 |
-| 30 to 60 min | 317 of 354 | 317 of 363 |
-| 1 to 2 h | 571 of 622 | 571 of 714 |
-| 2 to 3 h | 445 of 522 | 445 of 622 |
+| 0 to 30 min | 441 of 447 | 441 of 451 |
+| 30 to 60 min | 436 of 441 | 436 of 445 |
+| 1 to 2 h | 850 of 883 | 850 of 877 |
+| 2 to 3 h | 723 of 840 | 723 of 767 |
 
-Counting a single parcel left behind, a late call is right 96 to 100% of the time, but the desk then
-finds only 50 to 77% of the late trucks.
+Of the trucks that left 20 parcels or more unsorted, it called 711 of 714 at 1 to 2 hours and 608 of
+622 at 2 to 3 hours. The simulator empties a dock at an even speed, and so does the estimate, which
+flatters it. Its largest misses come just before a shift change: it counts with the people planned
+for the next shift, and the simulated hub calls in more when trucks are queuing.
 
 ## Trucks that will be full
 
@@ -36,10 +38,10 @@ The same run · from 20 sorted parcels that will not fit
 
 | before the cut-off | called full, and was | full, and was called | typical error, parcels |
 | --- | --- | --- | --- |
-| 0 to 30 min | 311 of 312 | 311 of 316 | 4 |
-| 30 to 60 min | 307 of 310 | 307 of 316 | 6 |
-| 1 to 2 h | 602 of 609 | 602 of 632 | 14 |
-| 2 to 3 h | 572 of 581 | 572 of 632 | 75 |
+| 0 to 30 min | 312 of 313 | 312 of 316 | 2 |
+| 30 to 60 min | 308 of 308 | 308 of 316 | 4 |
+| 1 to 2 h | 600 of 602 | 600 of 632 | 10 |
+| 2 to 3 h | 569 of 572 | 569 of 632 | 90 |
 
 The error is the median difference between the parcels it said would stay and those that did, about
 408 for a typical full truck. These are the figures most flattered by the simulator.

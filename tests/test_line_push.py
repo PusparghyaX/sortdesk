@@ -187,3 +187,21 @@ def _as_agent():
         os.environ.get("AGENT_DSN", "postgresql://agent_ro:agent_ro@localhost:5432/sortdesk"),
         row_factory=psycopg.rows.dict_row,
     )
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("minute", "start", "ended"),
+    # a short stop inside a long one: the long one goes on when the short one is over
+    [(35, 10, None), (38, 10, None), (45, 10, None), (55, 10, 50)],
+)
+def test_a_stop_that_goes_on_counts_before_one_that_is_over(minute, start, ended, monkeypatch):
+    rows = "(values ('down', '2026-11-16 14:10+07'::timestamptz, '2026-11-16 14:50+07'::timestamptz), "
+    rows += "('down', '2026-11-16 14:37+07', '2026-11-16 14:40+07')) as o(state, start_ts, end_ts)"
+    monkeypatch.setattr(tools, "STOP_SQL", tools.STOP_SQL.replace("kpi.sorter_outage", rows))
+    at = datetime(2026, 11, 16, 14, 0, tzinfo=BANGKOK)
+    try:
+        got = tools.sorter_stop(_as_agent(), at + timedelta(minutes=minute))
+    except psycopg.OperationalError as exc:
+        pytest.skip(f"no database: {type(exc).__name__}")
+    assert got == {"start": at + timedelta(minutes=start), "ended": ended and at + timedelta(minutes=ended)}

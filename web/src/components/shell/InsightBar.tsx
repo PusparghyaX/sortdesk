@@ -11,7 +11,7 @@ import { hubOf, duration, type T } from "@/components/board/shared"
 import { useDeskUi } from "@/lib/desk-ui"
 import { hhmm, num } from "@/lib/format"
 import { useI18n, type Key, type Lang } from "@/lib/i18n"
-import { insights, type Go, type Insight } from "@/lib/insights"
+import { ALARM, insights, type Go, type Insight } from "@/lib/insights"
 import { useLayout } from "@/lib/layout"
 import { truckKey } from "@/lib/truck"
 import { useOverview } from "@/lib/use-overview"
@@ -121,7 +121,7 @@ export function InsightBar({ className }: { className?: string }) {
   const [fact, advice] = x ? say(x, t, lang) : [t("in_none"), ""]
   const line = (
     <>
-      <span aria-hidden="true" className={cx("size-1.5 shrink-0 rounded-[2px]", x?.urgent ? "bg-crit" : x && x.rank >= 58 ? "bg-accent-500" : "bg-faint")} />
+      <span aria-hidden="true" className={cx("size-1.5 shrink-0 rounded-[2px]", x?.urgent ? "bg-crit" : x && x.rank >= ALARM ? "bg-accent-500" : "bg-faint")} />
       <span className="insight-say min-w-0">
         <span className={cx("block truncate", x ? "font-medium text-ink" : "text-faint")}>{fact}</span>
         {advice && <span className="block truncate text-xs leading-[18px] text-mute">{advice}</span>}

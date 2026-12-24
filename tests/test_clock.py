@@ -56,7 +56,7 @@ def test_a_real_clock_moves_nothing(monkeypatch):
 def test_a_recorded_moment_is_the_same_weekday_and_time_of_day(playing, when):
     real = at(when)
     recorded = real - clock.shift(real)
-    assert at("2026-12-01T07:00") <= recorded < at("2026-12-08T07:00")
+    assert at("2026-12-01T07:00") < recorded <= at("2026-12-08T07:00")
     assert (recorded.weekday(), recorded.time()) == (real.weekday(), real.time())
 
 
@@ -65,7 +65,10 @@ def test_the_recorded_days_follow_each_other_without_a_gap(playing):
     assert end.weekday() == at("2026-12-08T07:00").weekday()
     before = end - timedelta(minutes=1)
     assert before - clock.shift(before) == at("2026-12-08T06:59")
-    assert end - clock.shift(end) == at("2026-12-01T07:00")
+    # the shift that ends as the days start again is read as it was, and the next minute is the first of the new round
+    assert end - clock.shift(end) == at("2026-12-08T07:00")
+    after = end + timedelta(minutes=1)
+    assert after - clock.shift(after) == at("2026-12-01T07:01")
 
 
 @pytest.mark.parametrize(

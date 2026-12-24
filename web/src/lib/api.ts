@@ -100,6 +100,8 @@ export type LateTruck = {
   planned_departure: string;
   departed_at: string | null;
   late_minutes: number;
+  /** parcels promised to it that are still in the hub */
+  still_here: number;
   causes: { text: string; source: string }[];
 };
 
@@ -200,10 +202,6 @@ const post = (body: unknown, method = "POST"): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-/** Fewer parcels than this left behind is a truck that cuts it close, not one that is lost. */
-const FEW = 10;
-const nearly = (x: Trip): Trip => (x.on_time === "late" && x.will_miss != null && x.will_miss < FEW ? { ...x, on_time: "tight" } : x);
-
 export const api = {
   clock: () => call<Clock>("/api/clock"),
   ask: (question: string, as_of: string, history: Said[]) => call<Answer>("/api/ask", post({ question, as_of, history })),
@@ -214,10 +212,7 @@ export const api = {
   plan: (as_of: string) => call<Plan>(`/api/plan?as_of=${encodeURIComponent(as_of)}`),
   causes: (trip_id: number, as_of: string, lang: "th" | "en") =>
     call<{ trip_id: number; causes: string[] }>(`/api/trucks/${trip_id}/causes?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
-  overview: async (as_of: string) => {
-    const d = await call<Overview>(`/api/overview?as_of=${encodeURIComponent(as_of)}`);
-    return { ...d, trips: d.trips.map(nearly) };
-  },
+  overview: (as_of: string) => call<Overview>(`/api/overview?as_of=${encodeURIComponent(as_of)}`),
   summary: (as_of: string, lang: "th" | "en") => call<Summary>(`/api/summary?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
   handover: (as_of: string, lang: "th" | "en") => call<Handover>(`/api/handover?as_of=${encodeURIComponent(as_of)}&lang=${lang}`),
   decide: (threadId: string, approve: boolean, seen: Seen) =>
@@ -282,7 +277,7 @@ export type LoadingTruck = {
   unsorted: number
 }
 /** What moving people would do, without a draft to confirm. */
-export type Plan = { as_of: string; moves: Move[]; missed_before: number; missed_after: number; until: string; /** to clear each queue with who is there now; null when nobody is */ hours?: Record<string, number | null> }
+export type Plan = { as_of: string; moves: Move[]; missed_before: number; missed_after: number; until: string; /** to clear each queue with who is there now; null when nobody is */ hours?: Record<string, number | null>; /** minutes until a parcel that comes in now is sorted; null when nobody can say */ wait?: number | null; /** parcels an hour the people there can sort, when they all have work */ can?: number | null }
 export type Overview = {
   as_of: string
   summary: Summary

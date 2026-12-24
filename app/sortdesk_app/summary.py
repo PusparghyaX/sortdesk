@@ -34,7 +34,10 @@ select
     )::int as backlog,
     count(*) filter (
         where arrived_at <= %(as_of)s and arrived_at > %(as_of)s - interval '48 hours'
-          and (departed_at is null or departed_at > %(as_of)s) and sorted_at <= %(as_of)s
+          and (departed_at is null or departed_at > %(as_of)s)
+          -- as known by now: a mis-sort found later still counts as sorted (tools.BOARD_WAITING_SQL)
+          and case when exception_at is null or exception_at > %(as_of)s then first_sorted_at
+                   when sorted_at > exception_at then sorted_at end <= %(as_of)s
     )::int as ready
 from kpi.parcel_progress
 """
@@ -47,7 +50,7 @@ select
     floor(extract(epoch from
         coalesce(case when t.departed_at <= %(as_of)s then t.departed_at end, %(as_of)s) - t.planned_departure
     ) / 60)::int as late_minutes,
-    w.waiting_sort, w.not_arrived,
+    w.waiting_sort, w.not_arrived, w.still_here,
     o.down_minutes, o.slow_minutes
 from kpi.truck t
 cross join lateral (
@@ -60,7 +63,10 @@ cross join lateral (
                 end
             ) is not true
         )::int as waiting_sort,
-        count(*) filter (where pp.arrived_at > t.cutoff)::int as not_arrived
+        count(*) filter (where pp.arrived_at > t.cutoff)::int as not_arrived,
+        count(*) filter (
+            where pp.arrived_at <= %(as_of)s and (pp.departed_at is null or pp.departed_at > %(as_of)s)
+        )::int as still_here
     from kpi.parcel_progress pp
     where pp.promised_trip_id = t.trip_id
 ) w
@@ -133,6 +139,7 @@ class LateTruck(TypedDict):
     planned_departure: datetime
     departed_at: datetime | None
     late_minutes: int
+    still_here: int  # parcels promised to it that have not left the hub, on it or on another truck
     causes: list[Cause]
 
 
@@ -234,6 +241,7 @@ def _late_trucks(conn: psycopg.Connection[Any], start: datetime, as_of: datetime
             "planned_departure": r["planned_departure"],
             "departed_at": r["departed_at"],
             "late_minutes": r["late_minutes"],
+            "still_here": r["still_here"],
             "causes": _causes(r, loads.get(r["trip_id"]), lang),
         }
         for r in rows

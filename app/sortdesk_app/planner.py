@@ -13,11 +13,14 @@ no moves at all.
 
 import math
 from datetime import datetime, timedelta
+from itertools import combinations
 from typing import Any, NotRequired
 from zoneinfo import ZoneInfo
 
 from ortools.sat.python import cp_model
 from typing_extensions import TypedDict
+
+from .floor import Floor, Pile, Shift, Some, Truck, unload
 
 # parcels per hour and station limits from docs/assumptions.md and the simulator's stations
 RATE = {"induct": 1700, "manual_sort": 500}
@@ -97,6 +100,20 @@ class FullTruck(TypedDict):
     left_behind: int
 
 
+class Look(TypedDict):
+    """What the desk's own estimate of the trucks was made from (tools.look_ahead), in plain numbers, so that a
+    plan can be judged by the same one. The rows are the fields of the tuples in floor.py."""
+
+    at: datetime
+    trucks: list[list[Any]]
+    piles: list[list[Any]]
+    some: list[list[Any]]
+    shifts: list[list[Any]]
+    heads: dict[str, int]  # who the first of the shifts is counted with
+    sorter: float  # parcels a minute at most
+    cutoffs: list[tuple[int, datetime]]
+
+
 class Outlook(TypedDict):
     """What is coming that the queues do not show yet."""
 
@@ -105,6 +122,7 @@ class Outlook(TypedDict):
     sorter_down: bool
     sorter_rate: int | None  # parcels per hour while the sorter runs slow, None at full speed
     full: NotRequired[list[FullTruck]]  # no staffing plan gets more parcels on these
+    look: NotRequired[Look]
 
 
 class Step(TypedDict):
@@ -267,18 +285,105 @@ def plan(queues: dict[str, int], heads: dict[str, int], at: datetime, outlook: O
     }
 
 
+def _floor(look: Look, heads: dict[str, int]) -> Floor:
+    """The desk's look ahead with these people there until the shift ends."""
+    was, now = look["heads"], Shift(*look["shifts"][0])
+    belt = now.belt * heads["induct"] / was["induct"] if was.get("induct") else heads["induct"] * RATE["induct"] / 60
+    here = now._replace(
+        docks=min(heads["unload"], MAX_HEADS["unload"]) // 2,
+        belt=min(belt, look["sorter"]),
+        by_hand=heads["manual_sort"] * RATE["manual_sort"] / 60,
+    )
+    piles = {(stage, inbound): Pile(*pile) for stage, inbound, *pile in look["piles"]}
+    shifts = [here, *(Shift(*s) for s in look["shifts"][1:])]
+    return Floor(look["at"], [Truck(*t) for t in look["trucks"]], piles, [Some(*s) for s in look["some"]], shifts)
+
+
+def _missed(look: Look, heads: dict[str, int]) -> int:
+    floor = _floor(look, heads)
+    return sum(floor.missed(trip, cutoff) for trip, cutoff in look["cutoffs"])
+
+
+def hours_at(role: str, queue: int, heads: dict[str, int], look: Look | None = None) -> float:
+    """hours_to_clear, but a truck that holds most of the queue is not unloaded faster for the docks beside it."""
+    if role != "unload" or not queue or look is None:
+        return hours_to_clear(role, queue, heads.get(role, 0))
+    here = {t[0]: Truck(*t) for t in look["trucks"] if t[1] <= 0}  # not the ones still on the road
+    shift = Shift(*look["shifts"][0])._replace(docks=min(heads.get(role, 0), MAX_HEADS[role]) // 2)
+    ends = unload(list(here.values()), [shift, *(Shift(*s) for s in look["shifts"][1:])])
+    return max((end for _, end in ends.values()), default=0.0) / 60 if len(ends) == len(here) else float("inf")
+
+
+def wait_now(look: Look, heads: dict[str, int]) -> float | None:
+    """Minutes until a parcel that reaches the hub now is sorted, with the people there. None: nobody would do it."""
+    new = Truck(-1, 0.0, 1, 0, False)
+    look = {**look, "trucks": [*look["trucks"], list(new)], "some": [list(Some(-1, 0, "unload", -1, 1))]}
+    there = _floor(look, {r: heads.get(r, 0) for r in ROLES}).finish(-1)
+    return None if there is None else (there - look["at"]) / timedelta(minutes=1)
+
+
+def can_sort(look: Look, heads: dict[str, int]) -> int:
+    """Parcels an hour the people there get through when there is enough to do: what the slowest stage lets by."""
+    here = _floor(look, {r: heads.get(r, 0) for r in ROLES}).shifts[0]
+    return round(60 * min(here.docks * here.dock_rate, here.belt + here.by_hand))
+
+
+STAY_BEFORE_END = timedelta(minutes=45)  # nobody changes jobs for the last of the shift
+WORTH = 10  # parcels a move has to save for each person who walks
+SHORTER = 0.8  # or the share of the time it leaves to a queue of more than an hour
+
+
 def advise(queues: dict[str, int], heads: dict[str, int], at: datetime, outlook: Outlook = NOTHING_COMING) -> Plan:
     """The plan a shift lead is shown: nobody is asked to walk across the floor for nothing.
 
-    The planner always finds the heads that sort a little sooner. That is worth a move only if fewer parcels
-    miss their truck, or if somebody comes to a stage that needs more than an hour for what waits there now.
+    The planner always finds the heads that sort a little sooner. Its moves are judged by the desk's own estimate
+    of the trucks up to three hours ahead, over the shift change if there is one, so the parcels it says will miss
+    are those the page shows. Of its moves the ones are kept that save parcels, or that really shorten a queue of
+    more than an hour. None is suggested while the sorter stands, when nobody knows what it would bring, or in the
+    last 45 minutes of the shift.
     """
     best = plan(queues, heads, at, outlook)
-    slow = {stage["role"] for stage in still_behind(queues, heads, [])}
-    if best["missed_after"] < best["missed_before"] or any(m["to_role"] in slow for m in best["moves"]):
-        return best
     start = {r: heads.get(r, 0) for r in ROLES}
-    return {**best, "moves": [], "steps": [{"at": s["at"], "heads": start} for s in best["steps"]]}
+    look = outlook.get("look")
+    if look:
+        missed = _missed(look, start)
+        best = {**best, "missed_before": missed, "missed_after": missed, "until": at + timedelta(hours=3)}
+    stay: Plan = {**best, "moves": [], "missed_after": best["missed_before"]}
+    stay["steps"] = [{"at": s["at"], "heads": start} for s in best["steps"]]
+    if outlook["sorter_down"] or shift_end(at) - at <= STAY_BEFORE_END:
+        return stay
+    found = [(best["moves"], best["missed_after"])]
+    if look:
+        some = [list(c) for n in range(1, len(best["moves"]) + 1) for c in combinations(best["moves"], n)]
+        found = [(moves, _missed(look, after_moves(start, moves))) for moves in some]
+
+    def saves(moves: list[Move], after: int) -> float:
+        return best["missed_before"] - after - WORTH * sum(m["people"] for m in moves)
+
+    good = [(moves, after) for moves, after in found if moves and saves(moves, after) >= 0]
+    if good:
+        moves, after = max(good, key=lambda g: (saves(*g), -len(g[0])))
+    else:
+        # nobody makes a truck by it, but a long queue gets shorter
+        moves = [m for m in best["moves"] if _shortens(m["to_role"], queues, start, best["moves"], look)]
+        if not moves:
+            return stay
+        after = _missed(look, after_moves(start, moves)) if look else best["missed_after"]
+        if after > best["missed_before"]:
+            return stay
+    then = after_moves(start, moves)
+    for m in moves:
+        was, now = (hours_at(m["to_role"], queues[m["to_role"]], h, look) for h in (start, then))
+        m["hours_before"], m["hours_after"] = None if was == float("inf") else round(was, 1), round(now, 1)
+    steps = best["steps"]
+    if len(moves) < len(best["moves"]):  # the later hours were planned with the moves that are left out
+        steps = [{"at": s["at"], "heads": then} for s in steps]
+    return {**best, "moves": moves, "steps": steps, "missed_after": after}
+
+
+def _shortens(role: str, queues: dict[str, int], start: dict[str, int], moves: list[Move], look: Look | None) -> bool:
+    was, now = (hours_at(role, queues[role], heads, look) for heads in (start, after_moves(start, moves)))
+    return was > 1 and now <= SHORTER * was
 
 
 class Behind(TypedDict):
@@ -287,10 +392,12 @@ class Behind(TypedDict):
     full: bool  # every station is taken, so more people would not help
 
 
-def still_behind(queues: dict[str, int], heads: dict[str, int], moves: list[Move]) -> list[Behind]:
+def still_behind(
+    queues: dict[str, int], heads: dict[str, int], moves: list[Move], look: Look | None = None
+) -> list[Behind]:
     """Stages that still need more than an hour after the moves."""
     now = after_moves({r: heads.get(r, 0) for r in queues}, moves)
-    hours = {r: hours_to_clear(r, queues[r], now[r]) for r in queues}
+    hours = {r: hours_at(r, queues[r], now, look) for r in queues}
     return [
         # rounded up so that a late stage never reads as exactly one hour
         {"role": r, "hours": None if h == float("inf") else math.ceil(h * 10) / 10, "full": now[r] >= MAX_HEADS[r]}
