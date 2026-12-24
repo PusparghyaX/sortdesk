@@ -497,7 +497,7 @@ const dict = {
   fig_in_next: { th: "คันถัดไป {at}", en: "next truck {at}" },
   fig_in_due: { th: "รถเข้ารอบ {at} ยังไม่ถึง", en: "truck due {at} not in yet" },
   fig_out_next: { th: "คันถัดไปออก {at}", en: "next leaves {at}" },
-  fig_cut_next: { th: "คันถัดไปตัดรอบ {at}", en: "next cut-off {at}" },
+  fig_cut_next: { th: "คันถัดไปตัดรอบ {at}", en: "cut-off {at}" },
   fig_loading: { th: "กำลังขึ้นรถ {n} คัน", en: "{n} trucks loading", one: "{n} truck loading" },
   st_people: { th: "คนตอนนี้", en: "People now" },
   st_of_plan: { th: "{have} จากแผน {plan}", en: "{have} of {plan} planned" },

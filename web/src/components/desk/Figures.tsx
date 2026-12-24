@@ -18,11 +18,11 @@ export function Figures({ data, className }: { data: Overview | null; className?
   const now = useLive(data)
   const list = data && figures(data, now, t)
   return (
-    <dl id="cards" aria-label={t("fig_label")} className={cx("grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4", className)}>
+    <dl id="cards" aria-label={t("fig_label")} className={cx("grid grid-cols-2 gap-x-6 gap-y-3 lg:grid-cols-4", className)}>
       {(list ?? [null, null, null, null]).map((c, i) =>
         c ? (
           <div key={c.label} className="min-w-0">
-            <dt className="flex flex-wrap gap-x-2 text-xs leading-[18px] text-faint sm:flex-nowrap sm:whitespace-nowrap">
+            <dt className="flex flex-wrap gap-x-2 text-xs leading-[18px] text-faint lg:flex-nowrap lg:whitespace-nowrap">
               {c.label}
               {c.next && <span className="num truncate text-mute">{c.next}</span>}
             </dt>

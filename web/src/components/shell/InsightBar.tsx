@@ -123,13 +123,13 @@ export function InsightBar({ className }: { className?: string }) {
     <>
       <span aria-hidden="true" className={cx("size-1.5 shrink-0 rounded-[2px]", x?.urgent ? "bg-crit" : x && x.rank >= ALARM ? "bg-accent-500" : "bg-faint")} />
       <span className="insight-say min-w-0">
-        <span className={cx("block truncate", x ? "font-medium text-ink" : "text-faint")}>{fact}</span>
+        <span className={cx("block max-sm:line-clamp-2 sm:truncate", x ? "font-medium text-ink" : "text-faint")}>{fact}</span>
         {advice && <span className="block truncate text-xs leading-[18px] text-mute">{advice}</span>}
       </span>
       {x?.go && <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-faint transition-transform max-lg:hidden duration-[120ms] group-hover:translate-x-0.5 group-hover:text-ink" />}
     </>
   )
-  const inside = "num group flex h-11 min-w-0 max-w-full items-center gap-2.5 px-2 text-left text-[13px] leading-5"
+  const inside = "num group flex min-h-11 min-w-0 max-w-full items-center gap-2.5 px-2 text-left text-[13px] leading-5"
   return (
     <section
       id="insights"
@@ -158,7 +158,7 @@ export function InsightBar({ className }: { className?: string }) {
             <Step label={t("in_prev")} onClick={() => step(-1)} className="max-lg:hidden">
               <ChevronLeft className="size-3.5" aria-hidden="true" />
             </Step>
-            <span className="num min-w-[30px] text-center text-[11px]" aria-label={t("in_of", { i: at + 1, n })}>
+            <span className="num min-w-[30px] text-center text-[11px] max-sm:hidden" aria-label={t("in_of", { i: at + 1, n })}>
               {at + 1}/{n}
             </span>
             <Step label={t("in_next")} onClick={() => step(1)}>

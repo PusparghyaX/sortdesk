@@ -143,6 +143,7 @@ def _staffing(as_of: datetime) -> Floor:
     with db.connect(as_of) as conn:
         queues = tools.queues(conn, as_of)
         heads, counted = _heads(conn, as_of)
+        to_sort = tools.waiting(conn, as_of)["to_sort"]
         own_data = tools.own_data(conn)
         stop = tools.sorter_stop(conn, as_of)
     confirmed = [m for moves in counted for m in moves]
@@ -151,6 +152,7 @@ def _staffing(as_of: datetime) -> Floor:
         "heads": heads,
         "confirmed": confirmed,
         "seen": len(counted),
+        "to_sort": to_sort,
         "own_data": own_data,
         "stopped_since": stop["start"] if stop and stop["ended"] is None else None,
     }
