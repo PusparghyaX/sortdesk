@@ -4,7 +4,7 @@
 name: line-alerts
 on:
   schedule:
-    - cron: "3,23,43 0-16 * * *" # 07:03 to 23:43 in Bangkok
+    - cron: "7,27,47 0-16 * * *" # 07:07 to 23:47 in Bangkok
   workflow_dispatch:
 
 permissions: {}
