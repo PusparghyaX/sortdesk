@@ -1,0 +1,16 @@
+name: Idea
+description: Something the desk should do, or do differently.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is hard or missing today
+      description: The situation matters more than the solution. If it comes from a real floor, say so, but leave the company out.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: Optional.

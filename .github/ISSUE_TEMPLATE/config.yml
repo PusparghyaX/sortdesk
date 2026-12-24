@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question, or just want to talk
+    url: https://github.com/fournarin/sortdesk/discussions
+    about: How something works, how to set it up, or an idea that isn't a request yet.
+  - name: Security problem
+    url: https://github.com/fournarin/sortdesk/security/advisories/new
+    about: Please report it privately, not as an issue.
