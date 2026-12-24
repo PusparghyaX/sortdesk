@@ -18,6 +18,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/Popover"
 import { api, type Answer, type Moves, type OrderKind, type OrderReply, type Said, type Summary, type Trip } from "@/lib/api"
 import { why } from "@/lib/why"
 import { useAsOf } from "@/lib/as-of"
+import { Card, Words } from "@/components/assistant/Card"
+import { AnswerCard, QueueCard, RiskCard, shoot, shotText, type Shot } from "@/components/assistant/cards"
+import { Guide } from "@/components/assistant/Guide"
+import { NextSteps } from "@/components/assistant/NextSteps"
+import { shiftName } from "@/lib/shift"
 import { useDeskUi } from "@/lib/desk-ui"
 import { clockMinutes, hhmm, localInput, num } from "@/lib/format"
 import { useI18n, type Key, type Lang } from "@/lib/i18n"
@@ -28,9 +33,9 @@ import { useMe } from "@/lib/me"
 import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
-type Kind = "ask" | "moves" | "summary" | "order" | "first"
+type Kind = "ask" | "moves" | "summary" | "order" | "first" | "risk" | "queue"
 type OrderFor = { kind: OrderKind; trip_id: number; minutes: number }
-type Turn = {
+export type Turn = {
   id: string
   kind: Kind
   q: string
@@ -41,7 +46,9 @@ type Turn = {
   /** the order asked for, and what came back */
   wish?: OrderFor
   order?: OrderReply
-  /** how the shift stood when "what first" was asked */
+  /** the figures a card was filled in from, when it needs no answer from the server */
+  shot?: Shot
+  /** how the shift stood when "what first", the risk card or the queues were asked for */
   stood?: string
   /** orders counted on the page when it was asked: the answer itself reads the recorded floor */
   plain?: boolean
@@ -62,6 +69,8 @@ type Agent = {
   ask: (text: string) => void
   /** `at` is the moment to ask about, when it is not the one on the clock */
   act: (kind: "moves" | "summary", at?: string) => void
+  /** a card made from the figures on the page */
+  show: (kind: "risk" | "queue") => void
   /** what has been confirmed for each truck in this browser */
   ordered: Map<number, OrderKind[]>
   order: (kind: OrderKind, trip: Trip, minutes?: number, text?: string) => void
@@ -86,7 +95,7 @@ const uid = () => Math.random().toString(36).slice(2, 10)
 
 export function AgentProvider({ children }: { children: React.ReactNode }) {
   const { asOf, setHold } = useAsOf()
-  const { data } = useOverview()
+  const { data, plan } = useOverview()
   const found = useBriefing()
   const { setSettled } = useDeskUi()
   const { chat, sheet } = useLayout()
@@ -141,9 +150,11 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
     (kind: Kind, q: string, title: string, at = asOf, wish?: OrderFor) => {
       const tid = uid()
       asked.current.add(tid)
-      const now = kind === "first" // the briefing is already on the page
-      const turn: Turn = { id: tid, kind, q, lang, wish, plain: kind !== "first" && counts.current, status: now ? "done" : "loading" }
-      if (now && found) turn.stood = t("first_old", { at: at.slice(11, 16), what: headline(found, t) })
+      const card = kind === "risk" || kind === "queue"
+      const now = kind === "first" || card // what they say is already on the page
+      const turn: Turn = { id: tid, kind, q, lang, wish, plain: !now && counts.current, status: now ? "done" : "loading" }
+      if (card && data && found) turn.shot = shoot(data, found, plan)
+      if (now && found) turn.stood = t("first_old", { at: at.slice(11, 16), what: card && turn.shot ? shotText(kind, turn.shot, t, lang) : headline(found, t) })
       const history = before(sessions.find((s) => s.id === activeId) ?? null)
       let sid = activeId
       if (!sid || !sessions.some((s) => s.id === sid)) {
@@ -161,7 +172,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         .then((data) => patch(sid!, tid, { status: "done", [kind === "ask" ? "answer" : kind]: data }))
         .catch((e: Error) => patch(sid!, tid, { status: "error", error: why(e, t) }))
     },
-    [activeId, sessions, asOf, found, patch, lang, t],
+    [activeId, sessions, asOf, data, plan, found, patch, lang, t],
   )
 
   const given = useGiven()
@@ -192,8 +203,10 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
     ask: (text) => {
       const wish = intent(text, data?.trips ?? [])
       if (wish.kind === "order") order(wish.order, wish.trip, wish.minutes, text)
-      else start(wish.kind, text, short(text))
+      // before the figures are here there is nothing to fill a card in from
+      else start((wish.kind === "risk" || wish.kind === "queue") && !data ? "ask" : wish.kind, text, short(text))
     },
+    show: (kind) => start(kind, t(`g_${kind}_q`), t(`title_${kind}`, { at: asOf.slice(11, 16) })),
     ordered,
     order,
     redo: (turn, minutes) => {
@@ -310,10 +323,7 @@ function SummaryReport({ s }: { s: Summary }) {
     [t("sum_late"), s.late_trucks.length, s.late_trucks.length > 0],
   ]
   return (
-    <div className="flex flex-col gap-4">
-      <p className="num text-xs text-faint">
-        {hhmm(s.shift_start)}–{hhmm(s.shift_end)} · {t("chart_time")} {hhmm(s.as_of)}
-      </p>
+    <Card picture="shift" title={`${t(shiftName(localInput(s.shift_end)))} ${hhmm(s.shift_start)}–${hhmm(s.shift_end)}`} at={hhmm(s.as_of)}>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
         {figures.map(([label, value, bad]) => (
           <div key={label} className="flex min-w-0 flex-col">
@@ -394,7 +404,7 @@ function SummaryReport({ s }: { s: Summary }) {
           {t("copy")}
         </button>
       </details>
-    </div>
+    </Card>
   )
 }
 
@@ -417,7 +427,7 @@ function TurnView({ turn }: { turn: Turn }) {
       {turn.status === "loading" && !turn.order ? (
         <p role="status" className="flex items-center gap-2.5 text-[13px] text-mute">
           <Mascot className="size-8" state="thinking" />
-          {t(`think_${turn.kind === "first" ? "ask" : turn.kind}`)}
+          {t(`think_${turn.kind === "moves" || turn.kind === "summary" || turn.kind === "order" ? turn.kind : "ask"}`)}
         </p>
       ) : turn.status === "error" ? (
         <div role="alert" className="text-sm leading-[22px] text-ink">
@@ -432,7 +442,17 @@ function TurnView({ turn }: { turn: Turn }) {
           </button>
         </div>
       ) : a ? (
-        <p className={cx("num whitespace-pre-line text-sm leading-6", a.kind === "answer" ? "text-ink" : "text-mute")}>{a.text}</p>
+        a.kind === "answer" ? (
+          <AnswerCard a={a} />
+        ) : (
+          <Words text={a.text} />
+        )
+      ) : turn.shot ? (
+        turn.kind === "risk" ? (
+          <RiskCard s={turn.shot} />
+        ) : (
+          <QueueCard s={turn.shot} />
+        )
       ) : turn.kind === "first" ? (
         active?.turns.at(-1) === turn ? <Briefing id="chat-briefing" /> : <p className="num text-sm leading-6 text-mute">{turn.stood}</p>
       ) : turn.order ? (
@@ -464,6 +484,7 @@ function TurnView({ turn }: { turn: Turn }) {
         <SummaryReport s={turn.summary} />
       ) : null}
       {turn.plain && turn.status === "done" && a?.kind !== "out_of_scope" && <p className="-mt-2 text-xs leading-[18px] text-faint">{t("out_plain")}</p>}
+      {turn.status === "done" && active?.turns.at(-1) === turn && <NextSteps turn={turn} />}
     </div>
   )
 }
@@ -486,7 +507,12 @@ export function AgentChat() {
   const last = active?.turns[count - 1]?.status
   useEffect(() => {
     // braces matter: newer browsers return a promise here, which React would take for a cleanup
-    end.current?.scrollIntoView({ block: "end" })
+    // an answer taller than the panel is read from its question down
+    const [box, turns] = [end.current?.parentElement, end.current?.previousElementSibling]
+    const tall = !!count && !!box && !!turns && turns.clientHeight > box.clientHeight
+    // the opening is read from the top
+    if (!count) return void box?.scrollTo({ top: 0 })
+    ;(tall ? turns : end.current)?.scrollIntoView({ block: tall ? "start" : "end" })
   }, [count, last, active?.id])
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -494,7 +520,9 @@ export function AgentChat() {
         {active && active.turns.length ? (
           active.turns.map((x) => <TurnView key={x.id} turn={x} />)
         ) : (
-          <Briefing />
+          <Briefing>
+            <Guide />
+          </Briefing>
         )}
         <div ref={end} />
       </div>

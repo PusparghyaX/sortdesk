@@ -4,6 +4,7 @@
 // helps and what stays slow, then the message that goes out and the two buttons. Nothing leaves until the
 // lead confirms, and each plan is decided once.
 import { ArrowRight } from "lucide-react"
+import { Card, Words } from "@/components/assistant/Card"
 import { Decide, type Decision } from "@/components/Decide"
 import type { Moves } from "@/lib/api"
 import { hhmm, num } from "@/lib/format"
@@ -35,7 +36,12 @@ export function MovePlan({
   const { moves, heads, steps, missed_before, missed_after, until } = plan
   const stage = (s: string) => t(`stage_${s}` as Key)
 
-  if (!moves.length) return <p className="num whitespace-pre-line text-sm leading-6 text-ink">{plan.text}</p>
+  if (!moves.length)
+    return (
+      <Card picture={missed_before ? "moves" : "calm"} title={t("g_moves")} at={hhmm(plan.as_of)}>
+        <Words text={plan.text} />
+      </Card>
+    )
 
   // two moves to one station clear the same queue, so each station that gets help is shown once
   const helped = moves.filter((m, i) => moves.findIndex((x) => x.to_role === m.to_role) === i)
@@ -45,7 +51,8 @@ export function MovePlan({
   const rest = plan.text.split("\n").slice(missed_before > 0 ? 2 : 1)
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-2.5">
+      <Card picture="moves" title={t("g_moves")} at={hhmm(plan.as_of)}>
       <div id="moves-diagram" className="num flex flex-col gap-4">
         <div>
           <p className="text-[13px] leading-5 text-mute">{until && t(saves ? "mp_saves" : "mp_no_save", { at: hhmm(until) })}</p>
@@ -118,6 +125,7 @@ export function MovePlan({
           </details>
         )}
       </div>
+      </Card>
 
       {plan.draft && (
         <Decide

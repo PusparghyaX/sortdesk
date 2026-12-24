@@ -41,7 +41,7 @@ export function useBriefing(): Found | null {
   return data && briefing(data, plan)
 }
 
-export function Briefing({ id = "agent-alert", className }: { id?: string; className?: string }) {
+export function Briefing({ id = "agent-alert", className, children }: { id?: string; className?: string; children?: React.ReactNode }) {
   const { t, lang } = useI18n()
   const { data } = useOverview()
   const { playing } = useAsOf()
@@ -68,14 +68,15 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
     then(() => ask(t("board_q_why", { hub: hub(x), at: hhmm(x.cutoff), state: t(x.on_time === "full" ? "board_q_full" : "board_q_late") })))
   // what gets the most parcels away comes first
   const lost = (list: Trip[]) => list.reduce((n, x) => n + stake(x), 0)
-  const todo: { worth: number; item: React.ReactNode }[] = []
+  const todo: { worth: number; item: (lead: boolean) => React.ReactNode }[] = []
   if (b.moves && !b.sorter) {
     const plan = b.moves
     todo.push({
       worth: plan.missed_before - plan.missed_after,
-      item: (
+      item: (lead) => (
         <Item
           key="move"
+          lead={lead}
           title={t("br_move", { n: plan.moves.reduce((n, m) => n + m.people, 0), to: t(`stage_${plan.moves[0].to_role}` as Key) })}
           onHover={(on) => setPreview(on ? plan.moves : null)}
         >
@@ -83,7 +84,7 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
             {t("br_move_worth", { until: hhmm(plan.until) })}{" "}
             <strong className="font-semibold text-ink">{t("parcels_n", { n: num(plan.missed_before - plan.missed_after) })}</strong>
           </p>
-          <Button className="mt-2.5 w-full" onClick={then(() => act("moves", localInput(plan.as_of)))}>
+          <Button className="mt-2.5 w-full" variant={lead ? "primary" : "secondary"} onClick={then(() => act("moves", localInput(plan.as_of)))}>
             {t("al_move")}
           </Button>
         </Item>
@@ -93,15 +94,15 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
   if (worst)
     todo.push({
       worth: b.sorter ? 0 : stake(worst),
-      item: (
-        <Item key="worst" title={t(b.sorter ? "br_worst_waiting" : "br_worst", { hub: hub(worst), at: hhmm(worst.cutoff) })}>
+      item: (lead) => (
+        <Item key="worst" lead={lead} title={t(b.sorter ? "br_worst_waiting" : "br_worst", { hub: hub(worst), at: hhmm(worst.cutoff) })}>
           <p>
             {t(b.sorter ? "br_worst_wait" : "br_worst_left", { n: num(stake(worst)), all: num(worst.promised) })}
             {!b.sorter && worst.sorted_by && ` ${t("br_worst_late", { d: span(t, Math.max(1, behind(worst))) })}`}
           </p>
           <div className="mt-2.5 flex gap-2">
             {best && (
-              <Button className="flex-1" variant={todo.length ? "secondary" : "primary"} onClick={then(() => order(best.kind, worst))}>
+              <Button className="flex-1" variant={lead ? "primary" : "secondary"} onClick={then(() => order(best.kind, worst))}>
                 {t(`od_${best.kind}`)}
               </Button>
             )}
@@ -115,8 +116,8 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
   if (full.length)
     todo.push({
       worth: lost(full),
-      item: (
-        <Item key="full" title={t("br_full", { n: full.length })}>
+      item: (lead) => (
+        <Item key="full" lead={lead} title={t("br_full", { n: full.length })}>
           <ul className="flex flex-col">
             {full.slice(0, 3).map((x) => (
               <li key={x.trip_id} className="flex items-center justify-between gap-3">
@@ -162,8 +163,8 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
       </div>
 
       <FromLastShift />
-      <ol aria-label={t("br_list")} className="mt-4 flex flex-col divide-y divide-line">
-        {todo.map((x) => x.item)}
+      <ol aria-label={t("br_list")} className="mt-4 flex flex-col">
+        {todo.map((x, i) => x.item(i === 0))}
         {b.doors && (
           <Item title={t("br_doors", { n: b.doors.trucks })}>
             <p>{t("br_doors_more", { parcels: num(b.doors.parcels), d: duration(t, b.doors.minutes) })}</p>
@@ -181,6 +182,7 @@ export function Briefing({ id = "agent-alert", className }: { id?: string; class
         {calm && nextTruck && <Item title={t("br_next_out", { hub: hub(nextTruck), at: hhmm(nextTruck.cutoff) })} />}
         {calm && nextIn && <Item title={t(minutesBetween(nextIn.planned_arrival, data.as_of) > 0 ? "br_next_in_late" : "br_next_in", { at: hhmm(nextIn.planned_arrival), n: num(nextIn.parcel_count) })} />}
       </ol>
+      {children}
       <Ordered />
     </section>
   )
@@ -252,15 +254,17 @@ function Ordered() {
   )
 }
 
-function Item({ title, children, onHover }: { title: string; children?: React.ReactNode; onHover?: (on: boolean) => void }) {
+function Item({ title, children, onHover, lead }: { title: string; /** the one to do first stands out from the rest */ lead?: boolean; children?: React.ReactNode; onHover?: (on: boolean) => void }) {
+  const { t } = useI18n()
   return (
     <li
-      className="py-3.5 text-[13px] leading-5 text-mute"
+      className={cx(lead ? "mb-1 rounded-2xl bg-raise p-4" : "border-line py-3.5 [&:not(:first-child)]:border-t [&:nth-child(2)]:!border-t-0", "text-[13px] leading-5 text-mute")}
       onPointerEnter={onHover && (() => onHover(true))}
       onPointerLeave={onHover && (() => onHover(false))}
       onFocus={onHover && (() => onHover(true))}
       onBlur={onHover && (() => onHover(false))}
     >
+      {lead && <p className="mb-1 text-xs font-medium leading-[18px] text-[var(--acc-ink)]">{t("br_first")}</p>}
       <h3 className="num text-sm font-medium leading-[22px] text-ink">{title}</h3>
       <div className="num mt-0.5">{children}</div>
     </li>
