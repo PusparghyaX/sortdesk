@@ -32,15 +32,15 @@ t21,2026-12-12T20:00,มีของรอขนลงกับรอป้อ�
 c01,2026-12-13T18:30,ทำไมรถไปนครศรีธรรมราชถึงจะไม่ทันตัดรอบ,destination,นครศรีธรรมราช
 c01,2026-12-13T18:30,ทำไมรถไปนครศรีธรรมราชถึงจะไม่ทันตัดรอบ,waiting_sort,184
 c01,2026-12-13T18:30,ทำไมรถไปนครศรีธรรมราชถึงจะไม่ทันตัดรอบ,causes,over_plan short_staffed sorter_down
-c02,2026-12-03T20:30,Why will the Chiang Mai truck miss its cut-off?,destination,เชียงใหม่
-c02,2026-12-03T20:30,Why will the Chiang Mai truck miss its cut-off?,waiting_sort,35
-c02,2026-12-03T20:30,Why will the Chiang Mai truck miss its cut-off?,causes,late_inbound
+c02,2026-12-03T20:30,Why will the Lampang truck miss its cut-off?,destination,ลำปาง
+c02,2026-12-03T20:30,Why will the Lampang truck miss its cut-off?,waiting_sort,15
+c02,2026-12-03T20:30,Why will the Lampang truck miss its cut-off?,causes,late_inbound
 c03,2026-12-06T03:30,รถคันที่เสี่ยงที่สุดตอนนี้คือคันไหน เกิดจากอะไร,destination,กรุงเทพฯ ตะวันออก
 c03,2026-12-06T03:30,รถคันที่เสี่ยงที่สุดตอนนี้คือคันไหน เกิดจากอะไร,waiting_sort,747
 c03,2026-12-06T03:30,รถคันที่เสี่ยงที่สุดตอนนี้คือคันไหน เกิดจากอะไร,causes,short_staffed
-c04,2026-12-07T21:30,ทำไมรถไปฉะเชิงเทราถึงเสี่ยง มีอะไรเสียหรือคนขาดหรือเปล่า,destination,ฉะเชิงเทรา
-c04,2026-12-07T21:30,ทำไมรถไปฉะเชิงเทราถึงเสี่ยง มีอะไรเสียหรือคนขาดหรือเปล่า,waiting_sort,203
-c04,2026-12-07T21:30,ทำไมรถไปฉะเชิงเทราถึงเสี่ยง มีอะไรเสียหรือคนขาดหรือเปล่า,causes,none
+c04,2026-12-07T21:30,ทำไมรถไปชลบุรีถึงเสี่ยง มีอะไรเสียหรือคนขาดหรือเปล่า,destination,ชลบุรี
+c04,2026-12-07T21:30,ทำไมรถไปชลบุรีถึงเสี่ยง มีอะไรเสียหรือคนขาดหรือเปล่า,waiting_sort,569
+c04,2026-12-07T21:30,ทำไมรถไปชลบุรีถึงเสี่ยง มีอะไรเสียหรือคนขาดหรือเปล่า,causes,none
 c05,2026-12-02T03:30,รถไปกรุงเทพฯ กลางจะขึ้นของได้หมดไหม ถ้าไม่หมดเพราะอะไร,destination,กรุงเทพฯ กลาง
 c05,2026-12-02T03:30,รถไปกรุงเทพฯ กลางจะขึ้นของได้หมดไหม ถ้าไม่หมดเพราะอะไร,causes,truck_full
 c06,2026-12-11T19:30,"What is wrong with the Songkhla truck, and would sorting faster fix it?",destination,สงขลา

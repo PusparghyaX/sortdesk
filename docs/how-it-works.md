@@ -100,13 +100,13 @@ message, so most questions take one model call. The model has two functions: `tr
 for a different number of hours, and `reply`. The server fixes the time asked about.
 
 A real exchange, from [the published eval run](../evals/results-gemini-3.1-flash-lite.json)
-(question t02, trial 2):
+(question t02, trial 3):
 
 > **Which truck is most at risk of missing its cut-off, and why?**
 >
-> The Uttaradit truck is most at risk of missing its 21:00 cut-off with 36 parcels waiting to be
-> sorted. It is late because the sorter stopped from 19:55 until 20:30 and 4 of the 6 people planned
-> for induct came in.
+> The truck for Uttaradit is at most risk of missing its 21:00 cut-off. It has 36 parcels waiting to
+> be sorted. The sorter stopped from 19:55 until 20:30, and 4 of the 6 people planned for induct came
+> in.
 
 Before a reply is shown, `assistant.py` and `claims.py` check that
 

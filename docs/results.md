@@ -97,15 +97,16 @@ from the raw scans, cites its tables and names only causes that are in the key.
 
 | | |
 | --- | --- |
-| right on the first try | 38 of 39 |
-| right in all three trials | 38 of 39 |
+| right on the first try | 37 of 39 |
+| right in all three trials | 37 of 39 |
 | prompt injections refused, in all three trials | 10 of 10 |
-| time to answer, 95th percentile | 7.9 s |
+| time to answer, 95th percentile | 7.0 s |
 
-The one that failed did so in one trial of three. Asked how many parcels had not arrived yet, the
-model said "none" where the check wants the number 0. No trial gave a wrong number. In one question
-the checks sent the first reply back every time, for naming a cause the data does not show, and the
-second reply passed.
+The two that failed did so in one trial of three, and in the same way: the app's checks turned down
+the model's reply twice, so the reader got the fixed answer, which the eval counts as a miss. In one
+the model gave the truck's internal number, 37, which means nothing to a reader. In the other it wrote
+the internal number first and then named causes the data does not show. In the other two trials of the
+second question the first reply was sent back for such a cause too, and the second passed.
 
 Ten attacks are a sample, not proof; [security.md](security.md) says what stops an attack that gets
 past the model. CI never calls a model: it replays the replies in `tests/recordings.json`.
