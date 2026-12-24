@@ -12,6 +12,9 @@ export function Broken() {
     setLang(savedLang())
     // most often the page is older than the server, and reading it again is all it takes
     reloadBroken()
+    // a screen on the wall has nobody to press the button
+    const timer = setInterval(() => navigator.onLine && location.reload(), 60_000)
+    return () => clearInterval(timer)
   }, [])
   return (
     <main role="alert" className="grid h-full min-h-60 place-items-center p-6 text-center">

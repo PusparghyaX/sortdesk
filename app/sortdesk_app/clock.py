@@ -67,6 +67,11 @@ def live() -> bool:
     return _setting().fixed is None
 
 
+def real() -> bool:
+    """Whether scans arrive as they happen, so that none for a while means something is broken."""
+    return _setting() == Setting(None, None)
+
+
 def now() -> datetime:
     return _setting().fixed or datetime.now(BANGKOK).replace(microsecond=0)
 
@@ -102,8 +107,11 @@ def reading(first: datetime, last: datetime) -> Clock:
     """What the page needs to run its own clock. `first` and `last` are the range of the data."""
     at = now()
     if not live():
+        if os.environ.get("SORTDESK_CLOCK", "").strip():
+            # somebody chose this moment, so the page opens there whatever the data holds
+            first, last = min(first, at), max(last, at)
         # an export ends with some scan, and the last truck to arrive came a while before that
-        if last < at <= last + JUST_AFTER:
+        elif last < at <= last + JUST_AFTER:
             last = at
         return {"now": at, "live": False, "first": first, "last": last}
     return {"now": at, "live": True, "first": at - LOOK_BACK, "last": at}

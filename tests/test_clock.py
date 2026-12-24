@@ -7,6 +7,7 @@ from threading import Barrier, Thread
 
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 from sortdesk_app import api, clock, db, tools
 from sortdesk_app.clock import BANGKOK
 
@@ -187,8 +188,37 @@ def test_the_line_cards_show_the_same_floor_as_the_recorded_moment(playing, conn
 
 
 def test_a_fixed_moment_just_after_the_last_arrival_is_in_the_data(monkeypatch):
-    monkeypatch.setenv("SORTDESK_CLOCK", "2026-12-13T20:40")
+    monkeypatch.delenv("SORTDESK_CLOCK", raising=False)
     first, now = datetime(2026, 12, 1, tzinfo=clock.BANGKOK), clock.now()
     assert clock.reading(first, now - timedelta(minutes=9))["last"] == now
     long_ago = now - timedelta(days=5)
     assert clock.reading(first, long_ago)["last"] == long_ago
+
+
+def test_a_moment_somebody_chose_is_always_in_the_range(monkeypatch):
+    monkeypatch.setenv("SORTDESK_CLOCK", "2026-12-13T20:40")
+    now = clock.now()
+    day = timedelta(days=1)
+    early, late = clock.reading(now + day, now + 2 * day), clock.reading(now - 2 * day, now - day)
+    assert early["first"] == now and early["last"] == now + 2 * day
+    assert late["first"] == now - 2 * day and late["last"] == now
+
+
+@pytest.mark.db
+def test_a_hub_whose_scans_stopped_is_told_since_when(monkeypatch):
+    try:
+        with db.connect() as conn:
+            _, last = tools.data_range(conn)
+            assert tools.last_scan(conn, last - timedelta(hours=1)) <= last - timedelta(hours=1)
+    except psycopg.Error as exc:
+        pytest.skip(f"no loaded database: {type(exc).__name__}")
+    monkeypatch.setattr(clock, "now", lambda: last + timedelta(hours=2))
+    asked = {"as_of": (last + timedelta(hours=2)).isoformat()}
+    monkeypatch.setenv("SORTDESK_CLOCK", "real")
+    api._overviews.clear()
+    got = TestClient(api.app).get("/api/overview", params=asked).json()
+    assert last <= datetime.fromisoformat(got["last_scan"]) <= last + timedelta(hours=2)
+    monkeypatch.setenv("SORTDESK_CLOCK", LOOP)
+    api._overviews.clear()
+    assert TestClient(api.app).get("/api/overview", params=asked).json()["last_scan"] is None
+    api._overviews.clear()

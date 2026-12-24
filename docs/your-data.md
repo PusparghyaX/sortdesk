@@ -20,7 +20,9 @@ Any order of columns, separated by commas, semicolons or tabs. Columns that are 
 In Excel, save as "CSV UTF-8", or the Thai is lost. Names are yours: a truck or parcel may be called anything, as
 long as every file calls it the same.
 
-Times are written `2026-12-13 20:40`, with seconds if there are any, and are Bangkok times. They may carry a
+Times are written `2026-12-13 20:40`, with seconds if there are any, and are Bangkok times. `13/12/2026 20:40`
+and `13/12/2569 20:40`, as Excel in Thailand saves them, are read too, always with the day first; the check says
+so. For any other way, give the cells the custom format `yyyy-mm-dd hh:mm` before saving. Times may carry a
 time zone (`2026-12-13T20:40:00+07:00`), but then all times in that file must.
 
 | file | columns | one row for |

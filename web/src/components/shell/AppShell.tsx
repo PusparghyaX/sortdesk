@@ -16,7 +16,8 @@ import { Part } from "@/components/Part"
 import { Tooltip } from "@/components/Tooltip"
 import { InsightBar } from "@/components/shell/InsightBar"
 import { AgentPanel } from "@/components/shell/AgentPanel"
-import { DataStatus, LangSwitch, SessionLinks, ThemeButton } from "@/components/shell/Nav"
+import { LangSwitch } from "@/components/shell/LangSwitch"
+import { DataStatus, SessionLinks, ThemeButton } from "@/components/shell/Nav"
 import { headline, useBriefing } from "@/components/desk/Briefing"
 import { TimePicker } from "@/components/TimeControl"
 import { isCalm } from "@/lib/briefing"
@@ -81,7 +82,8 @@ function TitleBar() {
           title={t("br_open")}
           onClick={toggleChat}
           className={cx(
-            "num ml-2 hidden h-9 min-w-0 items-center gap-2 truncate rounded-[10px] px-2.5 text-[13px] text-ink hover:bg-hover",
+            // no width of its own to claim, or it would push the assistant's button to a second row
+            "num ml-2 hidden h-9 min-w-0 max-w-max flex-[100_1_0%] items-center gap-2 truncate rounded-[10px] px-2.5 text-[13px] text-ink hover:bg-hover",
             chat === "closed" && "lg:flex",
             focusRing,
           )}
@@ -123,7 +125,7 @@ function TitleBar() {
 
 /** The menu and the assistant as sheets, for the screens too narrow to have them in the frame. */
 function Sheets() {
-  const { sheet, setSheet } = useLayout()
+  const { sheet, setSheet, sheetClosed } = useLayout()
   const { data } = useOverview()
   const wide = useWide()
   useEffect(() => {
@@ -132,7 +134,7 @@ function Sheets() {
   return (
     <>
       <Drawer open={sheet === "nav"} onOpenChange={(o) => setSheet(o ? "nav" : null)}>
-        <DrawerContent className="sm:max-w-xs">
+        <DrawerContent className="sm:max-w-xs" onCloseAutoFocus={sheetClosed}>
           <DrawerHeader>
             <DrawerTitle>
               <Logo />
@@ -157,7 +159,7 @@ function Sheets() {
         </DrawerContent>
       </Drawer>
       <Drawer open={sheet === "chat"} onOpenChange={(o) => setSheet(o ? "chat" : null)}>
-        <DrawerContent className="p-0 sm:max-w-md sm:p-0" aria-describedby={undefined}>
+        <DrawerContent className="p-0 sm:max-w-md sm:p-0" aria-describedby={undefined} onCloseAutoFocus={sheetClosed}>
           <div className="px-4 pt-4">
             <DrawerHeader>
               <DrawerTitle>
@@ -194,6 +196,25 @@ function AskBar() {
   )
 }
 
+/** The first stop of the tab key: the board has many rows between the address bar and the assistant. */
+function SkipToAsk() {
+  const { t } = useI18n()
+  const { showChat } = useLayout()
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        showChat()
+        // the panel or the sheet is on the page after this
+        setTimeout(() => document.getElementById("ask-question")?.focus(), 100)
+      }}
+      className={cx("sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:z-50 focus:rounded-[10px] focus:bg-ink focus:px-3.5 focus:py-2 focus:text-[13px] focus:font-medium focus:text-page", focusRing)}
+    >
+      {t("skip_ask")}
+    </button>
+  )
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <LayoutProvider>
@@ -201,6 +222,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <LitTruckProvider>
           <OutboxProvider>
             <AgentProvider>
+              <SkipToAsk />
               <div className="flex h-dvh flex-col print:block print:h-auto">
                 <div className="flex min-h-0 flex-1 print:block">
                   <div className="flex min-w-0 flex-1 flex-col">

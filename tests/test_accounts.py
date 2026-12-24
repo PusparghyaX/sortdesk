@@ -1,5 +1,6 @@
 """Signing in, who an order goes under, and what only a manager may change."""
 
+import json
 import os
 
 import psycopg
@@ -39,7 +40,7 @@ def test_an_unknown_kind_of_access_stops_the_app_instead_of_opening_it(monkeypat
 def test_a_database_without_accounts_works_as_before(monkeypatch):
     monkeypatch.setattr(accounts, "ready", lambda: False)
     c = TestClient(api.app)
-    assert c.get("/api/me").json() == {"sign_in": False, "required": False, "hub": None, "user": None}
+    assert c.get("/api/me").json() == {"sign_in": False, "anyone": False, "required": False, "hub": None, "user": None}
     assert c.post("/api/login", json={"username": "a", "password": "b"}).status_code == 401
 
 
@@ -76,12 +77,52 @@ def test_the_cookie_is_for_https_only_behind_a_proxy(people):
     assert "secure" in r.headers["set-cookie"].lower()
 
 
+@pytest.mark.parametrize("text", ["half an emoji \ud83d", "nothing \0 there"])
+def test_what_cannot_be_stored_is_refused_and_not_sent_back(text):
+    c = TestClient(api.app)
+    for what in ({"username": "a", "password": text}, {"username": text, "password": "b"}):
+        # ascii: half a surrogate pair travels as an escape
+        r = c.post("/api/login", content=json.dumps(what), headers={"content-type": "application/json"})
+        assert r.status_code == 422
+        assert "half" not in r.text and "nothing" not in r.text
+
+
 @pytest.mark.db
 def test_guessing_is_stopped(people):
     c = TestClient(api.app)
     for _ in range(10):
         assert c.post("/api/login", json={"username": f"{people}.lead", "password": "x"}).status_code == 401
     assert c.post("/api/login", json={"username": f"{people}.lead", "password": PASSWORD}).status_code == 429
+    # the rest of the office, behind the same address, still gets in
+    client_of(f"{people}.boss")
+
+
+@pytest.mark.db
+def test_one_address_cannot_try_names_without_end(people, monkeypatch):
+    monkeypatch.setattr(api, "_tries_from", accounts.Tries(3))
+    c = TestClient(api.app)
+    for n in range(3):
+        assert c.post("/api/login", json={"username": f"nobody{n}", "password": "x"}).status_code == 401
+    assert c.post("/api/login", json={"username": f"{people}.lead", "password": PASSWORD}).status_code == 429
+
+
+@pytest.mark.db
+def test_the_page_knows_when_nobody_can_sign_in_yet(people):
+    assert TestClient(api.app).get("/api/me").json()["anyone"] is True
+    accounts._anyone = False
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
+        admin.execute("update app.account set disabled = true where username like %s", (people + "%",))
+    assert TestClient(api.app).get("/api/me").json()["anyone"] is False
+
+
+@pytest.mark.db
+def test_a_username_in_capitals_is_the_same_name_and_a_shown_name_can_be_put_right(people):
+    boss = client_of(f"{people}.boss")
+    new = {"username": f" {people.upper()}.New ", "name": "สมปอง", "password": PASSWORD}
+    made = boss.post("/api/accounts", json=new)
+    assert made.status_code == 201 and made.json()["username"] == f"{people}.new"
+    who = client_of(f"{people.upper()}.NEW").get("/api/me").json()["user"]
+    assert boss.patch(f"/api/accounts/{who['account_id']}", json={"name": "สมพงษ์"}).json()["name"] == "สมพงษ์"
 
 
 @pytest.mark.db

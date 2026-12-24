@@ -3,7 +3,7 @@
 // The hub's name and who may sign in, for a manager. Everyone else only changes their own password here.
 import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/Button"
-import { SignInForm } from "@/components/account/SignIn"
+import { NoAccounts, SignInForm } from "@/components/account/SignIn"
 import { field, Field, LEAST_PASSWORD, Problem } from "@/components/account/fields"
 import { api, ApiError, type Account, type Role } from "@/lib/api"
 import { useI18n } from "@/lib/i18n"
@@ -18,8 +18,10 @@ export function SettingsPage() {
   return (
     <div className="mx-auto flex w-full max-w-[720px] flex-col gap-9 px-4 pb-12 pt-5 lg:px-7">
       <h1 className="text-[26px] font-semibold leading-9 text-ink">{t("nav_settings")}</h1>
-      {!me ? null : !me.sign_in ? (
-        <p className="text-[13px] leading-5 text-mute">{t("ac_none_yet")}</p>
+      {!me ? null : !me.anyone ? (
+        <div className="max-w-[420px]">
+          {me.sign_in ? <NoAccounts /> : <p className="text-[13px] leading-5 text-mute">{t("ac_none_yet")}</p>}
+        </div>
       ) : !who ? (
         <div className="max-w-[300px]">
           <SignInForm />
@@ -111,6 +113,8 @@ function People({ mine }: { mine: number }) {
   const [people, setPeople] = useState<Account[] | null>(null)
   const [adding, setAdding] = useState(false)
   const [resetting, setResetting] = useState<number | null>(null)
+  const [renaming, setRenaming] = useState<number | null>(null)
+  const { reload } = useMe()
   const { busy, error, save } = useSaving()
   const read = useCallback(() => api.accounts().then(setPeople), [])
   useEffect(() => {
@@ -129,24 +133,54 @@ function People({ mine }: { mine: number }) {
                 <p className="truncate text-ink">{x.name}</p>
                 <p className="truncate text-xs leading-[18px] text-faint">{[x.username, x.disabled ? t("ac_closed") : t(`ac_${x.role}`)].join(" · ")}</p>
               </div>
-              {x.account_id !== mine && (
-                <div className="flex gap-1">
-                  {!x.disabled && (
-                    <>
-                      <button type="button" className={textButton} disabled={busy} onClick={() => change(x.account_id, { role: x.role === "lead" ? "manager" : "lead" })}>
-                        {t(x.role === "lead" ? "ac_make_manager" : "ac_make_lead")}
-                      </button>
-                      <button type="button" className={textButton} aria-expanded={resetting === x.account_id} onClick={() => setResetting(resetting === x.account_id ? null : x.account_id)}>
-                        {t("ac_reset")}
-                      </button>
-                    </>
-                  )}
-                  <button type="button" className={textButton} disabled={busy} onClick={() => change(x.account_id, { disabled: !x.disabled })}>
-                    {t(x.disabled ? "ac_open_again" : "ac_close")}
-                  </button>
-                </div>
-              )}
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  className={textButton}
+                  aria-expanded={renaming === x.account_id}
+                  onClick={() => {
+                    setRenaming(renaming === x.account_id ? null : x.account_id)
+                    setResetting(null)
+                  }}
+                >
+                  {t("ac_rename")}
+                </button>
+                {x.account_id !== mine && (
+                  <>
+                    {!x.disabled && (
+                      <>
+                        <button type="button" className={textButton} disabled={busy} onClick={() => change(x.account_id, { role: x.role === "lead" ? "manager" : "lead" })}>
+                          {t(x.role === "lead" ? "ac_make_manager" : "ac_make_lead")}
+                        </button>
+                        <button type="button" className={textButton} aria-expanded={resetting === x.account_id} onClick={() => {
+                          setResetting(resetting === x.account_id ? null : x.account_id)
+                          setRenaming(null)
+                        }}>
+                          {t("ac_reset")}
+                        </button>
+                      </>
+                    )}
+                    <button type="button" className={textButton} disabled={busy} onClick={() => change(x.account_id, { disabled: !x.disabled })}>
+                      {t(x.disabled ? "ac_open_again" : "ac_close")}
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
+            {renaming === x.account_id && (
+              <NewName
+                now={x.name}
+                busy={busy}
+                onSave={(name) =>
+                  void change(x.account_id, { name }).then((ok) => {
+                    if (!ok) return
+                    setRenaming(null)
+                    // the title bar shows one's own name
+                    if (x.account_id === mine) void reload()
+                  })
+                }
+              />
+            )}
             {resetting === x.account_id && <NewPassword busy={busy} onSave={(password) => void change(x.account_id, { password }).then((ok) => ok && setResetting(null))} />}
           </li>
         ))}
@@ -168,6 +202,25 @@ function People({ mine }: { mine: number }) {
         )}
       </div>
     </Section>
+  )
+}
+
+function NewName({ now, busy, onSave }: { now: string; busy: boolean; onSave: (name: string) => void }) {
+  const { t } = useI18n()
+  const [name, setName] = useState(now)
+  return (
+    <form
+      className="flex items-end gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSave(name)
+      }}
+    >
+      <Field className="w-full max-w-[260px]" label={t("ac_name")} autoComplete="off" autoFocus required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+      <Button type="submit" variant="secondary" disabled={busy || !name.trim() || name.trim() === now}>
+        {t("ac_save")}
+      </Button>
+    </form>
   )
 }
 

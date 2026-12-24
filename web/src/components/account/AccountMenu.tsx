@@ -19,7 +19,7 @@ export function AccountMenu({ className, onGo }: { className?: string; onGo?: ()
   const { t } = useI18n()
   const { me, reload } = useMe()
   const [open, setOpen] = useState(false)
-  if (!me?.sign_in) return null
+  if (!me?.anyone) return null
   const who = me.user
   const close = () => {
     setOpen(false)

@@ -10,6 +10,7 @@ import "@fontsource/space-grotesk/500.css"
 import "./globals.css"
 
 import { AppShell } from "@/components/shell/AppShell"
+import { PageTitle } from "@/components/shell/PageTitle"
 import { AsOfProvider } from "@/lib/as-of"
 import { OverviewProvider } from "@/lib/use-overview"
 import { I18nProvider } from "@/lib/i18n"
@@ -36,6 +37,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className="font-sans antialiased selection:bg-accent-100 selection:text-accent-950" suppressHydrationWarning>
         <ThemeProvider defaultTheme="dark" attribute="class">
           <I18nProvider>
+            <PageTitle />
             <MeProvider>
               <AsOfProvider>
                 <OverviewProvider>

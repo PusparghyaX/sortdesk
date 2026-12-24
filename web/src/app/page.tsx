@@ -22,7 +22,7 @@ import { cx } from "@/lib/utils"
 
 export default function Desk() {
   const { t } = useI18n()
-  const { data, error, stale, loading, reload } = useOverview()
+  const { data, error, stale, silent, loading, reload } = useOverview()
   // while the clock plays, a reload every minute is expected, so the page does not dim for it
   const { playing, paused, dbError, live, behind } = useAsOf()
   const { board, setBoard, station, setStation, preview, settled } = useDeskUi()
@@ -73,6 +73,11 @@ export default function Desk() {
             {t("retry")}
           </button>
         </div>
+      )}
+      {silent && !trouble && (
+        <p role="alert" className="rounded-2xl bg-raise px-4 py-3 text-[13px] text-ink lg:mb-3">
+          {t("no_scans", { at: silent })}
+        </p>
       )}
       {!wide && data && (
         <Part name="part_briefing" on={data}>

@@ -37,11 +37,13 @@ const DAY_MS = 86400000
 /** a server that is awake has answered by now; a sleeping one takes about a minute */
 const WAKING_MS = 5000
 
-/** The moment a page with a fixed clock opens at: the server's, or the last evening of data that lacks it. */
+/** The moment a page with a fixed clock opens at: the server's, or the last evening of data that lacks it
+ *  (only when nobody set the clock: one that was set is always inside the range). */
 function opening(c: Clock): string {
   const at = new Date(c.now)
   if (at >= new Date(c.first) && at <= new Date(c.last)) return localInput(c.now)
-  return `${localInput(new Date(Date.parse(c.last) - DAY_MS).toISOString()).slice(0, 10)}T20:40`
+  const evening = `${localInput(new Date(Date.parse(c.last) - DAY_MS).toISOString()).slice(0, 10)}T20:40`
+  return evening < localInput(c.first) ? localInput(c.last) : evening
 }
 
 /** The moment every page asks about. It lives in the layout, so it survives moving between pages. */

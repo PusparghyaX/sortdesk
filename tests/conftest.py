@@ -16,7 +16,9 @@ PASSWORD = "a long enough password"
 @pytest.fixture
 def people(monkeypatch):
     """A manager and a lead of this test only. Accounts already in the database are closed meanwhile."""
-    monkeypatch.setattr(api, "_tries_from", accounts.Tries(10))
+    monkeypatch.setattr(accounts, "_anyone", False)
+    monkeypatch.setattr(api, "_tries_here", accounts.Tries(10))
+    monkeypatch.setattr(api, "_tries_from", accounts.Tries(100))
     monkeypatch.setattr(api, "_tries_for", accounts.Tries(30))
     try:
         if not accounts.ready():

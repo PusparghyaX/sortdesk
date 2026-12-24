@@ -560,7 +560,7 @@ export function AgentTitle() {
           <button
             type="button"
             aria-label={t("s_list")}
-            className={cx("flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-grid", focusRing)}
+            className={cx("flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-grid max-lg:h-11", focusRing)}
           >
             <span className="truncate">{active?.title ?? t("s_new")}</span>
             <ChevronDown className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
@@ -580,7 +580,7 @@ export function AgentTitle() {
                     setOpen(false)
                   }}
                   className={cx(
-                    "flex h-8 w-full items-center gap-2 rounded px-2 pr-8 text-left text-[13px]",
+                    "flex h-8 w-full items-center gap-2 rounded px-2 pr-8 text-left text-[13px] max-lg:h-11 max-lg:pr-12 [@media(hover:none)]:pr-12",
                     active?.id === x.id ? "bg-grid text-ink" : "text-mute hover:bg-grid hover:text-ink",
                     focusRing,
                   )}
@@ -592,7 +592,7 @@ export function AgentTitle() {
                   type="button"
                   aria-label={t("s_close", { name: x.title })}
                   onClick={() => close(x.id)}
-                  className={cx("absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-faint opacity-0 hover:text-ink group-hover:opacity-100", focusRing, "focus-visible:opacity-100")}
+                  className={cx("absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-faint opacity-0 hover:text-ink group-hover:opacity-100 max-lg:right-0 max-lg:size-11 max-lg:opacity-100 [@media(hover:none)]:opacity-100", focusRing, "focus-visible:opacity-100")}
                 >
                   <X className="size-3.5" aria-hidden="true" />
                 </button>
@@ -607,7 +607,7 @@ export function AgentTitle() {
         aria-label={t("s_new")}
         title={t("s_new")}
         onClick={newSession}
-        className={cx("grid size-8 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-grid hover:text-ink", focusRing)}
+        className={cx("grid size-8 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-grid hover:text-ink max-lg:size-11", focusRing)}
       >
         <Plus className="size-4" aria-hidden="true" />
       </button>

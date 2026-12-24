@@ -143,6 +143,8 @@ class Stop(Exception):
 Cur = psycopg.Cursor[Any]
 
 TIME = r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}(:?\d{2})?)?$"
+# what Excel in Thailand writes; the year may be the Buddhist one
+DAY_FIRST = r"^(\d{1,2})[/-](\d{1,2})[/-](\d{4})[ T]+(\d{1,2}):(\d{2}(:\d{2})?)$"
 OFFSET = r":\d{2}(\.\d{1,6})?(Z|[+-]\d{2}(:?\d{2})?)$"
 
 
@@ -246,7 +248,7 @@ def _wrong(column: Column) -> tuple[sql.Composable, str]:
                 "(({v} !~ {form}) or not pg_input_is_valid({v}, 'timestamptz') "
                 "or left({v}, 4) not between '2000' and '2100')"
             ).format(v=v, form=sql.Literal(TIME)),
-            "is not a time like 2026-12-13 20:40",
+            "is not a time like 2026-12-13 20:40 or 13/12/2026 20:40",
         )
     if column.kind == "count":
         return sql.SQL("({v} !~ '^[0-9]{{1,9}}$')").format(v=v), "is not a whole number like 1500"
@@ -260,6 +262,27 @@ def _rows(name: str, rows: list[tuple[Any, ...]], count: int, what: str) -> str:
     """`scans.csv: 12 rows ... : row 3 (x), row 9 (y), ...` with each row as the spreadsheet numbers it."""
     some = ", ".join(f"row {n + 1}" + (f' ("{v}")' if v is not None else "") for n, v in rows)
     return f"{name}.csv: {count:,} row{'s' if count != 1 else ''} {what}: {some}{', ...' if count > len(rows) else ''}"
+
+
+def _day_first(cur: Cur, file: File, out: Report) -> None:
+    """Rewrites 13/12/2026 8:05 and 13/12/2569 8:05 as 2026-12-13 08:05, and says so: 1/12 could mean January."""
+    for c in file.columns:
+        if c.kind != "time":
+            continue
+        changed = cur.execute(
+            sql.SQL(
+                "with was as (select n, {v} as old, regexp_match({v}, {form}) as m from {table} where {v} ~ {form}), "
+                "done as (update {table} t set {column} = format('%s-%s-%s %s:%s', "
+                "case when m[3]::int >= 2400 then m[3]::int - 543 else m[3]::int end, lpad(m[2], 2, '0'), "
+                "lpad(m[1], 2, '0'), lpad(m[4], 2, '0'), m[5]) from was where was.n = t.n returning t.n, t.{column}) "
+                "select old, done.{column}, count(*) over () from was join done using (n) order by n limit 1"
+            ).format(v=_text(c.name), form=sql.Literal(DAY_FIRST), table=_raw(file.name), column=sql.Identifier(c.name))
+        ).fetchone()
+        if changed:
+            old, new, count = changed
+            out.warnings.append(
+                f"{file.name}.csv: {count:,} times in {c.name} have the day first; {old} was read as {new}"
+            )
 
 
 def _check_values(cur: Cur, file: File, out: Report) -> None:
@@ -708,6 +731,7 @@ def run(conn: psycopg.Connection[Any], folder: Path, out: Report) -> datetime:
         if out.errors:
             raise Stop
         for file in FILES:
+            _day_first(cur, file, out)
             _check_values(cur, file, out)
         if out.errors:
             raise Stop

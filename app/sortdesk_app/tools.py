@@ -155,17 +155,33 @@ def confirmed_moves(conn: psycopg.Connection[Any], as_of: datetime) -> list[list
 
 # trucks are planned a day further than parcels come in, and on that day the floor would look dead
 RANGE_SQL = """
-select min(cutoff) as first, least(max(cutoff), (select max(arrived_at) from kpi.parcel_progress)) as last
+select least(min(cutoff), (select min(arrived_at) from kpi.parcel_progress)) as first,
+    least(max(cutoff), (select max(arrived_at) from kpi.parcel_progress)) as last
 from kpi.truck
 """
 
 
 def data_range(conn: psycopg.Connection[Any]) -> tuple[datetime, datetime]:
-    """From the first truck cut-off to the last moment something happens on the floor."""
+    """From the first scan, or the first cut-off if that is earlier, to the last moment something happens."""
     with conn.cursor() as cur:
         cur.execute(RANGE_SQL)
         row: Any = cur.fetchone()
         return row["first"], row["last"]
+
+
+# one look at the end of an index each; a sort is not indexed, and comes minutes after its induct anyway
+LAST_SCAN_SQL = "select greatest({}) as last".format(
+    ", ".join(
+        f"(select max({c}) from kpi.parcel_progress where {c} <= %(as_of)s)"
+        for c in ("arrived_at", "unloaded_at", "inducted_at", "departed_at")
+    )
+)
+
+
+def last_scan(conn: psycopg.Connection[Any], as_of: datetime) -> datetime | None:
+    """When the newest scan came in, to notice that they have stopped coming."""
+    row: Any = conn.execute(LAST_SCAN_SQL, {"as_of": as_of}).fetchone()
+    return row["last"]  # type: ignore[no-any-return]
 
 
 # The desk's shift board. A parcel counts as sorted once it is sorted for good: its first sort,

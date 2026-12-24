@@ -173,6 +173,19 @@ def signed_in(token: str | None) -> Account | None:
     return row  # type: ignore[no-any-return]
 
 
+_anyone = False
+
+
+def anyone() -> bool:
+    """Whether somebody can sign in. A yes is kept: the last manager cannot be closed."""
+    global _anyone
+    if not _anyone:
+        with outbox.connect() as conn:
+            row = conn.execute("select exists (select 1 from app.account where not disabled) as there").fetchone()
+        _anyone = bool(row and row["there"])
+    return _anyone
+
+
 def everyone() -> list[Account]:
     with outbox.connect() as conn:
         return conn.execute(f"select {_FIELDS} from app.account order by disabled, name").fetchall()  # type: ignore[return-value]
@@ -238,6 +251,7 @@ def main() -> None:
     parser.add_argument("--name", required=True, help="the name shown on orders")
     parser.add_argument("--manager", action="store_true", help="may change settings and accounts")
     a = parser.parse_args()
+    a.username = a.username.strip().lower()
     if not USERNAME.fullmatch(a.username):
         sys.exit("The username takes 2 to 40 small letters, digits, dots, dashes or underscores.")
     if not ready():

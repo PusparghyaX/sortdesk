@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react"
 import { api, type Overview, type Plan } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { useI18n } from "@/lib/i18n"
-import { clockMinutes, hhmm, localInput, minutesBetween } from "@/lib/format"
+import { clockMinutes, dayMonth, hhmm, localInput, minutesBetween } from "@/lib/format"
 import { followOtherTabs, givenBy, NONE, read, share } from "@/lib/given"
 import { useMe } from "@/lib/me"
 import { withOutcome } from "@/lib/outcome"
@@ -19,11 +19,13 @@ import { OUTBOX_CHANGED } from "@/lib/events"
 const PLAN_EVERY = 5
 /** With the real time the figures are read every minute, so ones this much older than the clock say how old they are. */
 const STALE_MIN = 2
+/** A hub that works has a scan every few seconds. */
+const SILENT_MIN = 20
 
 /** Whether every part the page draws is there. One that is missing means the page and the server are not of the
  *  same version, and zeros in its place would be a lie. */
 const whole = (d: Overview) =>
-  [d.trips, d.loading, d.inbound, d.board?.flow, d.board?.outages].every(Array.isArray) &&
+  [d.trips, d.loading, d.inbound, d.board?.flow, d.board?.outages].every((x) => Array.isArray(x) && x.every(isObject)) &&
   [d.at_doors, d.heads, d.summary?.queues, d.board?.ticks, d.board?.planned_heads].every(isObject)
 class Incomplete extends Error {}
 
@@ -33,6 +35,8 @@ type Ctx = {
   error: string | null
   /** when the figures are from, if the clock has left them behind */
   stale: string | null
+  /** when the last scan came in, if none has for a while: the figures are read, but nothing new is in them */
+  silent: string | null
   loading: boolean
   reload: () => void
 }
@@ -45,7 +49,7 @@ const Shared = createContext<Ctx | null>(null)
  */
 export function OverviewProvider({ children }: { children: React.ReactNode }) {
   const { asOf, live, behind } = useAsOf()
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const shared = !!useMe().me?.required
   const [data, setData] = useState<Overview | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -131,7 +135,11 @@ export function OverviewProvider({ children }: { children: React.ReactNode }) {
   const old = live && !behind && data ? clockMinutes(asOf) - clockMinutes(localInput(data.as_of)) : 0
   const stale = data && old >= STALE_MIN ? hhmm(data.as_of) : null
 
-  return <Shared.Provider value={{ data, plan: current, error, stale, loading, reload: () => setVersion((v) => v + 1) }}>{children}</Shared.Provider>
+  const last = live && !behind ? data?.last_scan : null
+  const quiet = data && last ? minutesBetween(last, data.as_of) : 0
+  const silent = last && quiet > SILENT_MIN ? (quiet < 12 * 60 ? hhmm(last) : `${dayMonth(last, lang)} ${hhmm(last)}`) : null
+
+  return <Shared.Provider value={{ data, plan: current, error, stale, silent, loading, reload: () => setVersion((v) => v + 1) }}>{children}</Shared.Provider>
 }
 
 export function useOverview(): Ctx {

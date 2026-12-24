@@ -309,6 +309,8 @@ export type LoadingTruck = {
 export type Plan = { as_of: string; moves: Move[]; missed_before: number; missed_after: number; until: string; heads: Record<string, number>; queues: Record<string, number>; /** to clear each queue with who is there now; null when nobody is */ hours?: Record<string, number | null>; /** minutes until a parcel that comes in now is sorted; null when nobody can say */ wait?: number | null; /** parcels an hour the people there can sort, when they all have work */ can?: number | null }
 export type Overview = {
   as_of: string
+  /** the newest scan, where scans arrive as they happen; null anywhere else */
+  last_scan?: string | null
   summary: Summary
   trips: Trip[]
   loading: LoadingTruck[]

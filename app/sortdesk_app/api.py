@@ -18,6 +18,7 @@ from typing import Annotated, Any, Literal
 import psycopg
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -33,6 +34,7 @@ from . import (
     clock,
     db,
     desk,
+    guard,
     handover,
     limits,
     line,
@@ -90,6 +92,17 @@ async def members_first(request: Request, call_next: Callable[[Request], Awaitab
 def database_trouble(_: Request, exc: psycopg.Error) -> JSONResponse:
     log.warning("the database did not answer: %s", exc)
     return JSONResponse({"detail": f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}"}, status_code=503)
+
+
+@app.exception_handler(RequestValidationError)
+def not_understood(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """What is wrong and where, without sending back what was typed: it may be a password."""
+    return JSONResponse({"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]}, status_code=422)
+
+
+# added last, so they are the outermost: also a refusal carries the headers
+app.add_middleware(guard.BodyLimit)
+app.add_middleware(guard.Headers)
 
 
 def _who(request: Request) -> accounts.Account | None:
@@ -240,8 +253,21 @@ def _in_range(ts: datetime) -> datetime:
 
 
 def _valid_text(value: Any) -> Any:
-    """Half a surrogate pair (a cut emoji) is legal in JSON but cannot be stored or sent on."""
-    return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace") if isinstance(value, str) else value
+    """Half a surrogate pair (a cut emoji) and NUL are legal in JSON but cannot be stored or sent on."""
+    if not isinstance(value, str):
+        return value
+    return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace").replace("\0", "")
+
+
+def _plain(value: Any) -> Any:
+    """The same for a name or a password, where a quietly changed one would be worse than a refused one."""
+    if isinstance(value, str) and ("\0" in value or any("\ud800" <= c <= "\udfff" for c in value)):
+        raise ValueError("a character that cannot be stored")
+    return value
+
+
+def _small(value: Any) -> Any:
+    return value.strip().lower() if isinstance(value, str) else value
 
 
 AsOf = Annotated[datetime, AfterValidator(_in_range)]
@@ -802,6 +828,7 @@ class Overview(BaseModel):
     at_doors: desk.AtDoors
     heads: dict[str, int]
     board: tools.Board
+    last_scan: datetime | None = None  # only where scans arrive as they happen
     simulated: bool
 
 
@@ -864,6 +891,8 @@ def _read_overview(at: datetime) -> dict[str, Any]:
         "heads": (_heads, at),
         "board": (tools.shift_board, at, start, end),
     }
+    if clock.real():
+        jobs["last_scan"] = (tools.last_scan, at)
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
         done = {name: pool.submit(_in_own_connection, job[0], *job[1:]) for name, job in jobs.items()}
         return {name: future.result() for name, future in done.items()}
@@ -886,6 +915,7 @@ def overview(as_of: AsOf) -> Overview:
         at_doors=got["at_doors"],
         heads=got["heads"][0],
         board=got["board"],
+        last_scan=got.get("last_scan"),
         simulated=True,
     )
 
@@ -957,7 +987,7 @@ BOARD_URL = os.environ.get("SORTDESK_PUBLIC_URL", "").strip() or None
 
 LINE_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "").strip()
 LINE_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
-WEBHOOK_MAX_BYTES = 1_000_000
+WEBHOOK_MAX_BYTES = guard.MOST_LINE_BODY
 line_events = line_webhook.Seen()
 if LINE_TOKEN and BOARD_URL:
     threading.Thread(
@@ -1186,23 +1216,28 @@ class Me(BaseModel):
     """What the page needs to know about the visitor and the hub before it shows anything."""
 
     sign_in: bool  # whether there are accounts here
+    anyone: bool = False  # whether one of them can sign in: the first is made on the server
     required: bool
     hub: str | None = None
     user: accounts.Account | None = None
 
 
+Plain = BeforeValidator(_plain)
+
+
 class LoginRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=40)
-    password: str = Field(min_length=1, max_length=200)
+    username: Annotated[str, Plain, Field(min_length=1, max_length=40)]
+    password: Annotated[str, Plain, Field(min_length=1, max_length=200)]
 
 
-NewPassword = Annotated[str, Field(min_length=accounts.LEAST_PASSWORD, max_length=200)]
-PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+NewPassword = Annotated[str, Plain, Field(min_length=accounts.LEAST_PASSWORD, max_length=200)]
+PersonName = Annotated[str, Plain, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
 
 class NewAccount(BaseModel):
+    # small letters before the pattern is looked at, so that Somchai is taken as somchai
     username: Annotated[
-        str, StringConstraints(strip_whitespace=True, to_lower=True, pattern=f"^{accounts.USERNAME.pattern}$")
+        str, StringConstraints(pattern=f"^{accounts.USERNAME.pattern}$"), Plain, BeforeValidator(_small)
     ]
     name: PersonName
     role: accounts.Role = "lead"
@@ -1217,17 +1252,19 @@ class AccountChange(BaseModel):
 
 
 class PasswordChange(BaseModel):
-    old: str = Field(max_length=200)
+    old: Annotated[str, Plain, Field(max_length=200)]
     new: NewPassword
 
 
 class Hub(BaseModel):
-    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
+    name: Annotated[str, Plain, StringConstraints(strip_whitespace=True, max_length=60)]
 
 
-# failed sign-ins in a quarter of an hour: from one address, and for one name from anywhere
-_tries_from = accounts.Tries(10)
+# failed sign-ins in a quarter of an hour: for one name from one address, for one name from anywhere, and from one
+# address for any name, which is high because a whole office may share it
+_tries_here = accounts.Tries(10)
 _tries_for = accounts.Tries(30)
+_tries_from = accounts.Tries(100)
 
 
 def _member(request: Request) -> accounts.Account:
@@ -1254,18 +1291,22 @@ def me(request: Request) -> Me:
     required = accounts.members_only()
     if not accounts.ready():
         return Me(sign_in=False, required=required)
-    return Me(sign_in=True, required=required, hub=accounts.hub_name(), user=_who(request))
+    return Me(
+        sign_in=True, anyone=accounts.anyone(), required=required, hub=accounts.hub_name(), user=_who(request)
+    )
 
 
 @app.post("/api/login")
 def login(req: LoginRequest, request: Request, response: Response) -> accounts.Account:
     visitor, name = limits.visitor_of(request), req.username.strip().lower()
-    if _tries_from.blocked(visitor) or _tries_for.blocked(name):
+    here = f"{visitor} {name}"
+    if _tries_here.blocked(here) or _tries_for.blocked(name) or _tries_from.blocked(visitor):
         raise HTTPException(status_code=429, detail="ลองหลายครั้งเกินไป รอ 15 นาทีแล้วลองใหม่")
     found = accounts.sign_in(name, req.password) if accounts.ready() else None
     if found is None:
-        _tries_from.failed(visitor)
+        _tries_here.failed(here)
         _tries_for.failed(name)
+        _tries_from.failed(visitor)
         raise HTTPException(status_code=401, detail="ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
     token, who = found
     _give_cookie(response, request, token)
@@ -1359,6 +1400,12 @@ def write_handover_note(req: NoteWritten, who: Member) -> notes.Note:
 @app.post("/api/handover/note/read")
 def read_handover_note(req: NoteRead, who: Member) -> notes.Note | None:
     return notes.acknowledge(clock.bangkok(req.shift_end), who["name"], req.seen)
+
+
+@app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+def no_such_call(path: str) -> None:
+    """Below every call there is: a wrong address gets JSON like the rest, not the page's 404."""
+    raise HTTPException(status_code=404, detail="ไม่มีที่อยู่นี้")
 
 
 # The page is the exported Next.js site in web/ (`make web`). It is mounted last so /api wins.
