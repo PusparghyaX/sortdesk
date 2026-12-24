@@ -58,7 +58,10 @@ export function Briefing({ id = "agent-alert", className, children }: { id?: str
   const b = useBriefing()
   // a truck that has its order is no longer the next thing to decide
   const worst = b?.late.find((x) => !ordered.has(x.trip_id))
-  const best = useChoices(worst?.trip_id, data?.as_of ?? "")?.[0]
+  const choices = useChoices(worst?.trip_id, data?.as_of ?? "")
+  // no button for a handful of parcels; and with the sorter stopped, only a truck about to cut off needs an order
+  const soon = worst && data && minutesBetween(data.as_of, worst.cutoff) <= ORDER_WITHIN
+  const best = b?.sorter?.state === "down" ? (soon ? choices?.[0] : undefined) : choices?.find((x) => x.before - x.after >= WORTH)
   if (!data || !b) return null
 
   const hub = (x: Trip) => (lang === "th" ? x.hub_th : x.hub_en)
@@ -97,6 +100,15 @@ export function Briefing({ id = "agent-alert", className, children }: { id?: str
       ),
     })
   }
+  if (down)
+    todo.push({
+      worth: Infinity,
+      item: (lead) => (
+        <Item key="stopped" lead={lead} title={t("br_ready")}>
+          <p>{t("br_ready_more")}</p>
+        </Item>
+      ),
+    })
   if (worst)
     todo.push({
       worth: down ? 0 : stake(worst),
@@ -238,6 +250,10 @@ function FromLastShift() {
 }
 
 const FEW_ROWS = 3
+/** minutes before its cut-off when a truck still waiting for a stopped sorter has to be decided on */
+const ORDER_WITHIN = 45
+/** parcels an order has to save to be put forward */
+const WORTH = 10
 
 /** What has been confirmed this shift and whether it has gone out, the newest first. */
 function Ordered() {

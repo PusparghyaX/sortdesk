@@ -2,8 +2,9 @@
 sorter stopping and running again, and each shift's report.
 
 n8n does this in `make line`. Online the app itself calls check() every 20 minutes, while it is awake: a free
-service sleeps and cannot wake itself. What was sent is kept in app.outbox, so a restart repeats nothing. LINE also gets the same retry key for the same news, and drops a
-repeat within a day. Off until LINE_ALERT_TO names a chat.
+service sleeps and cannot wake itself. What was sent is kept in app.outbox, so a restart repeats nothing. LINE
+also gets the same retry key for the same news, and drops a repeat within a day. Off until LINE_ALERT_TO names
+a chat.
 """
 
 import logging

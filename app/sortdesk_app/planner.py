@@ -43,6 +43,7 @@ def use(hub: dict[str, float]) -> None:
     )
 
 
+FEW = 10  # parcels left behind that make a truck late; with fewer it is tight, one more trolley gets them on
 STEP_MIN = 15
 STEPS_PER_HOUR = 60 // STEP_MIN
 MAX_STEPS = 3 * STEPS_PER_HOUR
@@ -299,9 +300,10 @@ def _floor(look: Look, heads: dict[str, int]) -> Floor:
     return Floor(look["at"], [Truck(*t) for t in look["trucks"]], piles, [Some(*s) for s in look["some"]], shifts)
 
 
-def _missed(look: Look, heads: dict[str, int]) -> int:
+def _missed(look: Look, heads: dict[str, int], least: int = FEW) -> int:
+    """The parcels that miss their truck, over the trucks the page calls late: those that lose `least` or more."""
     floor = _floor(look, heads)
-    return sum(floor.missed(trip, cutoff) for trip, cutoff in look["cutoffs"])
+    return sum(n for trip, cutoff in look["cutoffs"] if (n := floor.missed(trip, cutoff)) >= least)
 
 
 def hours_at(role: str, queue: int, heads: dict[str, int], look: Look | None = None) -> float:
@@ -355,12 +357,17 @@ def advise(queues: dict[str, int], heads: dict[str, int], at: datetime, outlook:
     found = [(best["moves"], best["missed_after"])]
     if look:
         some = [list(c) for n in range(1, len(best["moves"]) + 1) for c in combinations(best["moves"], n)]
+        # every parcel counts here: a truck that drops below FEW has not saved them all
+        every = _missed(look, start, least=1)
+        saved = {id(m): every - _missed(look, after_moves(start, m), least=1) for m in some}
         found = [(moves, _missed(look, after_moves(start, moves))) for moves in some]
+    else:
+        saved = {id(m): best["missed_before"] - after for m, after in found}
 
     def saves(moves: list[Move], after: int) -> float:
-        return best["missed_before"] - after - WORTH * sum(m["people"] for m in moves)
+        return saved[id(moves)] - WORTH * sum(m["people"] for m in moves)
 
-    good = [(moves, after) for moves, after in found if moves and saves(moves, after) >= 0]
+    good = [(m, after) for m, after in found if m and saves(m, after) >= 0 and after < best["missed_before"]]
     if good:
         moves, after = max(good, key=lambda g: (saves(*g), -len(g[0])))
     else:

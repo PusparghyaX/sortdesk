@@ -691,7 +691,6 @@ def look_ahead(conn: psycopg.Connection[Any], as_of: datetime, stops: list[Span]
     return Floor(as_of, trucks, piles, some, shifts)
 
 
-FEW = 10  # parcels left behind that make a truck late; with fewer it is tight, one more trolley gets them on
 
 
 def on_time(trip: TripRisk, pace: Pace) -> tuple[str, datetime | None]:

@@ -530,6 +530,8 @@ const dict = {
   tip_will_miss: { th: "จะตกรอบราว {n} ชิ้น", en: "about {n} will miss it" },
   board_f_wait_ok: { th: "รอคัด น่าจะทัน", en: "To sort, on track" },
   board_f_miss: { th: "จะตกรอบ", en: "Will miss it" },
+  br_ready: { th: "ตามช่าง แล้วเตรียมของหน้าเครื่องไว้ให้พร้อม", en: "Chase the repair and get parcels ready at the belt" },
+  br_ready_more: { th: "ลงของจากรถและเรียงไว้หน้าสายพาน พอเครื่องเดินจะได้คัดต่อทันที", en: "Keep unloading and line them up, so sorting starts the moment it runs." },
   br_worst_wait: { th: "ยังรอคัด {n} จาก {all} ชิ้น", en: "{n} of {all} parcels still to sort." },
   time_now: { th: "กลับมาตอนนี้", en: "Back to now" },
   time_wrong: { th: "พิมพ์เวลาแบบ 18:30 หรือ 1830", en: "Type the time as 18:30 or 1830" },

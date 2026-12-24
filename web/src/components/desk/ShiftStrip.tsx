@@ -126,7 +126,7 @@ export function ShiftStrip({ data, className }: { data: Overview; className?: st
             {waves.map(([m]) => (
               <line key={m} x1={X(m)} x2={X(m)} y1={floor - 5} y2={floor} stroke="var(--mute)" strokeWidth={1.5} />
             ))}
-            {waves.length > 0 && w > 420 && (
+            {waves.length > 0 && w > 420 && w - X(head) > 140 && (
               <text x={cutLabel.x} y={TOP + 8} textAnchor={cutLabel.end ? "end" : "start"} fontSize={12} fill="var(--mute)" stroke="var(--bg)" strokeWidth={4} paintOrder="stroke" className="num">
                 {t("strip_cut", { n: waves.reduce((sum, [, n]) => sum + n, 0) })}
               </text>
