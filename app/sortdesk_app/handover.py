@@ -38,6 +38,38 @@ order by t.planned_departure, t.trip_id
 """
 
 
+# The trucks that should have left and never did: like the desk, an hour after the plan is taken for that, so each
+# falls in one shift. Its parcels are all still here, sorted or not.
+NOT_LEFT_SQL = """
+select t.trip_id, t.hub_th as destination, t.hub_en as destination_en, t.cutoff, t.planned_departure,
+    (to_jsonb(t) ->> 'capacity')::int as capacity, n.promised, n.missed
+from kpi.truck t
+cross join lateral (
+    select count(*)::int as promised,
+        count(*) filter (
+            where pp.arrived_at <= %(as_of)s and (pp.departed_at is null or pp.departed_at > %(as_of)s)
+        )::int as missed
+    from kpi.parcel_progress pp
+    where pp.promised_trip_id = t.trip_id
+) n
+where t.planned_departure > %(start)s::timestamptz - interval '1 hour'
+  and t.planned_departure <= %(as_of)s::timestamptz - interval '1 hour'
+  and (t.departed_at is null or t.departed_at > %(as_of)s)
+order by t.planned_departure, t.trip_id
+"""
+
+
+class NotLeft(TypedDict):
+    trip_id: int
+    destination: str
+    destination_en: str
+    cutoff: datetime
+    planned_departure: datetime
+    capacity: int | None
+    promised: int
+    missed: int  # of its parcels, those still in the hub
+
+
 class Truck(TypedDict):
     trip_id: int
     destination: str
@@ -61,6 +93,7 @@ class Figures(TypedDict):
     on_time: int
     missed: int
     left_behind: int
+    not_left: int  # parcels of the trucks that never left
 
 
 class Handover(TypedDict):
@@ -69,6 +102,7 @@ class Handover(TypedDict):
     figures: Figures
     day_before: Figures | None  # the same shift, at the same time, a day earlier
     trucks: list[Truck]
+    not_left: list[NotLeft]
     loading: list[desk.LoadingTruck]  # past their cut-off and still here
     next_trucks: list[tools.TripRisk]
     at_doors: desk.AtDoors
@@ -92,7 +126,14 @@ def _trucks(conn: psycopg.Connection[Any], s: Summary) -> list[Truck]:
     return trucks
 
 
-def _figures(s: Summary, trucks: list[Truck]) -> Figures:
+def _not_left(conn: psycopg.Connection[Any], s: Summary) -> list[NotLeft]:
+    with conn.cursor() as cur:
+        cur.execute(NOT_LEFT_SQL, {"start": s["shift_start"], "as_of": s["as_of"]})
+        rows: list[Any] = cur.fetchall()
+    return rows
+
+
+def _figures(s: Summary, trucks: list[Truck], stayed: list[NotLeft]) -> Figures:
     return {
         "received": s["received"],
         "dispatched": s["dispatched"],
@@ -101,22 +142,24 @@ def _figures(s: Summary, trucks: list[Truck]) -> Figures:
         "on_time": sum(not t["late_minutes"] for t in trucks),
         "missed": sum(t["missed"] for t in trucks),
         "left_behind": sum(t["left_behind"] for t in trucks),
+        "not_left": sum(t["missed"] for t in stayed),
     }
 
 
 def read(conn: psycopg.Connection[Any], as_of: datetime, lang: str = "th") -> Handover:
     """The shift running at, or ending at, `as_of`."""
     s = summary.end_of_shift(conn, as_of, lang)
-    trucks = _trucks(conn, s)
+    trucks, stayed = _trucks(conn, s), _not_left(conn, s)
     earlier = summary.end_of_shift(conn, as_of - timedelta(days=1), lang)
     # a shift that has just begun may have taken nothing in yet; an empty hub is data that does not go back far
     known = earlier["received"] or earlier["backlog"]
     return {
         "summary": s,
         "over": as_of >= s["shift_end"],
-        "figures": _figures(s, trucks),
-        "day_before": _figures(earlier, _trucks(conn, earlier)) if known else None,
+        "figures": _figures(s, trucks, stayed),
+        "day_before": _figures(earlier, _trucks(conn, earlier), _not_left(conn, earlier)) if known else None,
         "trucks": trucks,
+        "not_left": stayed,
         "loading": desk.loading_trucks(conn, as_of),
         "next_trucks": tools.trips_by_risk(conn, as_of, hours=NEXT_HOURS, limit=1000),
         "at_doors": desk.at_doors(conn, as_of),

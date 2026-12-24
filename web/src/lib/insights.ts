@@ -53,7 +53,7 @@ export function insights(d: Overview, plan: Plan | null): Insight[] {
   // parcels on the floor that wait for the belt or for manual sort. When they only wait for a dock the line is not
   // slow, it has nothing to do yet
   const q = d.summary.queues
-  const lately = ratePerMin(board, "sort") + (board.boost ?? 0)
+  const lately = ratePerMin(board, "sort")
   const held = Math.max(q.induct ?? 0, q.manual_sort ?? 0) >= Math.max(100, lately * 5)
 
   // --- the queue: how long it is in time, and where it is going

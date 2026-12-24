@@ -563,8 +563,13 @@ def list_moves(moves: list[Move], lang: str) -> str:
     return (" and " if lang == "en" else " และ ").join(named)
 
 
+def _hours_th(hours: float) -> str:
+    whole, minutes = divmod(max(1, round(hours * 60)), 60)
+    return " ".join(x for x in (f"{whole} ชม." if whole else "", f"{minutes} นาที" if minutes else "") if x)
+
+
 def _describe_moves(moves: list[Move], lang: str) -> str:
-    """ "ย้าย คัดมือ 1 คนไปป้อนสายพาน (เคลียร์ใน 1.4 → 0.9 ชม.)", grouped by where people go."""
+    """ "ย้ายคนจากคัดมือ 1 คนไปช่วยป้อนสายพาน คิวป้อนสายพานจะหมดเร็วขึ้นราว 30 นาที", grouped by where people go."""
     parts, role, en = [], ROLE_IN[lang], lang == "en"
     for target in dict.fromkeys(m["to_role"] for m in moves):
         into = [m for m in moves if m["to_role"] == target]
@@ -576,10 +581,13 @@ def _describe_moves(moves: list[Move], lang: str) -> str:
             parts.append(f"move {givers} to {role[target]}{faster}")
         else:
             givers = " และ ".join(f"{role[m['from_role']]} {m['people']} คน" for m in into)
-            was = "ไม่มีคนทำ" if before is None else f"{before} ชม."
-            faster = f" (เวลาเคลียร์คิว {was} → {now} ชม.)" if before != now else ""
-            parts.append(f"ย้าย{givers}ไป{role[target]}{faster}")
-    return (", and " if en else " ").join(parts)
+            faster = ""
+            if before is None:
+                faster = f" ที่ยังไม่มีคนทำ คิวจะหมดในราว {_hours_th(now)}"
+            elif before > now:
+                faster = f" คิว{role[target]}จะหมดเร็วขึ้นราว {_hours_th(before - now)}"
+            parts.append(f"ย้ายคนจาก{givers}ไปช่วย{role[target]}{faster}")
+    return (", and " if en else " และ").join(parts)
 
 
 # what the desk is asked about; a question with none of it and no destination is about something else
@@ -716,7 +724,7 @@ def _moves_text(when: str, moves: list[Move], behind: list[Behind], best: Plan) 
     elif moves:
         text += f"\nเผื่อพัสดุที่จะเข้าตามแผนถึง {_hhmm(best['until'])}"
     for stage in behind:
-        need = "ไม่มีคนทำ" if stage["hours"] is None else f"ยังต้องใช้ {stage['hours']} ชม."
+        need = "ไม่มีคนทำ" if stage["hours"] is None else f"ยังต้องใช้ {_hours_th(stage['hours'])}"
         full = " (สถานีเต็มแล้ว เพิ่มคนไม่ช่วย)" if stage["full"] else ""
         text += f"\n{ROLE_TH[stage['role']]}{need}{full}"
     return text
@@ -733,7 +741,7 @@ def _full_trucks(full: list[FullTruck], lang: str) -> str:
         return (
             f"\n{trucks} full and about {parcels:,} sorted parcels will not fit: that takes an extra truck, not people"
         )
-    return f"\nรถเต็ม {len(full)} คัน ของที่คัดทันยังขึ้นไม่ได้อีกราว {parcels:,} ชิ้น ส่วนนี้ต้องเพิ่มรถ ย้ายคนไม่ช่วย"
+    return f"\nรถเต็ม {len(full)} คัน ของที่คัดทันยังขึ้นไม่ได้อีกราว {parcels:,} ชิ้น ส่วนนี้ต้องขอรถเสริม ย้ายคนไม่ช่วย"
 
 
 def _compose_moves(state: State) -> State:

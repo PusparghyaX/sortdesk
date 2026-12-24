@@ -75,7 +75,7 @@ export function OrderCard({
       {(gain > 0 || !o.known) && (
         <Decide
           threadId={reply.thread_id}
-          seen={{ draft: reply.draft, as_of: o.as_of, lang, order: { kind: o.kind, trip_id: o.trip_id, as_of: o.as_of, minutes: o.minutes || 20, lang } }}
+          seen={{ draft: reply.draft, as_of: o.as_of, lang, order: { kind: o.kind, trip_id: o.trip_id, as_of: o.as_of, minutes: o.minutes || 20, lang, given: reply.given } }}
           decided={decided}
           outboxId={outboxId}
           onDecided={onDecided}

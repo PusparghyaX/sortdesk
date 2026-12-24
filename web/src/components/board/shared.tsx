@@ -1,11 +1,14 @@
 "use client"
 
-import { useLayoutEffect, useRef, useState } from "react"
+import { createContext, useLayoutEffect, useRef, useState } from "react"
 import type { OnTime, Trip } from "@/lib/api"
 import { minutesBetween, num } from "@/lib/format"
 import type { Key, Lang, useI18n } from "@/lib/i18n"
 
 export type T = ReturnType<typeof useI18n>["t"]
+
+/** Closes the detail a button stands in, whether it is a popover or a sheet. */
+export const CloseDetail = createContext<() => void>(() => {})
 
 /** A state as a small shape, so it can be told without its colour. On time has none: nothing to say. */
 export type Shape = "late" | "full" | "stopped" | "tight" | "short" | "done"

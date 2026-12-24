@@ -6,15 +6,18 @@
 import { Check, ChevronLeft, ChevronRight, Copy, Download, Printer } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/Button"
+import { CallOff } from "@/components/CallOff"
 import { Loading } from "@/components/Illustrations"
 import { api, type Handover, type HandoverFigures, type HandoverTruck } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { hhmm, localInput, num, shiftLocal } from "@/lib/format"
-import { asText, csv, lost, place, risky, troubled } from "@/lib/handover"
+import { givenAt, useGiven } from "@/lib/given"
+import { allTrucks, asText, csv, gone, lost, orderedFor, ordersOf, orderText, place, risky, troubled } from "@/lib/handover"
 import { useI18n, type Key } from "@/lib/i18n"
 import { useMe } from "@/lib/me"
 import { useNote } from "@/lib/note"
-import { useOutbox } from "@/lib/outbox"
+import { useOrdered, type OrderLine } from "@/lib/outbox"
+import { trucksWithOutcome } from "@/lib/outcome"
 import { intoShift, shiftDays, shiftEnd, shiftHours, SHIFT_MIN, shiftName, shiftStart } from "@/lib/shift"
 import { cx, focusRing } from "@/lib/utils"
 import { why } from "@/lib/why"
@@ -26,13 +29,15 @@ const NEXT_ROWS = 5
 
 export function HandoverPage() {
   const { t, lang } = useI18n()
-  const { asOf, range, dbError, live } = useAsOf()
+  const { asOf, range, dbError } = useAsOf()
   const { me } = useMe()
   /** the end of the shift picked, null for the one that fits the time */
   const [picked, setPicked] = useState<string | null>(null)
   const [data, setData] = useState<Handover | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
+  const given = useGiven()
+  const shared = !!me?.required
 
   const running = asOf && shiftEnd(asOf)
   const end = picked ?? (asOf && intoShift(asOf) < JUST_ENDED_MIN ? shiftLocal(running, -SHIFT_MIN) : running)
@@ -43,14 +48,21 @@ export function HandoverPage() {
   useEffect(() => {
     if (!at) return
     let current = true
-    api
-      .handover(at, lang)
+    const own = givenAt(at)
+    const any = shared || own.orders.length + own.moves.length > 0
+    // the next lead is told of the trucks as the desk shows them, with what was ordered counted
+    Promise.all([api.handover(at, lang), any ? api.outcome(at, own).catch(() => null) : null])
+      .then(([d, out]) => {
+        if (!out) return d
+        const after = trucksWithOutcome({ as_of: d.summary.as_of, trips: d.next_trucks, loading: d.loading }, out, out.given ?? own)
+        return { ...d, next_trucks: after.trips, loading: after.loading }
+      })
       .then((d) => current && (setData(d), setError(null)))
       .catch((e: Error) => current && setError(why(e, t)))
     return () => {
       current = false
     }
-  }, [at, lang, t, version])
+  }, [at, lang, t, version, given, shared])
 
   const note = useNote(end)
   const problem = error ?? dbError
@@ -83,7 +95,7 @@ export function HandoverPage() {
             )}
           </div>
         </div>
-        {shown && <Actions h={shown} end={end} live={live} note={note.text} />}
+        {shown && <Actions h={shown} end={end} note={note.text} />}
       </header>
       {problem && (
         <div role="alert" className="flex items-center gap-4 rounded-2xl bg-raise px-4 py-3 text-[13px] text-ink">
@@ -94,7 +106,7 @@ export function HandoverPage() {
         </div>
       )}
       {shown ? (
-        <Report h={shown} live={live} note={note} />
+        <Report h={shown} note={note} printed={`${shiftDays(asOf, lang)} ${asOf.slice(11, 16)}`} />
       ) : (
         !problem && (
           <div className="grid min-h-60 place-items-center">
@@ -129,20 +141,15 @@ function StepButton({ label, children, ...rest }: { label: string } & React.Comp
   )
 }
 
-/** The orders confirmed in the shift shown, oldest first. */
-function useOrders(h: Handover, live: boolean): string[] {
-  const { t } = useI18n()
-  const rows = useOutbox()
-  return useMemo(() => {
-    // with a fixed clock an order carries today's time, not the evening's, so they belong to the running shift
-    const during = (at: string) => (live ? Date.parse(at) > Date.parse(h.summary.shift_start) && Date.parse(at) <= Date.parse(h.summary.shift_end) : !h.over)
-    return rows.filter((r) => during(r.approved_at)).map((r) => (r.ordered_by ? `${r.message} (${t("sent_by", { name: r.ordered_by })})` : r.message)).reverse()
-  }, [rows, h, live, t])
+/** The orders confirmed in the shift shown, oldest first: one list for the page, the paper, the text and the table. */
+function useOrders(h: Handover): OrderLine[] {
+  const all = useOrdered(h.orders)
+  return useMemo(() => ordersOf(h, all), [h, all])
 }
 
-function Actions({ h, end, live, note }: { h: Handover; end: string; live: boolean; note: string }) {
+function Actions({ h, end, note }: { h: Handover; end: string; note: string }) {
   const { t, lang } = useI18n()
-  const orders = useOrders(h, live)
+  const orders = useOrders(h)
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -150,7 +157,7 @@ function Actions({ h, end, live, note }: { h: Handover; end: string; live: boole
     return () => clearTimeout(timer)
   }, [copied])
   const download = () => {
-    const url = URL.createObjectURL(new Blob([csv(h, t, lang)], { type: "text/csv;charset=utf-8" }))
+    const url = URL.createObjectURL(new Blob([csv(h, end, orders, t, lang)], { type: "text/csv;charset=utf-8" }))
     const a = document.createElement("a")
     a.href = url
     a.download = `sortdesk-${shiftStart(end).replace("T", "-").replace(":", "")}.csv`
@@ -176,23 +183,29 @@ function Actions({ h, end, live, note }: { h: Handover; end: string; live: boole
   )
 }
 
-function Report({ h, live, note }: { h: Handover; live: boolean; note: ReturnType<typeof useNote> }) {
+function Report({ h, note, printed }: { h: Handover; note: ReturnType<typeof useNote>; printed: string }) {
   const { t } = useI18n()
   const { figures: f } = h
-  const gone = f.missed + f.left_behind
+  const all = gone(f)
+  // what the total is made of, when it is more than one thing
+  const parts = [
+    f.missed ? t("ho_p_missed", { n: num(f.missed) }) : "",
+    f.left_behind ? t("ho_p_full", { n: num(f.left_behind) }) : "",
+    f.not_left ? t("ho_p_stayed", { n: num(f.not_left) }) : "",
+  ].filter(Boolean)
   // a shift still running can only speak for the trucks that have left
   const ahead = h.over ? [] : risky(h)
   return (
     <>
       <section aria-labelledby="handover-head">
         <h2 id="handover-head" className="num text-balance text-[26px] font-semibold leading-9 text-ink">
-          {gone ? t("ho_h_lost", { p: num(gone), n: h.trucks.filter((x) => lost(x)).length }) : t(!h.trucks.length ? "ho_h_none" : h.over ? "ho_h_all" : "ho_h_so_far")}
+          {all ? t("ho_h_lost", { p: num(all), n: allTrucks(h).filter((x) => lost(x)).length }) : t(!h.trucks.length ? "ho_h_none" : h.over ? "ho_h_all" : "ho_h_so_far")}
         </h2>
         <p className="num mt-0.5 text-[13px] leading-5 text-mute">
           {[
             ahead.length ? t("ho_h_risk", { p: num(ahead.reduce((n, x) => n + (x.will_miss ?? 0), 0)), n: ahead.length }) : "",
-            gone && f.left_behind ? t("ho_h_split", { m: num(f.missed), l: num(f.left_behind) }) : "",
-            h.day_before && h.trucks.length ? against(gone, h.day_before.missed + h.day_before.left_behind, t) : "",
+            parts.length > 1 || f.not_left ? parts.join(" ") : "",
+            h.day_before && h.trucks.length ? against(all, gone(h.day_before), t) : "",
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -203,10 +216,23 @@ function Report({ h, live, note }: { h: Handover; live: boolean; note: ReturnTyp
         <Trucks h={h} />
         <div className="flex flex-col gap-6 print:gap-4">
           <Next h={h} />
-          <People h={h} live={live} />
+          <People h={h} />
           <Note note={note} />
         </div>
       </div>
+      {/* on paper: what was written, over the whole width, and a place to sign */}
+      <section className="hidden break-inside-avoid text-[13px] leading-5 print:block">
+        <h3 className="text-sm font-medium leading-[22px] text-ink">{t("ho_note")}</h3>
+        <p className="whitespace-pre-wrap text-mute">{note.text.trim() || "–"}</p>
+        <div className="mt-10 grid grid-cols-2 gap-10 text-mute">
+          {(["ho_from", "ho_to"] as const).map((who) => (
+            <p key={who} className="border-t border-faint pt-1">
+              {t(who)}
+            </p>
+          ))}
+        </div>
+        <p className="num mt-4 text-xs text-faint">{t("ho_printed", { at: printed })}</p>
+      </section>
     </>
   )
 }
@@ -249,6 +275,7 @@ function Figures({ f, before, over }: { f: HandoverFigures; before: HandoverFigu
 /** Why a truck is on the list, in words, so no column has to be decoded. */
 function reason(x: HandoverTruck, t: ReturnType<typeof useI18n>["t"]): string {
   const at = hhmm(x.cutoff)
+  if (!x.departed_at) return t("ho_why_stayed")
   const missed = !lost(x)
     ? ""
     : x.missed && x.left_behind
@@ -260,7 +287,9 @@ function reason(x: HandoverTruck, t: ReturnType<typeof useI18n>["t"]): string {
 
 function Trucks({ h }: { h: Handover }) {
   const { t, lang } = useI18n()
-  const { trucks, figures: f } = h
+  const { figures: f } = h
+  const trucks = useMemo(() => allTrucks(h), [h])
+  const orders = useOrders(h)
   /** every truck of the shift, not only the ones with a problem */
   const [all, setAll] = useState(false)
   const [open, setOpen] = useState(false)
@@ -283,7 +312,7 @@ function Trucks({ h }: { h: Handover }) {
         )}
       </div>
       <p id="handover-on-time" className="num text-[13px] leading-5 text-mute">
-        {t("ho_on_time", { n: f.trucks, k: f.on_time })}
+        {[t("ho_on_time", { n: f.trucks, k: f.on_time }), h.not_left.length ? t("ho_stayed", { n: h.not_left.length }) : ""].filter(Boolean).join(" ")}
       </p>
       {rows.length === 0 ? (
         <p className="mt-1 text-[13px] leading-5 text-mute">{t("ho_fine")}</p>
@@ -312,11 +341,11 @@ function Trucks({ h }: { h: Handover }) {
                 <tr key={x.trip_id} className={cx("align-top", !open && i >= FIRST_ROWS && "hidden print:table-row", "break-inside-avoid")}>
                   <th scope="row" className="px-0 py-2 text-left font-normal print:py-1">
                     <span className="text-ink">{place(x, lang)}</span>
-                    <span className="block text-xs leading-[18px] text-faint print:ml-2 print:inline">{reason(x, t)}</span>
+                    <span className="block text-xs leading-[18px] text-faint print:ml-2 print:inline">{[reason(x, t), orderedFor(x.trip_id, orders, t)].filter(Boolean).join(" · ")}</span>
                   </th>
                   <td className="py-2 pl-3 text-right text-mute max-sm:hidden print:py-1">{hhmm(x.planned_departure)}</td>
                   <td className="whitespace-nowrap py-2 pl-3 text-right text-mute print:py-1">
-                    {hhmm(x.departed_at)}
+                    {x.departed_at ? hhmm(x.departed_at) : t("ho_s_stayed")}
                     {x.late_minutes > 0 && <span className="block text-xs leading-[18px] text-ink print:ml-2 print:inline">{t("ho_late", { n: num(x.late_minutes) })}</span>}
                   </td>
                   <td className={cx("whitespace-nowrap py-2 pl-3 text-right print:py-1", !lost(x) ? "text-faint" : lost(x) === most ? "font-medium text-crit" : "text-ink")}>
@@ -348,10 +377,13 @@ function Block({ title, id, children }: { title: string; id: string; children: R
   )
 }
 
-const Row = ({ label, value, }: { label: string; value: string }) => (
-  <li className="flex items-baseline justify-between gap-3 py-0.5">
-    <span className="min-w-0 truncate">{label}</span>
-    <span className={"shrink-0 text-ink"}>{value}</span>
+const Row = ({ label, value, more, className }: { label: string; value: string; more?: string; className?: string }) => (
+  <li className={cx("flex items-baseline justify-between gap-3 py-0.5", className)}>
+    <span className="min-w-0">
+      <span className="block truncate">{label}</span>
+      {more && <span className="block text-xs leading-[18px] text-faint">{more}</span>}
+    </span>
+    <span className="shrink-0 text-ink">{value}</span>
   </li>
 )
 
@@ -361,11 +393,16 @@ function Next({ h }: { h: Handover }) {
   const { backlog, ready, queues, late_trucks } = h.summary
   // due to leave by now and still at the door
   const held = late_trucks.filter((x) => !x.departed_at)
-  const late = risky(h)
-  const soon = [...(late.length ? late : h.next_trucks)]
-    .sort((a, b) => (b.will_miss ?? 0) - (a.will_miss ?? 0) || a.cutoff.localeCompare(b.cutoff))
-    .slice(0, NEXT_ROWS)
-    .sort((a, b) => a.cutoff.localeCompare(b.cutoff))
+  // what was ordered for a truck still to go is the next lead's to follow up, also when nothing should miss it now
+  const orders = useOrders(h).filter((x) => !x.cancelled)
+  const bad = new Set(risky(h))
+  const asked = h.next_trucks.filter((x) => orders.some((o) => o.order?.trip_id === x.trip_id))
+  const late = h.next_trucks.filter((x) => bad.has(x) || asked.includes(x))
+  const ranked = [...(late.length ? late : h.next_trucks)].sort((a, b) => (b.will_miss ?? 0) - (a.will_miss ?? 0) || a.cutoff.localeCompare(b.cutoff))
+  // a truck with an order is always named, so what is left to count is only trucks that will miss
+  const first = new Set([...ranked.slice(0, NEXT_ROWS), ...asked])
+  const soon = ranked.sort((a, b) => a.cutoff.localeCompare(b.cutoff))
+  const rest = soon.length - first.size
   return (
     <Block id="handover-next" title={t(h.over ? "ho_left_over" : "ho_now")}>
       <p className="mb-1 text-xs leading-[18px] text-faint">{t("ho_at", { at: hhmm(h.summary.as_of) })}</p>
@@ -388,18 +425,20 @@ function Next({ h }: { h: Handover }) {
           <h4 className="mt-2.5 text-xs leading-[18px] text-faint">{t(late.length ? "ho_next" : "ho_next_fine")}</h4>
           <ul>
             {soon.map((x) => (
-              <Row key={x.trip_id} label={`${hhmm(x.cutoff)} ${lang === "th" ? x.hub_th : x.hub_en}`} value={late.length ? t("parcels_n", { n: num(x.will_miss ?? 0) }) : ""} />
+              <Row key={x.trip_id} label={`${hhmm(x.cutoff)} ${lang === "th" ? x.hub_th : x.hub_en}`} value={late.length ? (x.will_miss ? t("parcels_n", { n: num(x.will_miss) }) : t("od_left_none")) : ""} more={orderedFor(x.trip_id, orders, t)} className={first.has(x) ? undefined : late.length ? "hidden print:flex" : "hidden"} />
             ))}
           </ul>
+          {rest > 0 && late.length > 0 && <p className="text-xs leading-[18px] text-faint print:hidden">{t("ho_more", { n: rest })}</p>}
         </>
       )}
     </Block>
   )
 }
 
-function People({ h, live }: { h: Handover; live: boolean }) {
+function People({ h }: { h: Handover }) {
   const { t } = useI18n()
-  const orders = useOrders(h, live)
+  const orders = useOrders(h)
+  const open = !useMe().me?.required
   const { staffing_gaps: gaps, moves } = h.summary
   return (
     <>
@@ -417,12 +456,16 @@ function People({ h, live }: { h: Handover; live: boolean }) {
       <Block id="handover-orders" title={t("ho_orders")}>
         {orders.length ? (
           <ul className="flex flex-col gap-1.5">
-            {orders.map((o, i) => (
-              <li key={i}>{o}</li>
+            {orders.map((o) => (
+              <li key={o.id}>
+                <span className={cx(o.cancelled && "text-faint")}>{orderText(o, t)}</span>
+                <CallOff line={o} className="print:hidden" />
+              </li>
             ))}
           </ul>
         ) : moves.length ? (
           <ul>
+            {open && <li className="text-faint">{t("ho_moved_others")}</li>}
             {moves.map((m, i) => (
               <li key={i}>
                 {t("ho_moved", { from: t(`stage_${m.from_role}` as Key), to: t(`stage_${m.to_role}` as Key), n: m.people })}
@@ -441,7 +484,8 @@ function Note({ note }: { note: ReturnType<typeof useNote> }) {
   const { t } = useI18n()
   const { text, write, save, state, kept } = note
   return (
-    <section>
+    // a box to type in would be cut off on paper, where the note has a place of its own
+    <section className="print:hidden">
       <label htmlFor="handover-note" className="text-sm font-medium leading-[22px] text-ink">
         {t("ho_note")}
       </label>
@@ -480,8 +524,6 @@ function Note({ note }: { note: ReturnType<typeof useNote> }) {
           t("ho_note_goes")
         )}
       </p>
-      {/* a box to type in would be cut off on paper */}
-      <p className="hidden whitespace-pre-wrap text-[13px] leading-5 text-mute print:block">{text.trim() || "–"}</p>
     </section>
   )
 }

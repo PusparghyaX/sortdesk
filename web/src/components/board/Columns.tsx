@@ -6,8 +6,10 @@
 // does the board scroll sideways.
 // Everything is placed by transform, so a truck that moves as the clock runs slides to its new place
 // and an open detail stays open.
+import { ChevronLeft, ChevronRight } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { cx } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n"
+import { cx, focusRing } from "@/lib/utils"
 import { More, Row } from "./Row"
 import { useSize, type RowData } from "./shared"
 
@@ -57,7 +59,9 @@ function pack(groups: Group[], cap: number): Group[][] {
 /** `min` is the narrowest a column may be to spare a scroll, `loose` its width once the board scrolls anyway. */
 export function Columns({ groups, min, want, loose = min, max = 344, children }: { groups: Group[]; min: number; want: number; loose?: number; max?: number; children?: React.ReactNode }) {
   const { ref, w, h } = useSize<HTMLDivElement>()
-  const [edge, setEdge] = useState({ l: false, r: false })
+  /** how far it is scrolled */
+  const [seen, setSeen] = useState(0)
+  const { t } = useI18n()
   // while the window or a side panel is being resized nothing should trail behind it
   const [still, setStill] = useState(true)
   const timer = useRef<ReturnType<typeof setTimeout>>()
@@ -115,15 +119,23 @@ export function Columns({ groups, min, want, loose = min, max = 344, children }:
     return () => clearTimeout(timer.current)
   }, [w, h])
 
-  const watch = () => {
-    const el = ref.current
-    if (!el) return
-    const l = el.scrollLeft > 4
-    const r = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
-    setEdge((e) => (e.l === l && e.r === r ? e : { l, r }))
-  }
+  const watch = () => setSeen(Math.round(ref.current?.scrollLeft ?? 0))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(watch, [w, total])
+  const edge = { l: seen > 4, r: w > 0 && seen + w < total + 16 - 4 }
+
+  // the trucks out of sight on each side, and whether one of them loses parcels
+  const away = { l: 0, r: 0, bad: { l: false, r: false } }
+  let first = 0
+  cols.forEach((stack, i) => {
+    const lane = lanes[first]
+    first += parts[i]
+    const side = lane.x + lane.w / 2 < seen ? "l" : lane.x + lane.w / 2 > seen + w ? "r" : null
+    if (!side) return
+    const rows = stack.flatMap((g) => g.rows)
+    away[side] += rows.length
+    away.bad[side] ||= rows.some((r) => r.shape === "late" || r.shape === "full")
+  })
 
   const at = (col: number, line: number): React.CSSProperties => ({
     width: lanes[col].w + 16,
@@ -134,7 +146,29 @@ export function Columns({ groups, min, want, loose = min, max = 344, children }:
   const fade = edge.l || edge.r ? `linear-gradient(to right, ${edge.l ? "transparent, #000 40px" : "#000"}, ${edge.r ? "#000 calc(100% - 56px), transparent" : "#000"})` : undefined
 
   let col = 0
+  const step = (to: 1 | -1) => ref.current?.scrollBy({ left: to * w * 0.7, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
   return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+    {(["l", "r"] as const).map(
+      (side) =>
+        edge[side] && away[side] > 0 && (
+          <button
+            key={side}
+            type="button"
+            onClick={() => step(side === "r" ? 1 : -1)}
+            className={cx(
+              "num absolute top-0 z-10 flex h-[24px] items-center gap-0.5 rounded-md bg-page px-2 text-[12px] font-medium hover:text-ink",
+              side === "r" ? "-right-2" : "-left-2",
+              away.bad[side] ? "text-[var(--acc-ink)]" : "text-mute",
+              focusRing,
+            )}
+          >
+            {side === "l" && <ChevronLeft aria-hidden="true" className="size-3.5" />}
+            {t("board_more", { n: away[side] })}
+            {side === "r" && <ChevronRight aria-hidden="true" className="size-3.5" />}
+          </button>
+        ),
+    )}
     <div
       ref={ref}
       onScroll={watch}
@@ -189,6 +223,7 @@ export function Columns({ groups, min, want, loose = min, max = 344, children }:
           )}
         </div>
       )}
+    </div>
     </div>
   )
 }

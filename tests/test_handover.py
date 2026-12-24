@@ -108,3 +108,21 @@ def test_the_page_gets_it_in_its_language(last):
     got = TestClient(api.app).get("/api/handover", params={"as_of": end.isoformat(), "lang": "en"})
     assert got.status_code == 200
     assert got.json()["summary"]["text"].startswith("Shift ")
+
+
+@pytest.mark.db
+def test_a_truck_that_never_left_is_told_once_with_all_its_parcels(last):
+    conn, end = last
+    never = conn.execute(
+        "select trip_id from kpi.truck "
+        "where departed_at is null and planned_departure <= %s and planned_departure > %s",
+        (end - timedelta(hours=1), end - timedelta(hours=8 * 9)),
+    ).fetchall()
+    told = [t for back in range(9) for t in handover.read(conn, end - timedelta(hours=8 * back))["not_left"]]
+    assert sorted(t["trip_id"] for t in told if t["trip_id"] in {n["trip_id"] for n in never}) == sorted(
+        n["trip_id"] for n in never
+    )
+    for back in range(9):
+        h = handover.read(conn, end - timedelta(hours=8 * back))
+        assert h["figures"]["not_left"] == sum(t["missed"] for t in h["not_left"])
+        assert not {t["trip_id"] for t in h["not_left"]} & {t["trip_id"] for t in h["trucks"] + h["loading"]}

@@ -188,6 +188,10 @@ def test_at_a_hub_with_members_an_order_counts_for_everyone(people, monkeypatch)
             assert missed(lead) == (left, orders)
             earlier = boss.post("/api/outcome", json={"as_of": "2026-12-13T20:30"}).json()
             assert truck["trip_id"] not in [o["trip_id"] for o in earlier["given"]["orders"]]
+            (given,) = [r for r in lead.get("/api/outbox").json() if r["outbox_id"] > first]
+            call = {"outbox_id": given["outbox_id"], "as_of": AT, "confirm": True}
+            assert boss.post("/api/orders/cancel", json=call).status_code == 200  # what the page says is not asked
+            assert missed(lead)[1] == [] and len(lead.get("/api/outbox").json()) >= 1
             monkeypatch.setenv("SORTDESK_ACCESS", "open")
             assert missed(TestClient(api.app)) == (0, [])  # on the demo a visitor's orders stay their own
         finally:

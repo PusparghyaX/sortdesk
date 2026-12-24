@@ -13,11 +13,12 @@ export function trouble(board: Board): Outage | undefined {
 /**
  * How fast the line is sorting now: parcels per minute over the last 15 minutes it was running.
  * Minutes inside a sorter stop are skipped, so a stop that just ended doesn't drag the rate down.
+ * What moved people should add (`board.boost`) is not in it: nobody has measured that yet.
  * `down` is true when the sorter is stopped right now.
  */
 export function sortPace(board: Board): { perMin: number; down: boolean } {
-  const down = trouble(board)?.state === "down"
-  return { perMin: ratePerMin(board, "sort") + (down ? 0 : (board.boost ?? 0)), down }
+  const down = board.outages.some((o) => o.ongoing && o.state === "down")
+  return { perMin: ratePerMin(board, "sort"), down }
 }
 
 /** Parcels per minute through one stage over the last 15 minutes the sorter was running. */

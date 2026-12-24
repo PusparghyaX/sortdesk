@@ -250,12 +250,13 @@ def test_a_stale_suggestion_cannot_be_confirmed(client, monkeypatch):
     s = suggest(client, monkeypatch, BEHIND)
 
     def refuse(*args, **kwargs):
-        raise outbox.Stale
+        raise outbox.Stale(datetime(2026, 12, 13, 20, 33, tzinfo=api.clock.BANGKOK))
 
     monkeypatch.setattr(api.outbox, "add", refuse)
     r = decide(client, s["thread_id"], True)
     assert r.status_code == 409
-    assert "คำแนะนำนี้ไม่ได้นับ" in r.json()["detail"]
+    assert "มีคนยืนยันย้ายคนไปแล้วเมื่อ 20:33" in r.json()["detail"]
+    assert r.json()["code"] == "moved"
     assert decide(client, s["thread_id"], True).status_code == 404
 
 

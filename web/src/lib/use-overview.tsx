@@ -11,6 +11,7 @@ import { withOutcome } from "@/lib/outcome"
 import { onChance, waitMs } from "@/lib/retry"
 import { isObject } from "@/lib/storage"
 import { reloadIfNew } from "@/lib/version"
+import { asTheDesk } from "@/lib/plan-effect"
 import { why } from "@/lib/why"
 import { OUTBOX_CHANGED } from "@/lib/events"
 
@@ -104,6 +105,7 @@ export function OverviewProvider({ children }: { children: React.ReactNode }) {
       // without a plan the briefing only leaves out the moves
       api
         .plan(asOf)
+        .then(asTheDesk)
         .then((p) => setPlan((now) => (planned.current?.at === asOf ? p : now)))
         .catch(() => current && setPlan(null))
     }, 350)

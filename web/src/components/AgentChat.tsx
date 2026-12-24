@@ -33,6 +33,7 @@ import { useLayout, useWide } from "@/lib/layout"
 import { useMe } from "@/lib/me"
 import { keep, kept, merged } from "@/lib/sessions"
 import { onOtherTab } from "@/lib/storage"
+import { withEffect } from "@/lib/plan-effect"
 import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
@@ -174,7 +175,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, title: s.turns.length ? s.title : title, turns: [...s.turns, turn], at: Date.now() })))
       }
       if (now) return
-      const run = wish ? api.order({ ...wish, as_of: at, lang }) : kind === "ask" ? api.ask(q, at, history) : kind === "moves" ? api.moves(at, lang) : api.summary(at, lang)
+      const run = wish ? api.order({ ...wish, as_of: at, lang }) : kind === "ask" ? api.ask(q, at, history) : kind === "moves" ? api.moves(at, lang).then(withEffect) : api.summary(at, lang)
       run
         .then((data) => patch(sid!, tid, { status: "done", [kind === "ask" ? "answer" : kind]: data }))
         .catch((e: Error) => patch(sid!, tid, { status: "error", error: why(e, t) }))
@@ -240,11 +241,11 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       if (decision === "confirmed" && turn?.moves) {
         const { moves, heads, queues, as_of } = turn.moves
         setSettled({ moves, on: data })
-        giveMoves({ moves, heads, queues, at: as_of })
+        giveMoves({ moves, heads, queues, at: as_of, id: outboxId, text: turn.moves.draft ?? undefined })
       }
       if (decision === "confirmed" && turn?.order) {
         const { kind, trip_id, minutes, as_of } = turn.order.order
-        giveOrder({ kind, trip_id, minutes, at: as_of })
+        giveOrder({ kind, trip_id, minutes, at: as_of, id: outboxId, text: turn.order.draft })
       }
       window.dispatchEvent(new Event(OUTBOX_CHANGED))
     },

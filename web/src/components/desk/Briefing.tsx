@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/Button"
 import { useAgent } from "@/components/AgentChat"
+import { CallOff } from "@/components/CallOff"
 import { Sent } from "@/components/Decide"
 import { MascotFigure } from "@/components/Mascot"
 import { behind, span, stake } from "@/components/board/shared"
@@ -20,9 +21,10 @@ import { duration, useI18n, type Key } from "@/lib/i18n"
 import { useLayout } from "@/lib/layout"
 import { useMe } from "@/lib/me"
 import { saved } from "@/lib/outcome"
+import { sortPace } from "@/lib/pace"
 import { shiftEnd, shiftStart } from "@/lib/shift"
 import { useChoices } from "@/lib/use-choices"
-import { useOutbox } from "@/lib/outbox"
+import { useOrdered } from "@/lib/outbox"
 import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
@@ -32,7 +34,7 @@ type T = ReturnType<typeof useI18n>["t"]
 export function headline(b: Found, t: T): string {
   if (b.sorter) return t(b.sorter.state === "slow" ? "br_h_slow" : "br_h_down", { d: duration(t, Math.max(1, b.sorter.minutes)) })
   if (b.late.length) return t("br_h_late", { n: b.late.length, p: num(b.late.reduce((n, x) => n + stake(x), 0)) })
-  if (b.full.length) return t("br_h_full", { n: b.full.length })
+  if (b.full.length) return t("br_h_full", { n: b.full.length, p: num(b.full.reduce((n, x) => n + stake(x), 0)) })
   if (b.stuck.length) return t("br_h_stuck", { n: b.stuck.length, p: num(b.stuck.reduce((n, x) => n + x.still_here, 0)) })
   if (b.left.length) return t("br_h_left", { n: b.left.length, p: num(b.left.reduce((n, x) => n + x.unsorted, 0)) })
   if (b.moves) return t("br_h_move", { n: num(b.moves.missed_before - b.moves.missed_after) })
@@ -61,6 +63,7 @@ export function Briefing({ id = "agent-alert", className, children }: { id?: str
 
   const hub = (x: Trip) => (lang === "th" ? x.hub_th : x.hub_en)
   const calm = isCalm(b)
+  const down = b.sorter?.state === "down"
   const then = (run: () => void) => () => {
     setPreview(null)
     run()
@@ -96,12 +99,12 @@ export function Briefing({ id = "agent-alert", className, children }: { id?: str
   }
   if (worst)
     todo.push({
-      worth: b.sorter ? 0 : stake(worst),
+      worth: down ? 0 : stake(worst),
       item: (lead) => (
-        <Item key="worst" lead={lead} title={t(b.sorter ? "br_worst_waiting" : "br_worst", { hub: hub(worst), at: hhmm(worst.cutoff) })}>
+        <Item key="worst" lead={lead} title={t(down ? "br_worst_waiting" : "br_worst", { hub: hub(worst), at: hhmm(worst.cutoff) })}>
           <p>
-            {t(b.sorter ? "br_worst_wait" : "br_worst_left", { n: num(stake(worst)), all: num(worst.promised) })}
-            {!b.sorter && worst.sorted_by && ` ${t("br_worst_late", { d: span(t, Math.max(1, behind(worst))) })}`}
+            {t(down ? "br_worst_wait" : "br_worst_left", { n: num(stake(worst)), all: num(worst.promised) })}
+            {!down && worst.sorted_by && ` ${t("br_worst_late", { d: span(t, Math.max(1, behind(worst))) })}`}
           </p>
           <div className="mt-2.5 flex gap-2">
             {best && (
@@ -141,8 +144,10 @@ export function Briefing({ id = "agent-alert", className, children }: { id?: str
   const nextTruck = [...data.trips].sort((a, z) => a.cutoff.localeCompare(z.cutoff))[0]
   const nextIn = data.inbound.find((x) => !x.arrived_at)
 
-  const under = b.sorter
-    ? t("br_s_down", { n: b.late.length })
+  const under = down
+    ? b.late.length ? t("br_s_down", { n: b.late.length }) : ""
+    : b.sorter
+      ? [t("br_s_slow", { r: num(Math.round(sortPace(data.board).perMin)) }), b.late.length ? t("br_s_slow_late", { n: b.late.length }) : ""].filter(Boolean).join(" ")
     : b.stage && b.late.length
       ? t(b.stage.have < b.stage.need ? "br_s_stage" : "br_s_stage_full", { stage: t(`stage_${b.stage.name}` as Key), have: b.stage.have, need: b.stage.need })
       : b.full.length && !b.late.length
@@ -237,7 +242,7 @@ const FEW_ROWS = 3
 /** What has been confirmed this shift and whether it has gone out, the newest first. */
 function Ordered() {
   const { t } = useI18n()
-  const rows = useOutbox()
+  const rows = [...useOrdered()].reverse()
   const { data } = useOverview()
   const got = data ? saved(data) : 0
   const [all, setAll] = useState(false)
@@ -252,8 +257,9 @@ function Ordered() {
       )}
       <ul className="mt-1.5 flex flex-col gap-2">
         {rows.slice(0, all ? undefined : FEW_ROWS).map((r) => (
-          <li key={r.outbox_id}>
-            <Sent id={r.outbox_id} message={r.message} />
+          <li key={r.id}>
+            <Sent line={r} />
+            <CallOff line={r} className="px-3.5" />
           </li>
         ))}
       </ul>

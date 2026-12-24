@@ -18,6 +18,7 @@ import psycopg
 from typing_extensions import TypedDict
 
 from . import desk, planner, tools
+from .floor import Floor as LookAhead
 from .planner import RATE, Move, after_moves, shift_end
 
 
@@ -103,12 +104,38 @@ def _minutes(a: datetime, b: datetime) -> float:
     return max(0.0, (b - a) / timedelta(minutes=1))
 
 
-def estimate(
-    conn: psycopg.Connection[Any], as_of: datetime, ordered: list[Ordered], moved: list[Moved], hours: int = 3
-) -> Outcome:
-    """The trucks still at the hub as the orders should leave them, for the orders given by `as_of`."""
-    ordered = [o for o in ordered if o["at"] <= as_of]
+class Floor(TypedDict):
+    """What the estimate starts from. It takes the longest to read and is the same for every set of orders."""
+
+    cutoffs: dict[int, datetime]  # of the trucks still to cut off
+    loading: dict[int, datetime]  # of those past it and still here
+    per_min: float  # 0 while the sorter is stopped
+    look: LookAhead
+
+
+def floor(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 3) -> Floor:
     tools.use_hub(conn)
+    pace = tools.sort_pace(conn, as_of, tools.shift_start(as_of))
+    return {
+        "cutoffs": {t["trip_id"]: t["cutoff"] for t in tools.trips_at_risk(conn, as_of, hours=hours, limit=1000)},
+        "loading": {t["trip_id"]: t["cutoff"] for t in desk.loading_trucks(conn, as_of)},
+        "per_min": 0.0 if pace["down"] else pace["per_min"],
+        "look": pace["floor"],
+    }
+
+
+def estimate(
+    conn: psycopg.Connection[Any],
+    as_of: datetime,
+    ordered: list[Ordered],
+    moved: list[Moved],
+    at: Floor | None = None,
+    only: int | None = None,
+) -> Outcome:
+    """The trucks still at the hub as the orders should leave them, for the orders given by `as_of`.
+
+    `only` one truck is quicker to work out, and comes out the same as among the others."""
+    ordered = [o for o in ordered if o["at"] <= as_of]
     boosts = [b for b in map(boost, (m for m in moved if m["at"] <= as_of)) if b["per_min"] > 0]
     if not ordered and not boosts:
         return {"trucks": [], "boosts": []}
@@ -118,13 +145,11 @@ def estimate(
     extra = {o["trip_id"] for o in ordered if o["kind"] == "extra"}
     none = timedelta(0)
 
-    cutoffs = {t["trip_id"]: t["cutoff"] for t in tools.trips_at_risk(conn, as_of, hours=hours, limit=1000)}
+    at = at or floor(conn, as_of)
     # a truck past its cut-off is judged at that moment; one that cut off before the first order is left as it was
-    cutoffs |= {t["trip_id"]: t["cutoff"] for t in desk.loading_trucks(conn, as_of) if t["cutoff"] > began}
-    cutoffs = {trip: cut + held.get(trip, none) for trip, cut in cutoffs.items()}
-
-    pace = tools.sort_pace(conn, as_of, tools.shift_start(as_of))
-    per_min = 0.0 if pace["down"] else pace["per_min"]
+    cutoffs = at["cutoffs"] | {trip: cut for trip, cut in at["loading"].items() if cut > began}
+    cutoffs = {trip: cut + held.get(trip, none) for trip, cut in cutoffs.items() if only in (None, trip)}
+    per_min = at["per_min"]
 
     def gained(until: datetime) -> float:
         return sum(b["per_min"] * _minutes(b["at"], min(until, b["until"])) for b in boosts)
@@ -136,11 +161,11 @@ def estimate(
             seen.setdefault(cut, []).append(trip)
     missed: dict[int, int] = {}
     with conn.cursor() as cur:
-        for at, trips in seen.items():
-            reach = [per_min * _minutes(at, cutoffs[t]) + gained(cutoffs[t]) for t in trips]
-            since = [per_min * _minutes(rushed[t], at) if t in rushed else 0.0 for t in trips]
+        for judged, trips in seen.items():
+            reach = [per_min * _minutes(judged, cutoffs[t]) + gained(cutoffs[t]) for t in trips]
+            since = [per_min * _minutes(rushed[t], judged) if t in rushed else 0.0 for t in trips]
             args = {
-                "as_of": at,
+                "as_of": judged,
                 "trips": trips,
                 "reach": reach,
                 "first_reach": [a + b for a, b in zip(reach, since, strict=True)],
@@ -153,8 +178,8 @@ def estimate(
     # the trucks still to cut off by the same look ahead as the desk's own figures, so that the two agree
     ahead = {trip: cut for trip, cut in cutoffs.items() if cut > as_of}
     more = {trip: gained(cut) for trip, cut in ahead.items()}
-    sorted_since = {trip: per_min * _minutes(at, as_of) for trip, at in rushed.items()}
-    missed |= pace["floor"].with_orders(ahead, more, sorted_since)
+    sorted_since = {trip: per_min * _minutes(since, as_of) for trip, since in rushed.items()}
+    missed |= at["look"].with_orders(ahead, more, sorted_since)
     trucks: list[After] = []
     for trip, cut in cutoffs.items():
         unknown = not per_min and cut > as_of and trip not in extra

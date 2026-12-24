@@ -46,7 +46,7 @@ from . import (
     summary,
     tools,
 )
-from .agent import Floor, Said, State, build_graph, lang_of
+from .agent import ROLE_TH, Floor, Said, State, build_graph, lang_of, list_moves
 from .assistant import Model, ModelError, Number, gemini
 from .planner import ROLES, Move, Outlook, Step, advise, after_moves, can_sort, hours_at, wait_now
 
@@ -149,7 +149,8 @@ class TooOld(Exception):
 
 class Confirmed(TypedDict, total=False):
     by: str | None
-    given: outbox.Given | None
+    given: outbox.Given | outbox.Cancelled | None
+    along: int
 
 
 #: who is confirming in this request, and what; empty for a database without accounts
@@ -301,12 +302,35 @@ class MovesResponse(BaseModel):
     draft: str | None
 
 
+class OrderGiven(BaseModel):
+    kind: orders.OrderKind
+    trip_id: int
+    minutes: int = Field(default=0, ge=0, le=60)
+    at: AsOf
+
+
+class MovesGiven(BaseModel):
+    moves: list[Move] = Field(max_length=12)
+    heads: dict[str, int]
+    queues: dict[str, int]
+    at: AsOf
+
+
+MOST_ORDERS, MOST_MOVES = 40, 10
+
+
+class OrdersGiven(BaseModel):
+    orders: list[OrderGiven] = Field(default=[], max_length=MOST_ORDERS)
+    moves: list[MovesGiven] = Field(default=[], max_length=MOST_MOVES)
+
+
 class OrderRequest(BaseModel):
     kind: orders.OrderKind
     trip_id: int
     as_of: AsOf = Field(description="Bangkok time if no offset is given")
     minutes: int = Field(default=20, ge=5, le=60, description="how long to hold the truck")
     lang: Lang = "th"
+    given: OrdersGiven = Field(default=OrdersGiven(), description="what is confirmed already, on the open demo")
 
 
 class OrderResponse(BaseModel):
@@ -328,6 +352,7 @@ class Seen(BaseModel):
 class Decision(BaseModel):
     approve: StrictBool
     seen: Seen | None = None
+    given: OrdersGiven = OrdersGiven()  # as in OrderRequest, so that one order is not given twice
 
 
 class DecisionResponse(BaseModel):
@@ -446,23 +471,82 @@ def ask(req: AskRequest, request: Request) -> AskResponse:
     return AskResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
 
 
+def _signs() -> bool:
+    """Whether an order can be kept with who gave it. Without that it is still confirmed, only unsigned."""
+    return accounts.ready() and outbox.has_names()
+
+
+def _shared() -> bool:
+    """Whether the orders counted are everyone's, from the outbox, and not the ones the page sends."""
+    return accounts.members_only() and _signs()
+
+
+def _in_force(given: OrdersGiven) -> list[outcome.Ordered]:
+    ordered: dict[tuple[int, str], outcome.Ordered] = {}
+    for o in given.orders:  # the last word counts: a truck is held once, for the length asked for last
+        ordered[o.trip_id, o.kind] = {
+            "kind": o.kind,
+            "trip_id": o.trip_id,
+            "minutes": o.minutes,
+            "at": clock.moment(o.at),
+        }
+    return list(ordered.values())
+
+
+def _counted(at: datetime, sent: OrdersGiven) -> tuple[list[outcome.Ordered], list[outcome.Moved]]:
+    """The confirmed orders and moves an estimate at `at` counts; `sent` are those the page kept."""
+    given = _everyones(at) if _shared() else sent
+    return _in_force(given), _moved(given.moves)
+
+
+def _moved(moves: list[MovesGiven]) -> list[outcome.Moved]:
+    return [{"moves": m.moves, "heads": m.heads, "queues": m.queues, "at": clock.moment(m.at)} for m in moves]
+
+
+class Refused(Exception):
+    """An order that somebody confirmed first. The page words it from `code` and `at`; `detail` is for the rest."""
+
+    def __init__(self, code: Literal["given", "moved"], at: datetime, detail: str) -> None:
+        self.code, self.at = code, at.astimezone(clock.BANGKOK)
+        self.detail = detail.format(at=f"{self.at:%H:%M}")
+
+
+def _not_twice(req: OrderRequest | OrderGiven, ordered: list[outcome.Ordered]) -> None:
+    for o in ordered:
+        if (o["trip_id"], o["kind"]) == (req.trip_id, req.kind) and (req.kind != "hold" or o["minutes"] == req.minutes):
+            raise Refused("given", o["at"], "สั่งไปแล้วเมื่อ {at}")
+
+
+@app.exception_handler(Refused)
+def refused(_: Request, exc: Refused) -> JSONResponse:
+    return JSONResponse({"detail": exc.detail, "code": exc.code, "at": exc.at.isoformat()}, status_code=409)
+
+
 def _suggest(thread_id: str, as_of: datetime, lang: str, order: OrderRequest | None = None) -> dict[str, Any]:
     """Work out a staffing plan, or an order for one truck, up to where it waits for the lead."""
     at = clock.moment(as_of)
     start: State = {"kind": "order" if order else "moves", "as_of": at.isoformat(), "lang": lang}
     if order:
         with db.connect(at) as conn:
-            start["order"] = orders.facts(conn, at, order.trip_id, order.kind, order.minutes, lang)
+            given = _counted(at, order.given)
+            start["order"] = orders.facts(conn, at, order.trip_id, order.kind, order.minutes, lang, *given)
     return dict(graph.invoke(start, _config(thread_id)))
 
 
-@app.get("/api/trucks/{trip_id}/orders")
-def truck_orders(trip_id: int, as_of: AsOf) -> list[orders.Choice]:
-    """What the lead could order for this truck and what each should bring, without a draft to confirm."""
-    at = clock.moment(as_of)
+class OutcomeRequest(OrdersGiven):
+    as_of: AsOf
+    #: a staffing plan nobody has confirmed, counted as if it were: what it brings, by the desk's own estimate
+    plan: MovesGiven | None = None
+
+
+@app.post("/api/trucks/{trip_id}/orders")
+def truck_orders(trip_id: int, req: OutcomeRequest) -> list[orders.Choice]:
+    """What the lead could still order for this truck and what each should bring on top of what is confirmed,
+    without a draft to confirm."""
+    at = clock.moment(req.as_of)
     try:
         with db.connect(at) as conn:
-            return orders.choices(conn, at, trip_id)
+            return orders.choices(conn, at, trip_id, *_counted(at, req))
     except orders.NoTruck as exc:
         raise HTTPException(status_code=404, detail="รถคันนี้ตัดรอบไปแล้ว") from exc
     except psycopg.Error as exc:
@@ -472,6 +556,7 @@ def truck_orders(trip_id: int, as_of: AsOf) -> list[orders.Choice]:
 @app.post("/api/orders")
 def order_for_truck(req: OrderRequest) -> OrderResponse:
     """What sorting one truck first, holding it or an extra truck should bring, with the message to confirm."""
+    _not_twice(req, _counted(clock.moment(req.as_of), req.given)[0])
     thread_id = uuid.uuid4().hex
     try:
         state = _suggest(thread_id, req.as_of, req.lang, req)
@@ -496,32 +581,6 @@ def moves(req: MovesRequest) -> MovesResponse:
     return MovesResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
 
 
-class OrderGiven(BaseModel):
-    kind: orders.OrderKind
-    trip_id: int
-    minutes: int = Field(default=0, ge=0, le=60)
-    at: AsOf
-
-
-class MovesGiven(BaseModel):
-    moves: list[Move] = Field(max_length=12)
-    heads: dict[str, int]
-    queues: dict[str, int]
-    at: AsOf
-
-
-MOST_ORDERS, MOST_MOVES = 40, 10
-
-
-class OrdersGiven(BaseModel):
-    orders: list[OrderGiven] = Field(default=[], max_length=MOST_ORDERS)
-    moves: list[MovesGiven] = Field(default=[], max_length=MOST_MOVES)
-
-
-class OutcomeRequest(OrdersGiven):
-    as_of: AsOf
-
-
 class OutcomeResponse(BaseModel):
     trucks: list[outcome.After]
     boosts: list[outcome.Boost]
@@ -536,27 +595,28 @@ def what_orders_do(req: OutcomeRequest) -> OutcomeResponse:
     On the open demo those are the visitor's own, sent by the page, so that visitors do not order each other's
     trucks about. Where members sign in they are everyone's, from the outbox."""
     at = clock.moment(req.as_of)
-    shared = accounts.members_only() and accounts.ready()
-    given: OrdersGiven = _everyones(at) if shared else req
-    ordered: dict[tuple[int, str], outcome.Ordered] = {}
-    for o in given.orders:  # the last word counts: a truck is held once, for the length asked for last
-        one: outcome.Ordered = {**o.model_dump(), "at": clock.moment(o.at)}  # type: ignore[typeddict-item]
-        ordered[o.trip_id, o.kind] = one
-    moved: list[outcome.Moved] = [
-        {"moves": m.moves, "heads": m.heads, "queues": m.queues, "at": clock.moment(m.at)} for m in given.moves
-    ]
+    ordered, moved = _counted(at, req)
+    if req.plan:
+        moved += _moved([req.plan])
     with db.connect(at) as conn:
-        got = outcome.estimate(conn, at, list(ordered.values()), moved)
-    return OutcomeResponse(**got, given=OrdersGiven(orders=given.orders, moves=given.moves) if shared else None)
+        got = outcome.estimate(conn, at, ordered, moved)
+    return OutcomeResponse(**got, given=_everyones(at) if _shared() else None)
 
 
 def _everyones(at: datetime) -> OrdersGiven:
-    rows = outbox.given(at)
+    ordered: dict[tuple[int, str], dict[str, Any]] = {}
+    moved = []
+    for row in outbox.given(at):
+        order, moves = row["given"]["order"], row["given"]["moves"]
+        if order:
+            # calling off a hold ends it, also when it had taken the place of a shorter one
+            ordered.pop((order["trip_id"], order["kind"]), None)
+            if not row["cancelled"]:
+                ordered[order["trip_id"], order["kind"]] = order
+        elif moves and not row["cancelled"]:
+            moved.append(moves)
     return OrdersGiven.model_validate(
-        {
-            "orders": [r["order"] for r in rows if r["order"]][-MOST_ORDERS:],
-            "moves": [r["moves"] for r in rows if r["moves"]][-MOST_MOVES:],
-        }
+        {"orders": list(ordered.values())[-MOST_ORDERS:], "moves": moved[-MOST_MOVES:]}
     )
 
 
@@ -580,7 +640,7 @@ def _again(thread_id: str, seen: Seen) -> bool:
 @app.post("/api/approvals/{thread_id}")
 def decide(thread_id: str, decision: Decision, request: Request) -> DecisionResponse:
     """The lead's confirm or cancel for one paused answer. Each pause is decided once."""
-    signs = decision.approve and accounts.ready()
+    signs = decision.approve and _signs()
     who = _who(request) if signs else None
     with _approval_lock:
         if not _waits(thread_id) and not (decision.approve and decision.seen and _again(thread_id, decision.seen)):
@@ -593,22 +653,113 @@ def decide(thread_id: str, decision: Decision, request: Request) -> DecisionResp
                 and clock.too_old_to_decide(datetime.fromisoformat(asked["as_of"]))
             ):
                 raise TooOld
+            if decision.approve and "order" in asked:
+                judged = clock.moment(now()) if clock.live() else datetime.fromisoformat(asked["as_of"])
+                given, _ = _counted(judged, decision.given)
+                order = {k: asked["answer"][k] for k in ("kind", "trip_id", "minutes")}
+                _not_twice(OrderGiven(**order, at=judged), given)
             if signs:
                 _confirmed.set({"by": who["name"] if who else None, "given": _given(asked["answer"])})
             state = graph.invoke(Command(resume=decision.approve), _config(thread_id))
         except outbox.Stale as exc:
-            detail = "กะนี้มีการยืนยันย้ายคนที่คำแนะนำนี้ไม่ได้นับ กดเสนอใหม่ด้วยเวลาหลังการยืนยันล่าสุด"
-            raise HTTPException(status_code=409, detail=detail) from exc
+            if exc.at:
+                raise Refused("moved", exc.at, "มีคนยืนยันย้ายคนไปแล้วเมื่อ {at} กดเสนอใหม่เพื่อดูแผนล่าสุด") from exc
+            raise HTTPException(status_code=409, detail="คนในกะเปลี่ยนไปหลังคำแนะนำนี้ กดเสนอใหม่") from exc
         except TooOld as exc:
             detail = "คำแนะนำนี้เป็นของเวลาที่ผ่านไปแล้ว กลับมาที่เวลาตอนนี้แล้วกดเสนอใหม่"
             raise HTTPException(status_code=409, detail=detail) from exc
+        except Refused:
+            raise
         except Exception as exc:
-            raise HTTPException(status_code=503, detail="บันทึกไม่สำเร็จ ลองถามใหม่อีกครั้ง") from exc
+            log.exception("a confirmed order was not saved")
+            raise HTTPException(status_code=503, detail="ยังไม่ได้บันทึกคำสั่ง กดยืนยันอีกครั้ง") from exc
         finally:
             _forget(thread_id)
     if not decision.approve:
         return DecisionResponse(status="rejected")
     return DecisionResponse(status="approved", outbox_id=state["outbox_id"])
+
+
+class CancelRequest(BaseModel):
+    """Which confirmed order to call off. The open demo's outbox does not say what an order was, so the page does."""
+
+    outbox_id: int
+    as_of: AsOf
+    lang: Lang = "th"
+    order: OrderGiven | None = None
+    moves: MovesGiven | None = None
+    confirm: StrictBool = False  # without it nothing is queued: the lead reads the message first
+
+
+class CancelResponse(BaseModel):
+    text: str
+    at: str
+    outbox_id: int | None = None  # of the message that calls it off
+
+
+@app.post("/api/orders/cancel")
+def cancel_order(req: CancelRequest, request: Request) -> CancelResponse:
+    """Call off a confirmed order: a message to the team, and for people moved the same move back."""
+    at = clock.moment(req.as_of)
+    row = outbox.one(req.outbox_id)
+    order, moves = req.order, req.moves
+    if _shared():
+        kept = (row or {}).get("given") or {}
+        order = OrderGiven(**kept["order"]) if kept.get("order") else None
+        moves = MovesGiven(**kept["moves"]) if kept.get("moves") else None
+    if order is None and moves is None:
+        raise HTTPException(status_code=404, detail="ไม่พบคำสั่งนี้แล้ว")
+    back: list[Move] = []
+    if order:
+        try:
+            with db.connect(at) as conn:
+                text = orders.cancel_text(conn, at, order.trip_id, order.kind, order.minutes, order.at, req.lang)
+        except orders.NoTruck as exc:
+            raise HTTPException(status_code=404, detail="ไม่พบคำสั่งนี้แล้ว") from exc
+    else:
+        assert moves is not None
+        back = moves_back(moves.moves)
+        text = cancel_moves_text(at, clock.moment(moves.at), back, req.lang)
+    if not req.confirm:
+        return CancelResponse(text=text, at=at.isoformat())
+    if clock.too_old_to_decide(at):
+        raise HTTPException(status_code=409, detail="กำลังย้อนดูอยู่ กลับมาที่เวลาตอนนี้แล้วยกเลิกอีกครั้ง")
+    effect: outbox.Effect | None = None
+    if back and row and row["moves"] and row["moves_until"] > at and not row["cancelled_at"]:
+        if min(after_moves(_staffing(at)["heads"], back).values()) < 0:
+            raise HTTPException(status_code=409, detail="คนชุดนี้ถูกย้ายต่อไปจุดอื่นแล้ว ดูแผนย้ายคนใหม่แทน")
+        effect = {"moves": back, "since": at.isoformat(), "until": row["moves_until"].isoformat(), "seen": None}
+    kept_as: Confirmed = {"along": req.outbox_id}
+    if _signs():
+        who = _who(request)
+        kept_as |= {
+            "by": who["name"] if who else None,
+            "given": {"order": None, "moves": None, "at": at.isoformat()},
+        }
+    _confirmed.set(kept_as)
+    try:
+        queued = _queue(f"{outbox.CANCEL}{req.outbox_id}", text, effect)
+    except TooOld as exc:
+        raise HTTPException(status_code=409, detail="กำลังย้อนดูอยู่ กลับมาที่เวลาตอนนี้แล้วยกเลิกอีกครั้ง") from exc
+    except Exception as exc:
+        log.exception("a cancelled order was not saved")
+        raise HTTPException(status_code=503, detail="ยังไม่ได้ยกเลิก กดอีกครั้ง") from exc
+    return CancelResponse(text=text, at=at.isoformat(), outbox_id=queued)
+
+
+def moves_back(moves: list[Move]) -> list[Move]:
+    return [
+        {**m, "from_role": m["to_role"], "to_role": m["from_role"], "hours_before": None, "hours_after": 0}
+        for m in moves
+    ]
+
+
+def cancel_moves_text(at: datetime, ordered: datetime, back: list[Move], lang: str) -> str:
+    when, then = (f"{x.astimezone(clock.BANGKOK):%H:%M}" for x in (at, ordered))
+    if lang == "en":
+        return f"At {when} the move ordered at {then} is off, please go back: {list_moves(back, lang)}"
+    people = " และ".join(f"จาก{ROLE_TH[m['from_role']]} {m['people']} คนกลับไป{ROLE_TH[m['to_role']]}" for m in back)
+    return f"ณ {when} ขอยกเลิกการย้ายคนที่สั่งไว้ตอน {then} ให้คน{people}"
 
 
 @app.get("/api/summary")
@@ -632,7 +783,9 @@ def shift_handover(as_of: AsOf, lang: Lang = "th") -> dict[str, Any]:
             return dict(handover.read(conn, at, lang))
 
     try:
-        return _handovers[lang].get(at, read) if clock.live() else read(at)
+        got = _handovers[lang].get(at, read) if clock.live() else read(at)
+        # not kept with the rest: an order can come or go at any time
+        return {**got, "orders": outbox.during(got["summary"]["shift_start"], got["summary"]["as_of"])}
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 
@@ -749,6 +902,8 @@ class PlanPreview(BaseModel):
     missed_before: int
     missed_after: int
     until: str
+    heads: dict[str, int]
+    queues: dict[str, int]
     hours: dict[str, float | None]  # to clear each queue with who is there now, None when nobody is
     can: int | None  # parcels an hour the people there can sort, None while the sorter stands
     wait: float | None  # minutes until a parcel that reaches the hub now is sorted, None when nobody can say
@@ -773,6 +928,8 @@ def plan_preview(as_of: AsOf) -> PlanPreview:
         hours={r: _finite(hours_at(r, floor["queues"].get(r, 0), floor["heads"], outlook.get("look"))) for r in ROLES},
         can=can_sort(look, floor["heads"]) if look else None,
         wait=wait_now(look, floor["heads"]) if look else None,
+        heads=floor["heads"],
+        queues=floor["queues"],
     )
 
 

@@ -1,12 +1,13 @@
 """Orders for one truck, a suggestion the server forgot, and a question that follows another."""
 
+import os
 from datetime import datetime, timedelta
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
-from sortdesk_app import api, clock, db, orders, tools
+from sortdesk_app import api, clock, db, orders, outbox, tools
 from sortdesk_app.agent import BANGKOK, build_graph
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -30,34 +31,35 @@ PLACES: list[orders.Place] = [
 def facts(kind: orders.OrderKind, **more) -> orders.OrderFacts:
     held = {10: 400, 20: 250, 30: 90} if kind == "hold" else {}
     base = {"kind": kind, "minutes": 20, "lang": "th", "truck": TRUCK, "places": PLACES, "per_min": 40.0, "held": held}
+    base |= {"now": 500, "rushed": 200, "given": {}}
     return {**base, **more}  # type: ignore[typeddict-item]
 
 
-def test_sorting_a_truck_first_saves_only_what_is_on_the_floor():
+def test_sorting_a_truck_first_says_what_it_brings_and_where_the_parcels_are():
     order, draft = orders.compose(AS_OF, facts("rush"))
-    assert (order["before"], order["after"]) == (500, 200)  # 200 are still on an inbound truck
+    assert (order["before"], order["after"]) == (500, 200)
     assert order["slows"] == 15  # 600 parcels at 40 a minute
-    assert draft.startswith("ณ 20:40 ขอเร่งคัดของรถไปเชียงใหม่ ตัดรอบ 21:10")
+    assert draft.startswith("ณ 20:40 ขอเร่งคัดของรถเชียงใหม่ รอบ 21:10")
     assert "อยู่บนพื้น 600 ชิ้น" in draft and "BKK ประตู 3 อีก 200 ชิ้น" in draft
 
 
 def test_an_order_never_promises_to_make_things_worse():
-    slow, _ = orders.compose(AS_OF, facts("rush", per_min=1.0))
+    slow, _ = orders.compose(AS_OF, facts("rush", per_min=1.0, rushed=510))
     assert slow["after"] == slow["before"] == 500
 
 
 def test_with_the_sorter_stopped_everything_waiting_stays_behind():
     stopped = {**TRUCK, "will_miss": None}
-    order, _ = orders.compose(AS_OF, facts("rush", truck=stopped, per_min=0.0))
+    order, _ = orders.compose(AS_OF, facts("rush", truck=stopped, per_min=0.0, now=800, rushed=800))
     assert (order["before"], order["after"], order["slows"]) == (800, 800, 0)
 
 
 def test_with_the_sorter_stopped_a_truck_can_be_held_but_nothing_is_promised(monkeypatch):
     stopped = {**TRUCK, "will_miss": None}
-    down = facts("hold", truck=stopped, per_min=0.0, held={10: 800, 20: 800, 30: 800})
+    down = facts("hold", truck=stopped, per_min=0.0, now=800, rushed=800, held={10: 800, 20: 800, 30: 800})
     order, draft = orders.compose(AS_OF, down)
     assert not order["known"]
-    assert "เครื่องคัดแยกหยุดอยู่ ยังรอคัด 800 ชิ้น" in draft and "ทันรถเพิ่ม" not in draft
+    assert "เครื่องคัดแยกหยุดอยู่ ยังรอคัด 800 ชิ้น" in draft and "จะทันเพิ่ม" not in draft
     monkeypatch.setattr(orders, "facts", lambda *a: down)
     assert [c["kind"] for c in orders.choices(None, AS_OF, 7)] == ["hold", "extra"]  # type: ignore[arg-type]
 
@@ -68,24 +70,35 @@ def test_holding_a_truck_says_the_new_time_and_what_it_brings():
     assert "20 minutes" in draft and "moves to 21:30" in draft and "250 more parcels" in draft
 
 
-def test_an_extra_truck_is_for_what_does_not_fit_when_that_is_more():
-    order, draft = orders.compose(AS_OF, facts("extra", truck={**TRUCK, "will_miss": 0, "left_behind": 321}))
+def test_an_extra_truck_is_for_all_that_stays_behind():
+    order, draft = orders.compose(AS_OF, facts("extra", now=321))
     assert (order["before"], order["after"]) == (321, 0)
     assert "321 ชิ้น" in draft
 
 
-def best(monkeypatch, **truck) -> list[str]:
-    monkeypatch.setattr(orders, "facts", lambda *a: facts("hold", truck={**TRUCK, **truck}))
+def best(monkeypatch, full=None, **truck) -> list[str]:
+    monkeypatch.setattr(orders, "facts", lambda *a: facts("hold", truck={**TRUCK, **truck}, **(full or {})))
     return [c["kind"] for c in orders.choices(None, AS_OF, 7)]  # type: ignore[arg-type]
 
 
 def test_the_order_that_helps_most_is_offered_first(monkeypatch):
     assert best(monkeypatch) == ["rush", "hold", "extra"]
-    assert best(monkeypatch, on_time="full", left_behind=700)[0] == "extra"  # sorting faster does not make room
+    full = {"now": 700, "rushed": 700, "held": {20: 700}}  # sorting faster does not make room
+    assert best(monkeypatch, full, on_time="full", left_behind=700) == ["extra"]
+
+
+def test_what_is_ordered_for_a_truck_is_not_offered_again(monkeypatch):
+    assert best(monkeypatch, {"given": {"hold": 20}}) == ["rush", "extra"]
+    assert best(monkeypatch, {"given": {"extra": 0}, "now": 0}) == []
+
+
+def test_an_order_after_a_hold_speaks_of_the_new_cutoff():
+    _, draft = orders.compose(AS_OF, facts("extra", given={"hold": 20}, now=250))
+    assert "หลังรอบ 21:30" in draft and "ราว 250 ชิ้น" in draft
 
 
 def test_a_truck_that_is_fine_is_offered_nothing(monkeypatch):
-    monkeypatch.setattr(orders, "facts", lambda *a: {**facts("hold", truck={**TRUCK, "will_miss": 0}), "held": {20: 0}})
+    monkeypatch.setattr(orders, "facts", lambda *a: {**facts("hold", now=0, rushed=0), "held": {20: 0}})
     assert orders.choices(None, AS_OF, 7) == []  # type: ignore[arg-type]
 
 
@@ -101,7 +114,7 @@ class FakeConn:
 def client(monkeypatch):
     queued: list[str] = []
 
-    def read(conn, as_of, trip_id, kind, minutes, lang):
+    def read(conn, as_of, trip_id, kind, minutes, lang, *given):
         if trip_id != TRUCK["trip_id"]:
             raise orders.NoTruck
         return facts(kind, minutes=minutes, lang=lang)
@@ -131,6 +144,19 @@ def test_an_order_waits_for_the_lead_and_is_queued_once(client):
     assert decide(client, o["thread_id"]).json() == {"status": "approved", "outbox_id": 1}
     assert client.queued == [o["draft"]]
     assert decide(client, o["thread_id"]).status_code == 404
+
+
+def test_the_same_order_is_not_given_twice(client):
+    given = {"orders": [{"kind": "hold", "trip_id": 7, "minutes": 10, "at": "2026-12-13T20:21"}]}
+    again = client.post("/api/orders", json={**ORDER, "given": given})
+    assert (again.status_code, again.json()["detail"]) == (409, "สั่งไปแล้วเมื่อ 20:21")
+    longer = client.post("/api/orders", json={**ORDER, "minutes": 20, "given": given}).json()
+    # two cards were open, and the other one was confirmed first
+    late = client.post("/api/orders", json=ORDER).json()
+    seen = {"draft": late["draft"], "as_of": ORDER["as_of"], "order": ORDER}
+    assert decide(client, late["thread_id"], seen=seen, given=given).json()["code"] == "given"
+    assert client.queued == []
+    assert decide(client, longer["thread_id"], given=given).json()["status"] == "approved"
 
 
 def test_a_truck_that_is_gone_takes_no_order(client):
@@ -202,3 +228,71 @@ def test_what_will_miss_the_truck_is_part_of_what_waits():
                     assert not miss
                 some += miss or 0
         assert some > 0
+
+
+@pytest.fixture
+def desk(monkeypatch):
+    """The real floor and outbox, with a truck that will leave parcels behind. What is queued is removed after."""
+    made: list[int] = []
+    real = api._queue
+
+    def queue(*args):
+        made.append(real(*args))
+        return made[-1]
+
+    monkeypatch.setattr(api, "_queue", queue)
+    monkeypatch.setattr(api, "graph", build_graph(api._lookup, api._staffing, queue, api._checkpoints))
+    try:
+        admin = psycopg.connect(os.environ.get("SORTDESK_DSN", ADMIN), autocommit=True)
+    except psycopg.Error as exc:
+        pytest.skip(f"no loaded database: {type(exc).__name__}")
+    yield TestClient(api.app)
+    admin.execute("delete from app.outbox where outbox_id = any(%s)", (made,))
+    admin.close()
+
+
+ADMIN = "postgresql://postgres:postgres@localhost:5432/sortdesk"
+AT = "2026-12-13T20:40:00+07:00"
+
+
+@pytest.mark.db
+def test_an_order_is_in_the_handover_until_it_is_called_off_and_then_as_called_off(desk):
+    trip = desk.get("/api/overview", params={"as_of": AT}).json()["trips"][0]["trip_id"]
+    ask = {"kind": "hold", "trip_id": trip, "as_of": AT, "minutes": 20}
+    o = desk.post("/api/orders", json=ask).json()
+    n = decide(desk, o["thread_id"]).json()["outbox_id"]
+    given = {"kind": "hold", "trip_id": trip, "minutes": 20, "at": AT}
+    call = {"outbox_id": n, "as_of": "2026-12-13T20:50", "order": given}
+    read = desk.post("/api/orders/cancel", json=call).json()
+    assert read["outbox_id"] is None and "ที่สั่งไว้ตอน 20:40" in read["text"]
+    assert outbox.one(n)["cancelled_at"] is None  # only read so far
+    first = desk.post("/api/orders/cancel", json={**call, "confirm": True}).json()
+    again = desk.post("/api/orders/cancel", json={**call, "confirm": True}).json()
+    assert first["outbox_id"] == again["outbox_id"] != n
+    assert outbox.one(n)["cancelled_at"] is not None
+    assert first["outbox_id"] not in [r["outbox_id"] for r in outbox.recent()]
+
+
+@pytest.mark.db
+def test_calling_off_a_move_sends_the_people_back(desk):
+    before = desk.get("/api/overview", params={"as_of": AT}).json()["heads"]
+    m = desk.post("/api/moves", json={"as_of": AT}).json()
+    if not m["draft"]:
+        pytest.skip("no move is worth making in this data")
+    n = decide(desk, m["thread_id"]).json()["outbox_id"]
+    assert desk.get("/api/overview", params={"as_of": AT}).json()["heads"] != before
+    assert n in [r["outbox_id"] for r in desk.get("/api/handover", params={"as_of": AT}).json()["orders"]]
+    call = {"outbox_id": n, "as_of": AT, "moves": {**{k: m[k] for k in ("moves", "heads", "queues")}, "at": AT}}
+    assert desk.post("/api/orders/cancel", json={**call, "confirm": True}).status_code == 200
+    assert desk.get("/api/overview", params={"as_of": AT}).json()["heads"] == before
+    row = next(r for r in desk.get("/api/handover", params={"as_of": AT}).json()["orders"] if r["outbox_id"] == n)
+    assert row["cancelled_at"]
+
+
+@pytest.mark.db
+def test_an_order_is_confirmed_unsigned_where_the_outbox_has_no_names(desk, monkeypatch):
+    monkeypatch.setattr(api.accounts, "ready", lambda: True)
+    monkeypatch.setattr(outbox, "has_names", lambda: False)
+    m = desk.post("/api/moves", json={"as_of": AT}).json()
+    if m["draft"]:
+        assert decide(desk, m["thread_id"]).status_code == 200
