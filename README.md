@@ -52,9 +52,20 @@ agrees to it.
 **A clean handover.** The next lead gets the shift on one page: what left late and why, what is
 still on the floor, who was absent and what was ordered.
 
-[![The SortDesk chat in LINE, in Thai with English captions. At 16:26 it warns, before anyone asks, that the 16:35 truck to Bangkok Central will leave parcels behind. At 16:49 the lead taps through the menu: no trucks at risk now, nobody needs to move, the longest queue is at unloading, and no truck has left late this shift.](docs/images/line.webp)](docs/images/line.mp4)
+[![The Sortdesk chat in LINE, in Thai with English captions. At 16:26 it warns, before anyone asks, that the 16:35 truck to Bangkok Central will leave parcels behind. At 16:49 the lead taps through the menu: no trucks at risk now, nobody needs to move, the longest queue is at unloading, and no truck has left late this shift.](docs/images/line.webp)](docs/images/line.mp4)
 
 <p align="center"><sub>The same desk in LINE, recorded on a phone with the online demo on 24 December. 34 seconds, no sound, pauses shortened. <a href="docs/images/line.mp4">Watch it full size</a>.</sub></p>
+
+<a href="https://line.me/R/ti/p/%40862yebfe"><img align="left" src="docs/images/line-qr.svg" alt="QR code that adds Sortdesk as a friend on LINE" width="128" hspace="16"></a>
+
+**Try it on your phone.** [Add Sortdesk on LINE](https://line.me/R/ti/p/%40862yebfe) (@862yebfe) or scan the
+code, then tap **รถเสี่ยง** (trucks at risk) in the menu. The menu is in Thai; typed questions work in Thai or
+English.
+
+Alerts go only to the project owner. The server sleeps after midnight in Bangkok, so a message then may get
+no answer at first. Typed questions may go to Google's Gemini, so leave out anything private.
+
+<br clear="left">
 
 ## Does it work?
 
