@@ -4,16 +4,19 @@ from datetime import datetime, timedelta
 
 import psycopg
 import pytest
+from conftest import told_by
 from fastapi.testclient import TestClient
-from langgraph.checkpoint.memory import InMemorySaver
 from sortdesk_app import api, db, desk, tools
-from sortdesk_app.agent import BANGKOK, answer, build_graph
+from sortdesk_app.agent import BANGKOK, answer
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
 
 
+HELD = {"code": "rework", "parcels": 9, "facts": {}, "source": "kpi.parcel_progress"}
+
+
 def truck(trip_id: int, th: str, en: str, minutes: int, **more) -> tools.TripRisk:
-    base = {"promised": 900, "not_arrived": 0, "waiting_sort": 40, "sorted": 860, "on_time": "late", "causes": []}
+    base = {"promised": 900, "not_arrived": 0, "waiting_sort": 40, "sorted": 860, "on_time": "late", "causes": [HELD]}
     cutoff = AS_OF + timedelta(minutes=minutes)
     by = cutoff + timedelta(minutes=30)
     return {"trip_id": trip_id, "hub_th": th, "hub_en": en, "cutoff": cutoff, "sorted_by": by, **base, **more}
@@ -29,12 +32,7 @@ LATER = truck(5, "ชลบุรี", "Chon Buri", 195, waiting_sort=1357)
 
 
 def told(question: str) -> str:
-    def lookup(as_of, hours, limit):
-        return [t for t in [*SOON, LATER] if t["cutoff"] <= as_of + timedelta(hours=hours)][:limit]
-
-    graph = build_graph(lookup, lambda as_of: None, lambda *a: 0, InMemorySaver())
-    state = {"question": question, "as_of": AS_OF.isoformat(), "hours": 3, "kind": "ask"}
-    return graph.invoke(state, {"configurable": {"thread_id": question}})["answer"]["text"]
+    return told_by([*SOON, LATER], question, AS_OF)[0]["text"]
 
 
 @pytest.mark.parametrize(
@@ -44,7 +42,11 @@ def told(question: str) -> str:
         ("ทำไมรถไปเชียงใหม่ รอบ 21:20 ถึงไม่ทัน", "รถไปเชียงใหม่ ตัดรอบ 21:20", "335"),
         ("ทำไมรถไปเชียงใหม่ รอบ 23:20 ถึงไม่ทัน", "รถไปเชียงใหม่ ตัดรอบ 23:20", "512"),  # two trucks go there
         ("ทำไมรถไปตาก รอบ 21:10 ถึงไม่ทัน", "รถไปตาก ตัดรอบ 21:10", "77"),
-        ("Why is the 21:20 truck to Chiang Mai going to miss its cut-off?", "the 21:20 truck to Chiang Mai has", "335"),
+        (
+            "Why is the 21:20 truck to Chiang Mai going to miss its cut-off?",
+            "the 21:20 truck to Chiang Mai is likely to leave parcels behind",
+            "335",
+        ),
         ("รถไปชลบุรีจะทันไหม", "รถไปชลบุรี ตัดรอบ 23:55", "1,357"),  # past the usual three hours
     ],
 )

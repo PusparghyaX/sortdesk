@@ -5,6 +5,9 @@ the place (any spelling people use), the round, the period, and the subject. Wha
 own figures is then answered from them (answers.py); the rest goes to the model, or is declined without one.
 """
 
+# the patterns read better as one line each
+# ruff: noqa: E501
+
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -180,19 +183,21 @@ def places(text: str, hubs: Iterable[Hub] = ()) -> list[Place]:
     keys: dict[str, Place] = {k: Place(th, en, _served(th, en, known)) for k, (th, en) in GAZETTEER.items()}
     # a destination's own name wins over a province that is spelt the same
     keys |= {_key(name): Place(h.th, h.en, (h,)) for h in known for name in (h.th, h.en)}
-    found = _thai_places(squash(text).translate(_MARKS), keys) + _latin_places(text.lower(), keys)
+    found = _thai_places(squash(text).translate(_MARKS), keys, "น่าน" in text) + _latin_places(text.lower(), keys)
     seen: dict[str, Place] = {}
     for _, place in sorted(found, key=lambda f: f[0]):
         seen.setdefault(place.en, place)
     return list(seen.values())
 
 
-def _thai_places(said: str, keys: Mapping[str, Place]) -> list[tuple[int, Place]]:
+def _thai_places(said: str, keys: Mapping[str, Place], nan: bool) -> list[tuple[int, Place]]:
     found: list[tuple[int, Place]] = []
     thai = sorted((k for k in keys if THAI.search(k)), key=lambda k: -len(k))
     for key in thai:
         for m in re.finditer(re.escape(key), said):
             if key in _SHORT and not _BEFORE_SHORT.search(said[: m.start()]):
+                continue
+            if key == "นาน" and not nan:  # "how long"; the province has a tone mark
                 continue
             if key == "เลย" and not (
                 re.search(r"รถ(?:ไป)?$", said[: m.start()]) and not re.match(r"เวลา|รอบ|กำหนด|แผน", said[m.end() :])
@@ -331,10 +336,10 @@ _ROLE = [
     ("manual_sort", re.compile(r"คัดมือ|\bmanual|\bby hand")),
     ("load", re.compile(r"ขึ้นรถ|ขึ้นของ|โหลดของ|\bloading\b|\bload\b|\bloaders?\b")),
 ]
-_PEOPLE = re.compile(r"กี่คน|คนงาน|พนักงาน|กำลังคน|คนขาด|ขาดคน|คนพอ|คนครบ|คนมา|คน(?:ขนลง|ป้อน|คัดมือ|ขึ้น)|\bpeople\b|\bstaff|\bworkers?\b|\bheadcount|short[- ]?handed")
+_PEOPLE = re.compile(r"กี่คน|ใครว่าง|คนว่าง|\bwho(?:'s| is) (?:on|at|free|here|working|doing)\b|คนงาน|พนักงาน|กำลังคน|คนขาด|ขาดคน|คนพอ|คนครบ|คนมา|คน(?:ขนลง|ป้อน|คัดมือ|ขึ้น)|\bpeople\b|\bstaff|\bworkers?\b|\bheadcount|short[- ]?handed")
 _PLAN = re.compile(r"แผน|ขาด|ครบ|พอ(?:ไหม|มั้ย|หรือ|รึ|$|ค)|ไม่มา|มากี่|\bplan|\bshort|\benough|\bmissing|\babsent")
 _FULL = re.compile(r"เต็ม|จุไม่|ขึ้นไม่หมด|\bfull\b|\bcapacity|won'?t fit")
-_NEXT = re.compile(r"(?:คัน|เที่ยว|รอบ|รถ)(?:ต่อไป|ถัดไป|หน้า(?!งาน)|ที่จะออก)|next (?:truck|cut|to (?:leave|cut|depart|go)|departure|one to)|คันไหน(?:ออก|ตัดรอบ)(?:ก่อน|ต่อ)|รถออกอีก")
+_NEXT = re.compile(r"(?:คัน|เที่ยว|รอบ|รถ)(?:ต่อไป|ถัดไป|หน้า(?!งาน)|ที่จะออก)|(?:truck|cut-?off|one) (?:is|goes) next|next (?:truck|cut|to (?:leave|cut|depart|go)|departure|one to)|คันไหน(?:ออก|ตัดรอบ)(?:ก่อน|ต่อ)|รถออกอีก")
 _RISKY = r"เสี่ยง|ไม่ทัน|ตกรอบ|ช้า|สาย(?!พาน)|\blate\b|\brisk|\bmiss|\bbehind|\bdelayed"
 _MANY = r"กี่(?:คัน|เที่ยว)|(?:คัน|เที่ยว|รถ)ไหนบ้าง|(?:คัน|เที่ยว|รถ)อะไรบ้าง|บ้าง|ทุกคัน|รถทั้งหมด|\bhow many\b|\b(?:which|what|any|all|list)\b.{0,12}\btrucks\b|\ball trucks|\bevery truck|\bany truck"
 _COUNT = re.compile(rf"(?=.*(?:{_MANY}))(?=.*(?:{_RISKY}|ทัน|\bon time|\bmake it|\bok\b))|รถ(?:เหลือ|อีก)?กี่คัน|เหลือ(?:รถ)?(?:อีก)?กี่คัน|^how many trucks", re.DOTALL)
@@ -345,9 +350,9 @@ _TOTALS = re.compile(
     r"|total (?:parcels|sorted|today)|\btotals\b|(?:sorted|received|dispatched) (?:today|so far|this shift)"
 )
 _LEFT = re.compile(r"ค้าง|เหลือ(?:ของ|ใน|อีก|กี่|เท่า|เยอะ|อะไร)|ของเหลือ|ในศูนย์|ในคลัง|\bin the (?:hub|cent|building)|\bbacklog|(?:parcels|much|many).{0,12}\bleft\b|left to")
-_FLOOR = re.compile(r"คิว|รอขนลง|รอป้อน|รอคัดมือ|รอคัดกี่|รอคัดเท่า|\bqueues?\b|unloaded|for unloading|for induct|waiting (?:at|for|to)")
-_RISK = re.compile(rf"{_RISKY}|ทัน|ห่วง|แย่|หนัก|วิกฤ|ด่วน|ปัญหา|ผิดปกติ|\bworst|\bworr|\burgent|\bwrong|\bproblem|\bslow|\bon time|\bmake it|\bdelay")
-_REAL = re.compile(r"ข้อมูล(?:จริง|จำลอง|ปลอม)|ของจริง|\breal data|\bsimulated|\bfake|is this real")
+_FLOOR = re.compile(r"คิว|งานเหลือ|เหลืองาน|งานค้าง|รอขนลง|รอป้อน|รอคัดมือ|รอคัดกี่|รอคัดเท่า|\bqueues?\b|unloaded|for unloading|for induct|waiting (?:at|for|to)")
+_RISK = re.compile(rf"{_RISKY}|ทัน|ห่วง|แย่|หนัก|วิกฤ|ด่วน|ปัญหา|ผิดปกติ|\bworst|\bworr|\burgent|\bwrong|\bproblem|\bslow|\bon time|\bmake it|\bdelay|\b(?:everything|all)\b.{{0,20}}\b(?:ok|okay|fine|good)\b")
+_REAL = re.compile(r"ข้อมูล.{0,6}(?:จริง|จำลอง|ปลอม)|ของจริง|\breal data|\bsimulated|\bfake|is this real")
 _GENERIC_TRUCK = re.compile(r"คันไหน|เที่ยวไหน|รถไหน|คันอื่น|กี่คัน|ทุกคัน|\bwhich\b|\bother|\btrucks\b|\bany\b")
 # about a truck, without saying which: the one spoken of before
 _OF_IT = re.compile(
@@ -435,6 +440,8 @@ def _topic(said: str, named: bool, order: Kind | None, role: str | None) -> Topi
         return "next"
     if _PEOPLE.search(said):
         return "staffing" if _PLAN.search(said) else "floor"
+    if _RISK.search(said) and re.search(r"คัน|เที่ยว|รถ(?!เข้า)|\btrucks?\b", said):
+        return "risk"
     if _FLOOR.search(said) or role and re.search(r"กี่|เท่าไ|อย่างละ|เยอะ|รอ|how (?:many|much)", said):
         return "floor"
     if _RISK.search(said):
@@ -515,7 +522,25 @@ def _follow(asked: Asked, said: str, history: Sequence[Mapping[str, str]], hubs:
     return replace(asked, topic=topic, places=before, before=True)
 
 
+_REGION = re.compile(r"ภาค(?:ใต้|เหนือ|อีสาน|กลาง|ตะวันออก|ตะวันตก)|สายใต้|สายเหนือ|อีสาน")
+# "ยาลาทันไหม": what stands before "ทัน" is a name when it holds none of the words such questions are made of
+_BEFORE_MAKES_IT = re.compile(r"^([\u0e00-\u0e7f]{3,24}?)(?:ทัน|ออก(?:ยัง|ไป|แล้ว|กี่โมง)|เหลือกี่)")
+_COMMON = re.compile(
+    r"เหลือ|ออก|ทุกอย่าง|พวก|กัน|ใคร|อัน|นั่น|ค่ะ|สรุป|เที่ยง|เย็น|กลางคืน|ใหญ่|เต็ม|ศูนย์|กี่โมง|รถ|คัน|เที่ยว|รอบ|ไหน|ไป|จะ|ยัง|แล้ว|ของ|ทุก|ทั้ง|หมด|มี|กี่|บ้าง|อะไร|วัน|คืน|ตอน|นี้|นั้น|ที่|ต่อ|ถัด|พัสดุ|น่า|คิดว่า|ไม่|เรา|ทำไม|ทำ"
+    r"|คัด|ขึ้น|ลง|ขน|ส่ง|งาน|กะ|อีก|ชิ้น|คน|เสร็จ|ถึง|ก็|นะ|ครับ|คะ|พอ|เสี่ยง|ใน|มัน|ถ้า|กลัว|เร่ง|ช่วย|ให้|ไง|เลย|คิว|เครื่อง|ปลายทาง|สาย|เช้า|บ่าย|ดึก|ข้าง|หน้า"
+)
+_UNKNOWN_MAKES_IT = re.compile(r"(?:[Ww]ill|[Ii]s|[Ww]hy is|[Ww]hy will)(?: the)? ([A-Z][a-z]+(?: [A-Z][a-z]+)*)")
+
+
 def _unknown(text: str, said: str) -> str | None:
+    if region := _REGION.search(said):
+        return region[0]
+    if m := _BEFORE_MAKES_IT.search(said):
+        name = re.sub(r"^(?:แล้ว)?(?:รถ)?(?:ไป)?|(?:จะ|ยัง|ไม่|น่าจะ)$", "", m[1])
+        if len(name) >= 3 and not _COMMON.search(name):
+            return name
+    if m := _UNKNOWN_MAKES_IT.search(text):
+        return m[1]
     if m := _UNKNOWN_TH.search(said):
         name = _NAME_ENDS.sub("", m[1])
         return name if len(name) >= 2 else None

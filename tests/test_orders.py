@@ -5,8 +5,8 @@ from datetime import datetime, timedelta
 
 import psycopg
 import pytest
+from conftest import told_by
 from fastapi.testclient import TestClient
-from langgraph.checkpoint.memory import InMemorySaver
 from sortdesk_app import api, clock, db, orders, outbox, tools
 from sortdesk_app.agent import BANGKOK, build_graph
 
@@ -185,10 +185,8 @@ OTHER: tools.TripRisk = {**TRUCK, "trip_id": 8, "hub_th": "ลำปาง", "hu
 BEFORE = [{"question": "รถไปเชียงใหม่จะทันไหม", "answer": "ไม่ทัน"}]
 
 
-def told(question: str, history: list | None = None) -> str:
-    graph = build_graph(lambda *a: [OTHER, TRUCK], lambda as_of: None, lambda *a: 0, InMemorySaver())
-    state = {"question": question, "as_of": AS_OF.isoformat(), "hours": 3, "kind": "ask", "history": history or []}
-    return graph.invoke(state, {"configurable": {"thread_id": question}})["answer"]
+def told(question: str, history: list | None = None) -> dict:
+    return told_by([OTHER, TRUCK], question, AS_OF, history or [])[0]
 
 
 def test_and_why_is_about_the_truck_asked_about_before():

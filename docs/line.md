@@ -27,7 +27,8 @@ n8n "sortdesk · LINE shift report", after 07:00, 15:00 and 23:00 ── GET /ap
                     └── push ──▶ the chat in LINE_ALERT_TO
 ```
 
-- **Chat.** In a one-to-one chat every message is a question. In a group the bot answers only
+- **Chat.** Questions are read by the same step as on the page ([`question.py`](../app/sortdesk_app/question.py)),
+  so both understand the same words. In a one-to-one chat every message is a question. In a group the bot answers only
   when someone mentions it or starts with `/`, so it stays out of the team's own talk. The
   answer comes as a card: the reply, what it was read from, and a button to the board. `วิธีใช้`
   (`help`) says how to ask, `ไอดี` (`id`) gives the chat's ID.
@@ -38,11 +39,17 @@ n8n "sortdesk · LINE shift report", after 07:00, 15:00 and 23:00 ── GET /ap
   [`docs/brand/line`](brand/line).
 - **Alerts.** Each truck at most once a day, between 08:00 and 22:00 Bangkok time, at most six
   pushes a day and 25 minutes apart, five trucks per card. LINE's free plan in Thailand
-  includes 300 pushed messages a month; replies don't count.
+  includes 300 pushed messages a month. A push counts
+  [once for every person it reaches](https://developers.line.biz/en/docs/messaging-api/pricing/), so one card to a
+  group of five uses five of them, however many bubbles it has. Replies are free. The n8n workflow does not
+  count the people, so give it a chat with one person or a larger plan.
 - **Alerts online.** [`line_push.py`](../app/sortdesk_app/line_push.py) sends a card when trucks newly look
-  late or full (with the cause and who to move), when the sorter has stopped for 5 minutes and when it runs
-  again, and after each shift. At most six alerts and three reports a day, so one chat stays under 300 a
-  month; alerts only between 08:00 and 22:00. What was sent is kept in `app.outbox`, so nothing is sent
+  late or full by ten parcels or more (with the cause and who to move), when the sorter has stopped for 5 minutes and
+  when it runs again (with the trucks at risk by then), and after each shift. To one person at most six alerts and
+  three reports a day, which stays under 300 a month. For a group it asks LINE how many people are in it and sends
+  fewer: three alerts and one report a day to two people, one alert a day from five on. Above nine people even that
+  can pass 300, and LINE then refuses pushes until the next month; set `LINE_MESSAGES_A_MONTH` to what a larger plan
+  includes. Alerts go out only between 08:00 and 22:00; the 23:00 report may come with the first check of the morning. What was sent is kept in `app.outbox`, so nothing is sent
   twice. The check can be up to 20 minutes behind, or more when GitHub is busy. It is off until
   `LINE_ALERT_TO` is set, and moves confirmed on the public board are never pushed.
 - **Confirmed messages.** What the lead confirms on the board is pushed word for word within a

@@ -129,6 +129,8 @@ def _queue_causes(first_in: datetime, unload: int, induct: int, floor: _Floor, a
         if short and held:
             worst = min(short, key=lambda s: s["present"] / s["planned"])
             facts = {"role": role, "present": worst["present"], "planned": worst["planned"]}
+            if worst["until_ts"] != shift_end(as_of):  # the shift that let the queue grow is over
+                facts["shift"] = _hhmm(worst["until_ts"] - timedelta(hours=8))
             # what queued up did so before the move, so it stays the cause, but the floor has other people now
             if worst["until_ts"] == shift_end(as_of) and floor["moved"].get(role):
                 facts["moved"] = floor["moved"][role]
@@ -206,6 +208,37 @@ def truck_full(capacity: int, left_behind: int) -> Cause:
 ROLE = {"th": {"unload": "ขนลง", "induct": "ป้อนสายพาน"}, "en": {"unload": "unloading", "induct": "induct"}}
 
 
+# the shifts by when they start, as on the page
+SHIFTS = {
+    "th": {"07:00": "กะเช้า", "15:00": "กะบ่าย", "23:00": "กะดึก"},
+    "en": {"07:00": "morning", "15:00": "afternoon", "23:00": "night"},
+}
+
+
+def bottleneck(conn: psycopg.Connection[Any], as_of: datetime, trip_id: int) -> tuple[str, int] | None:
+    """Where most of a truck's unsorted parcels are, for one that no cause explains: (stage, parcels)."""
+    rows = _rows(conn, HELD_SQL, {"as_of": as_of, "trips": [trip_id]})
+    at = {k: sum(r[k] for r in rows) for k in ("on_the_way", "unload", "induct", "rework")}
+    stage = max(at, key=lambda k: at[k])
+    return (stage, at[stage]) if at[stage] else None
+
+
+HELD_AT = {
+    "th": {
+        "on_the_way": "ของ {0:,} ชิ้นยังมาไม่ถึงศูนย์",
+        "unload": "ของ {0:,} ชิ้นยังอยู่บนรถเข้า รอขนลง",
+        "induct": "ของ {0:,} ชิ้นขนลงแล้ว รอป้อนเข้าเครื่องคัดแยก",
+        "rework": "ของ {0:,} ชิ้นต้องอ่านป้ายหรือคัดใหม่",
+    },
+    "en": {
+        "on_the_way": "{0:,} of them have not reached the hub yet",
+        "unload": "{0:,} of them are still on inbound trucks, waiting to be unloaded",
+        "induct": "{0:,} of them are unloaded and wait to go on the sorter",
+        "rework": "{0:,} of them have to be read or sorted again",
+    },
+}
+
+
 def moved_words(moved: int, lang: str) -> str:
     """What the confirmed moves did to a role, to follow how many came in; empty when they left it as it was."""
     if not moved:
@@ -223,15 +256,17 @@ def words(cause: Cause, lang: str) -> str:
             stopped = code == "sorter_down"
             if th:
                 until = f"ถึง {f['to']}" if f["to"] else "และยังไม่กลับมาปกติ"
-                return f"ซอร์เตอร์{'หยุด' if stopped else 'เดินช้า'}ตั้งแต่ {f['from']} {until}"
+                return f"เครื่องคัดแยก{'หยุด' if stopped else 'เดินช้า'}ตั้งแต่ {f['from']} {until}"
             until = f"until {f['to']}" if f["to"] else "and has not recovered yet"
             return f"the sorter {'stopped' if stopped else 'ran slow'} from {f['from']} {until}"
         case "short_staffed":
             role = ROLE["th" if th else "en"][f["role"]]
             since = moved_words(f.get("moved", 0), lang)
+            shift = SHIFTS["th" if th else "en"].get(f.get("shift", ""), "")
             if th:
-                return f"คน{role}มา {f['present']} จาก {f['planned']} คนตามแผน{since}"
-            return f"{f['present']} of the {f['planned']} people planned for {role} came in{since}"
+                return f"{shift}คน{role}มา {f['present']} จาก {f['planned']} คนตามแผน{since}"
+            earlier = f" in the {shift} shift" if shift else ""
+            return f"{f['present']} of the {f['planned']} people planned for {role}{earlier} came in{since}"
         case "over_plan":
             if th:
                 return f"ของเข้าตั้งแต่ {f['since']} {f['received']:,} ชิ้น มากกว่าแผนที่ {f['forecast']:,} ชิ้น"

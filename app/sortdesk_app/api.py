@@ -8,10 +8,11 @@ import threading
 import time
 import uuid
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
 from datetime import datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -30,6 +31,7 @@ from typing_extensions import TypedDict
 
 from . import (
     accounts,
+    answers,
     causes,
     clock,
     db,
@@ -45,10 +47,11 @@ from . import (
     orders,
     outbox,
     outcome,
+    question,
     summary,
     tools,
 )
-from .agent import ROLE_TH, Floor, Said, State, build_graph, lang_of, list_moves
+from .agent import ROLE_TH, Answer, Floor, Said, State, build_graph, lang_of, list_moves
 from .assistant import Model, ModelError, Number, gemini
 from .planner import ROLES, Move, Outlook, Step, advise, after_moves, can_sort, hours_at, wait_now
 
@@ -141,6 +144,7 @@ def _staffing(as_of: datetime) -> Floor:
         queues = tools.queues(conn, as_of)
         heads, counted = _heads(conn, as_of)
         own_data = tools.own_data(conn)
+        stop = tools.sorter_stop(conn, as_of)
     confirmed = [m for moves in counted for m in moves]
     return {
         "queues": queues,
@@ -148,6 +152,7 @@ def _staffing(as_of: datetime) -> Floor:
         "confirmed": confirmed,
         "seen": len(counted),
         "own_data": own_data,
+        "stopped_since": stop["start"] if stop and stop["ended"] is None else None,
     }
 
 
@@ -201,9 +206,39 @@ def configured_model() -> tuple[str, Model] | None:
 # checkpointer when that matters.
 _checkpoints = InMemorySaver()
 model = configured_model()
-graph = build_graph(_lookup, _staffing, _queue, _checkpoints, model, _outlook)
+
+
+@lru_cache(maxsize=1)
+def _hubs() -> tuple[question.Hub, ...]:
+    """Every destination of this center. It changes only when other data is loaded, with a restart."""
+    with db.connect() as conn:
+        rows = conn.execute("select distinct hub_th, hub_en from kpi.truck order by hub_en").fetchall()
+    return tuple(question.Hub(r["hub_th"], r["hub_en"]) for r in rows)
+
+
+def _rounds(at: datetime, hubs: Sequence[question.Hub], since: datetime, until: datetime) -> list[answers.Round]:
+    with db.connect(at) as conn:
+        return answers.rounds(conn, at, hubs, since, until)
+
+
+# read through this module when they are called, so that a test can put its own floor in their place
+desk_reader = answers.Desk(
+    trips=lambda at, hours, limit: _lookup(at, hours, limit),
+    floor=lambda at: _staffing(at),
+    outlook=lambda at: _outlook(at),
+    rounds=lambda at, hubs, since, until: _rounds(at, hubs, since, until),
+    connect=lambda at: db.connect(at),
+    hubs=lambda: _hubs(),
+)
+
+
+def _fixed(state: State) -> tuple[Answer, str | None]:
+    return answers.reply(state, desk_reader)
+
+
+graph = build_graph(_lookup, _staffing, _queue, _checkpoints, model, _outlook, _fixed)
 # answers from fixed queries when the model cannot be reached, e.g. the free quota is used up
-plain_graph = build_graph(_lookup, _staffing, _queue, _checkpoints, outlook=_outlook)
+plain_graph = build_graph(_lookup, _staffing, _queue, _checkpoints, outlook=_outlook, fixed=_fixed)
 NO_MODEL_NOTE = {
     "th": "(โมเดลตอบไม่ได้ตอนนี้ จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)",
     "en": "(The model can't answer right now, so this answer comes from a fixed query.)",
@@ -463,25 +498,33 @@ def _limit_note(visitor: str, lang: str) -> str | None:
 def _run_ask(
     question_text: str, as_of: datetime, hours: int, visitor: str, history: list[Said] | None = None
 ) -> tuple[dict[str, Any], str]:
-    """Answer one question, from the model when the limits allow, else from the fixed query."""
+    """Answer one question: from the desk's own figures where they answer it for sure (answers.for_model), from
+    the model otherwise, and from the figures again when the model cannot be asked."""
     thread_id = uuid.uuid4().hex
-    question: State = {"question": question_text, "as_of": clock.moment(as_of).isoformat(), "hours": hours}
+    at = clock.moment(as_of)
+    asked: State = {"question": question_text, "as_of": at.isoformat(), "hours": hours}
     if history:
-        question["history"] = history
+        asked["history"] = history
     lang = lang_of(question_text)
-    note = _limit_note(visitor, lang)
     try:
-        if note:
-            state = plain_graph.invoke(question, _config(thread_id))
+        read = question.read(question_text, _hubs(), history or [])  # type: ignore[arg-type]
+        about = answers.for_model(read, at, hours, desk_reader)
+        note = None if about is None else _limit_note(visitor, lang)
+        if about:
+            asked["about"] = about
+        if about is None:
+            state = plain_graph.invoke(asked, _config(thread_id))
+        elif note:
+            state = plain_graph.invoke(asked, _config(thread_id))
             state["answer"]["text"] = f"{state['answer']['text']}\n{note}"
         else:
             try:
-                state = graph.invoke(question, _config(thread_id))
+                state = graph.invoke(asked, _config(thread_id))
             except ModelError as exc:
                 log.warning("model unavailable: %s", exc)
                 _keep(thread_id, waits=False)
                 thread_id = uuid.uuid4().hex
-                state = plain_graph.invoke(question, _config(thread_id))
+                state = plain_graph.invoke(asked, _config(thread_id))
                 state["answer"]["text"] = f"{state['answer']['text']}\n{NO_MODEL_NOTE[lang]}"
     except psycopg.Error as exc:  # e.g. data is being reloaded, or the 5 s limit
         _keep(thread_id, waits=False)
@@ -1038,10 +1081,14 @@ def _line_card(card: line.Card, lang: str, at: datetime) -> line.Message:
         with db.connect(at) as conn:
             report = summary.end_of_shift(conn, at)
             to_sort = tools.waiting(conn, at)["to_sort"]
+            stop = tools.sorter_stop(conn, at)
+        stopped = stop is not None and stop["ended"] is None
         risky = len(line.at_risk(_lookup(at, hours=3, limit=1000)))
-        return line.report_message(report, BOARD_URL, {"to_sort": to_sort, "at_risk": risky})
+        return line.report_message(report, BOARD_URL, {"to_sort": to_sort, "at_risk": risky, "stopped": stopped})
     floor = _staffing(at)
-    plan = advise(floor["queues"], floor["heads"], at, _outlook(at))
+    outlook = _outlook(at)
+    floor["look"] = outlook.get("look")
+    plan = advise(floor["queues"], floor["heads"], at, outlook)
     if card == "queue":
         with db.connect(at) as conn:
             waits = tools.waiting(conn, at)
@@ -1049,15 +1096,34 @@ def _line_card(card: line.Card, lang: str, at: datetime) -> line.Message:
     return line.moves_message(plan, floor, at, BOARD_URL, lang)
 
 
+TALK_LASTS_S = 15 * 60  # LINE shows no thread, so after this "and why?" is about nothing in particular
+MAX_TALKS = 300
+_talks: dict[str, tuple[float, list[Said]]] = {}  # what each LINE user asked last; a restart forgets it
+
+
+def _talk(who: str) -> list[Said]:
+    at, said = _talks.get(who, (0.0, []))
+    return said if time.monotonic() - at < TALK_LASTS_S else []
+
+
 def _line_reply(event: dict[str, Any]) -> list[line.Message]:
     """The reply to one LINE event. Each LINE user has the same model limits as a visitor."""
     at = now()
 
-    def ask_one(question: str, who: str) -> dict[str, Any]:
-        state, _ = _run_ask(question, at, 3, who)
-        return dict(state["answer"])
+    def ask_one(text: str, who: str) -> dict[str, Any]:
+        before = _talk(who)
+        state, _ = _run_ask(text, at, 3, who, before) if before else _run_ask(text, at, 3, who)
+        answer = dict(state["answer"])
+        _talks.pop(who, None)
+        _talks[who] = (time.monotonic(), [*before, Said(question=text, answer=answer["text"][:1500])][-4:])
+        while len(_talks) > MAX_TALKS:
+            _talks.pop(next(iter(_talks)), None)
+        return answer
 
-    return line.messages_for(event, ask_one, lambda card, lang: _line_card(card, lang, at), BOARD_URL)
+    def read(text: str, who: str) -> question.Asked:
+        return question.read(text, _hubs(), _talk(who))  # type: ignore[arg-type]
+
+    return line.messages_for(event, ask_one, lambda card, lang: _line_card(card, lang, at), BOARD_URL, read)
 
 
 @app.post("/api/line/event")

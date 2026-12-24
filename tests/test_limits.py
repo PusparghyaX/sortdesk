@@ -61,6 +61,11 @@ def test_over_the_limit_the_fixed_query_answers_with_a_note(monkeypatch):
     monkeypatch.setattr(api.db, "connect", lambda as_of=None: FakeConn())
     monkeypatch.setattr(api.tools, "trips_by_risk", lambda conn, as_of, hours=3, limit=5: [TRIP])
     monkeypatch.setattr(api.tools, "confirmed_moves", lambda conn, as_of: [])
+    monkeypatch.setattr(api.tools, "queues", lambda conn, as_of: {})
+    monkeypatch.setattr(api.tools, "heads", lambda conn, as_of: {})
+    monkeypatch.setattr(api.tools, "own_data", lambda conn: False)
+    monkeypatch.setattr(api.tools, "sorter_stop", lambda conn, as_of: None)
+    monkeypatch.setattr(api, "_hubs", lambda: ())
 
     def no_call(question, config):
         raise AssertionError("the model graph must not run over the limit")
@@ -73,7 +78,7 @@ def test_over_the_limit_the_fixed_query_answers_with_a_note(monkeypatch):
 
     from fastapi.testclient import TestClient
 
-    r = TestClient(api.app).post("/api/ask", json={"question": "?", "as_of": "2026-12-13T20:40"})
+    r = TestClient(api.app).post("/api/ask", json={"question": "รถคันไหนจะไม่ทัน", "as_of": "2026-12-13T20:40"})
     assert r.status_code == 200
     body = r.json()
     assert body["model"] is None
@@ -90,7 +95,7 @@ def test_a_visitor_cannot_pass_for_another_with_a_made_up_forwarded_address(monk
 
     def visitor(**headers):
         sent = {k.replace("_", "-"): v for k, v in headers.items()}
-        client.post("/api/ask", json={"question": "?", "as_of": "2026-12-13T20:40"}, headers=sent)
+        client.post("/api/ask", json={"question": "รถคันไหนจะไม่ทัน", "as_of": "2026-12-13T20:40"}, headers=sent)
         return seen[-1]
 
     assert visitor(x_forwarded_for="1.1.1.1", cf_connecting_ip="1.1.1.1") == "testclient"

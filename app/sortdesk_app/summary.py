@@ -195,7 +195,7 @@ def _causes(row: dict[str, Any], load: tuple[int, int] | None, lang: str) -> lis
             text = f"The sorter {' and '.join(p for p in parts if p)} in the {CAUSE_WINDOW_H} h before the cut-off"
         else:
             parts = [f"หยุด {down} นาที" if down else "", f"ช้า {slow} นาที" if slow else ""]
-            text = f"ซอร์เตอร์{' และ '.join(p for p in parts if p)}ใน {CAUSE_WINDOW_H} ชม.ก่อนตัดรอบ"
+            text = f"เครื่องคัดแยก{' และ '.join(p for p in parts if p)}ใน {CAUSE_WINDOW_H} ชม.ก่อนตัดรอบ"
         causes.append({"text": text, "source": "kpi.sorter_outage"})
     if n := row["waiting_sort"]:
         text = f"{n:,} parcels still to sort at the cut-off" if en else f"ตอนตัดรอบยังมีพัสดุรอคัด {n:,} ชิ้น"

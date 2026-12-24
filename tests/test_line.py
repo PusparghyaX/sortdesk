@@ -13,7 +13,7 @@ import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from sortdesk_app import api, line, line_menu, line_ui, line_webhook, outbox, tools
+from sortdesk_app import api, line, line_menu, line_ui, line_webhook, outbox, question, tools
 from sortdesk_app.agent import BANGKOK
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -40,6 +40,12 @@ STOPPED: tools.TripRisk = {
 FINE: tools.TripRisk = {**LATE, "trip_id": 700, "hub_en": "Phuket", "hub_th": "ภูเก็ต", "on_time": "ok"}
 BOARD = "https://sortdesk.example"
 ROOT = Path(__file__).parent.parent
+
+
+@pytest.fixture(autouse=True)
+def nothing_said_before(monkeypatch):
+    monkeypatch.setattr(api, "_talks", {})
+    monkeypatch.setattr(api, "_hubs", lambda: (question.Hub("เชียงใหม่", "Chiang Mai"),))
 
 
 def nodes(part):
@@ -93,8 +99,8 @@ GROUP = {"type": "group", "groupId": "C9", "userId": "U1"}
 
 def test_a_question_in_a_one_to_one_chat_gets_a_card_with_its_sources():
     bot = Recorder()
-    [card] = bot.reply(text_event("รถคันไหนเสี่ยงบ้างคืนนี้"))
-    assert bot.asked == [("รถคันไหนเสี่ยงบ้างคืนนี้", "line:U1")]
+    [card] = bot.reply(text_event("รถไปเชียงใหม่ทันไหมคืนนี้"))
+    assert bot.asked == [("รถไปเชียงใหม่ทันไหมคืนนี้", "line:U1")]
     assert card["type"] == "flex" and card["altText"].startswith("รถไปเชียงใหม่")
     body = str(card["contents"]["body"])
     assert "ดูจาก ตารางรถ" in body and "20:40 น." in body
@@ -111,20 +117,20 @@ def test_the_team_talking_in_a_group_gets_no_reply():
 def test_a_tag_in_a_group_is_cut_out_of_the_question():
     bot = Recorder()
     tag = [{"index": 0, "length": 9, "userId": "Ubot", "isSelf": True}]
-    bot.reply(text_event("@sortdesk รถคันไหนเสี่ยงบ้างคืนนี้", GROUP, tag))
-    assert bot.asked == [("รถคันไหนเสี่ยงบ้างคืนนี้", "line:U1")]
+    bot.reply(text_event("@sortdesk รถไปเชียงใหม่ทันไหมคืนนี้", GROUP, tag))
+    assert bot.asked == [("รถไปเชียงใหม่ทันไหมคืนนี้", "line:U1")]
 
 
 def test_a_tag_of_someone_else_is_not_a_question_for_the_bot():
     bot = Recorder()
     other = [{"index": 0, "length": 4, "userId": "U2"}]
-    assert bot.reply(text_event("@Pim รถคันไหนเสี่ยงบ้างคืนนี้", GROUP, other)) == []
+    assert bot.reply(text_event("@Pim รถไปเชียงใหม่ทันไหมคืนนี้", GROUP, other)) == []
 
 
 def test_a_slash_in_a_group_reaches_the_bot():
     bot = Recorder()
-    bot.reply(text_event("/รถคันไหนเสี่ยงบ้างคืนนี้", GROUP))
-    assert bot.asked == [("รถคันไหนเสี่ยงบ้างคืนนี้", "line:U1")]
+    bot.reply(text_event("/รถไปเชียงใหม่ทันไหมคืนนี้", GROUP))
+    assert bot.asked == [("รถไปเชียงใหม่ทันไหมคืนนี้", "line:U1")]
 
 
 @pytest.mark.parametrize(
@@ -154,19 +160,26 @@ def test_every_button_opens_its_own_card_without_asking_the_model(lang):
     assert bot.shown == [(card, lang) for card in line.ASKS[lang]] and bot.asked == []
 
 
-def test_the_old_word_for_alerts_still_works_and_a_longer_question_is_a_question():
+def test_a_card_answers_however_it_is_asked_and_a_question_about_one_truck_is_a_question():
     bot = Recorder()
     bot.reply(text_event("ตอนนี้เป็นยังไงบ้าง?"))
     bot.reply(text_event("แจ้งเตือน"))
-    bot.reply(text_event("ควรย้ายใครไปขนลง"))
-    assert bot.shown == [("risk", "th")] * 2 and bot.asked == [("ควรย้ายใครไปขนลง", "line:U1")]
+    for text in ("รถคันไหนเสี่ยงบ้างคืนนี้", "ไม่ทัน", "ควรย้ายใครไปขนลง", "สรุปให้หน่อย", "คิวเป็นไงบ้าง"):
+        bot.reply(text_event(text))
+    assert [card for card, _ in bot.shown] == ["risk"] * 4 + ["moves", "shift", "queue"] and bot.asked == []
+    asked = ["ชลบุรีทันไหม", "สรุปเมื่อวาน", "ทำไมรถถึงช้า", "คนป้อนมีกี่คน", "ทำอะไรก่อนดี", "เลื่อนรถชลบุรี 20 นาที"]
+    for text in asked:
+        bot.reply(text_event(text))
+    assert [text for text, _ in bot.asked] == asked and len(bot.shown) == 7
 
 
 def test_a_greeting_and_a_thank_you_are_answered_without_the_model():
     bot = Recorder()
     assert bot.reply(text_event("สวัสดีครับ"))[0]["text"] == line.WORDS["th"]["help"]
     assert bot.reply(text_event("ขอบคุณครับ"))[0]["text"] == line.WORDS["th"]["thanks"]
-    assert bot.asked == []
+    assert bot.reply(text_event("👍"))[0]["text"] == line.WORDS["th"]["noted"]
+    assert bot.reply(text_event("bye"))[0]["text"] == line.WORDS["en"]["bye"]
+    assert bot.asked == bot.shown == []
 
 
 def test_a_sticker_gets_a_note_in_a_chat_and_nothing_in_a_group():
@@ -193,10 +206,21 @@ def test_one_alert_card_lists_every_truck():
     card = line.alert_message([LATE, STOPPED], AS_OF, BOARD)
     body = str(card["contents"]["body"])
     assert "เชียงใหม่" in body and "21:05" in body and "เสร็จราว 22:19" in body and "ช้า 1 ชม. 14 นาที" in body
-    assert "เหลือคัด 1,259 จาก 4,738 ชิ้น" in body and "รอสายพาน" in body
+    assert "เหลือคัด 1,259 จาก 4,738 ชิ้น" in body and "รอเครื่องคัดแยก" in body
     assert card["altText"] == "รถ 2 คันมีของไม่ทันรอบ: เชียงใหม่ 21:05, ขอนแก่น 21:05"
     en = line.alert_message([LATE], AS_OF, None, "en")
     assert "Chiang Mai" in str(en["contents"]["body"]) and "uri" not in str(en["contents"])
+
+
+def test_a_stopped_sorter_is_said_first_and_nothing_is_promised_meanwhile():
+    down = {**FLOOR, "stopped_since": AS_OF - timedelta(minutes=39)}
+    for lang, since in (("th", "เครื่องคัดแยกหยุดอยู่ตั้งแต่ 20:01 (39 นาที)"), ("en", "sorter has been stopped since 20:01")):
+        moves = str(line.moves_message(PLAN, down, AS_OF, BOARD, lang))
+        queue = str(line.queue_message(down, WAITS, PLAN, AS_OF, BOARD, lang))
+        assert since in moves and since in queue
+        assert "2,270" not in moves and "1,629" not in moves and "641" not in moves
+    risk = line.risk_message([STOPPED, STOPPED], AS_OF, BOARD)
+    assert "ไม่ทันรอบ" not in risk["altText"] and "ของไม่ทันรอบ" not in str(risk["contents"])
 
 
 def test_an_answer_says_what_it_was_read_from_in_plain_words():
@@ -243,8 +267,8 @@ def test_the_moves_card_says_who_what_it_saves_and_that_nothing_is_ordered():
     assert "ควรย้าย 2 คนตอนนี้" in card and "ขนลง → ป้อนสายพาน" in card and "2,270 ชิ้น" in card and "1,629 ชิ้น" in card
     assert "ยังไม่ได้สั่งย้าย" in card
     same = str(line.moves_message({**PLAN, "missed_after": 2270}, FLOOR, AS_OF, BOARD))
-    assert "2,270" not in same and "1.0 ชม." in same and "0.7 ชม." in same
-    assert "คิวป้อนสายพาน จาก 1.0 ชม." in same and "ไม่ทำให้ของทันรถเพิ่มก่อน" in same
+    assert "2,270" not in same and "1 ชม." in same and "42 นาที" in same
+    assert "คิวป้อนสายพาน จาก 1 ชม." in same and "ไม่ทำให้ของทันรถเพิ่มก่อน" in same
     assert "ไม่ทำให้ของทันรถเพิ่ม" not in card
     stuck = str(line.moves_message({**PLAN, "moves": [], "missed_after": 2270}, FLOOR, AS_OF, BOARD))
     assert "ยังไม่ต้องย้ายใคร" in stuck and "2,270" in stuck
@@ -263,8 +287,8 @@ def test_taking_people_from_the_longest_queue_is_explained_only_when_that_is_wha
 
 def test_the_queue_card_gives_people_and_time_at_each_stage():
     card = str(line.queue_message(FLOOR, WAITS, PLAN, AS_OF, BOARD)["contents"])
-    assert "31,365 ชิ้น" in card and "10 คน อีกราว 4.2 ชม." in card
-    assert "7,096 ชิ้น" in card and "4 คน อีกราว 1.0 ชม." in card and "ควรย้ายใคร" in card
+    assert "31,365 ชิ้น" in card and "10 คน อีกราว 4 ชม. 10 นาที" in card
+    assert "7,096 ชิ้น" in card and "4 คน อีกราว 1 ชม." in card and "ควรย้ายใคร" in card
     idle = {**FLOOR, "heads": {**FLOOR["heads"], "unload": 0}}
     assert "ขนลงมีของรอ แต่ไม่มีคนทำ" in str(line.queue_message(idle, WAITS, PLAN, AS_OF, BOARD))
     quiet = {**FLOOR, "queues": {"unload": 2776, "induct": 344, "manual_sort": 2}, "heads": {"unload": 4, "induct": 3}}
@@ -297,7 +321,7 @@ def every_card():
     began = AS_OF - timedelta(minutes=45)
     yield line.answer_message(Recorder().ask("ถาม", "w"), BOARD)
     yield line.stop_message(began, AS_OF, 9, BOARD)
-    yield line.back_message(began, AS_OF - timedelta(minutes=5), AS_OF, 0, BOARD)
+    yield line.back_message(began, AS_OF - timedelta(minutes=5), AS_OF, [], BOARD)
     yield line.report_message(REPORT, BOARD)
     yield line.report_message(
         {**REPORT, "as_of": AS_OF, "queues": FLOOR["queues"]}, BOARD, {"to_sort": 38637, "at_risk": 22}
@@ -407,9 +431,9 @@ def test_a_line_question_is_answered_and_counted_for_that_line_user(client, monk
         return {"answer": {**Recorder().ask(question, visitor)}, "draft": "ย้ายคน 2 คน"}, "t"
 
     monkeypatch.setattr(api, "_run_ask", fake_run)
-    r = client.post("/api/line/event", json={"event": text_event("รถคันไหนเสี่ยงบ้างคืนนี้")}, headers=AUTH)
+    r = client.post("/api/line/event", json={"event": text_event("รถไปเชียงใหม่ทันไหมคืนนี้")}, headers=AUTH)
     assert r.status_code == 200
-    assert asked == [("รถคันไหนเสี่ยงบ้างคืนนี้", AS_OF, "line:U1")]
+    assert asked == [("รถไปเชียงใหม่ทันไหมคืนนี้", AS_OF, "line:U1")]
     assert r.json()["messages"][0]["altText"] == "รถไปเชียงใหม่เสี่ยงที่สุด ตัดรอบ 21:05"
 
 
@@ -438,7 +462,7 @@ def test_an_alert_gives_the_first_cause_the_data_shows():
     }
     absent = {**stop, "code": "short_staffed", "facts": {"role": "induct", "present": 4, "planned": 6}}
     card = str(line.alert_message([{**LATE, "causes": [stop, absent]}], AS_OF, BOARD))
-    assert "ซอร์เตอร์หยุดตั้งแต่ 19:55" in card and "4 จาก 6" not in card
+    assert "เครื่องคัดแยกหยุดตั้งแต่ 19:55" in card and "4 จาก 6" not in card
     both = [{**LATE, "causes": [absent]}, {**STOPPED, "causes": [absent]}]
     assert str(line.alert_message(both, AS_OF, BOARD)).count("4 จาก 6") == 1  # a shared reason is said once
 
@@ -468,7 +492,7 @@ def webhook(client, monkeypatch):
 
 
 def test_the_webhook_replies_to_a_question(webhook):
-    assert webhook(text_event("รถคันไหนเสี่ยงบ้างคืนนี้")).status_code == 200
+    assert webhook(text_event("รถไปเชียงใหม่ทันไหมคืนนี้")).status_code == 200
     [typing, reply] = webhook.sent
     assert typing[0] == "https://api.line.me/v2/bot/chat/loading/start" and typing[1]["chatId"] == "U1"
     url, body, auth = reply
@@ -531,7 +555,7 @@ def test_a_question_that_fails_gets_a_try_again(webhook, monkeypatch):
         raise api.HTTPException(status_code=503)
 
     monkeypatch.setattr(api, "_run_ask", down)
-    webhook(text_event("which truck is late?"))
+    webhook(text_event("will Chiang Mai make it?"))
     assert webhook.sent[-1][1]["messages"] == [{"type": "text", "text": line_webhook.BUSY["en"]}]
 
 
@@ -720,7 +744,7 @@ def test_the_menus_tiles_cover_the_picture_and_say_what_the_bot_knows():
     assert sum(b["width"] * b["height"] for b in boxes) == line_menu.WIDTH * line_menu.HEIGHT
     said = [a["action"]["text"] for a in made["areas"] if a["action"]["type"] == "message"]
     assert said == list(line.ASKS["th"].values())
-    assert all(any(text in known for known in line.CARDS.values()) for text in said)
+    assert [line.card_of(question.read(text), text) for text in said] == list(line.ASKS["th"])
 
 
 def test_a_menu_line_refuses_does_not_stop_the_app(monkeypatch):

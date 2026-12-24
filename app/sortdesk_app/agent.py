@@ -1,7 +1,7 @@
 """The shift lead's assistant, as a LangGraph graph (ADR-003).
 
     question, with a model:  model <-> tools, then check -> approval or end
-    question, without one:   lookup -> compose -> approval or end
+    question, without one:   fixed (answers.py) -> approval or end
     moves:                   staffing -> suggest -> approval or end
     an order for one truck:  order -> approval or end
     approval (waits for the lead):  rejected -> end,  approved -> queue -> end
@@ -17,7 +17,7 @@ import operator
 import re
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any, NotRequired, TypedDict, cast
 from zoneinfo import ZoneInfo
 
@@ -45,7 +45,7 @@ from .claims import mislabelled, untold
 from .orders import Order, OrderFacts
 from .orders import compose as compose_order
 from .outbox import Effect
-from .planner import NOTHING_COMING, Behind, FullTruck, Move, Outlook, Plan, Step, advise, shift_end, still_behind
+from .planner import NOTHING_COMING, Behind, FullTruck, Look, Move, Outlook, Plan, Step, advise, shift_end, still_behind
 from .tools import RISK_ORDER, SOURCE, TripRisk
 
 BANGKOK = ZoneInfo("Asia/Bangkok")
@@ -90,6 +90,8 @@ class Floor(TypedDict):
     confirmed: list[Move]  # this shift's, in effect at as_of
     seen: int  # how many confirmations that is
     own_data: NotRequired[bool]  # a hub's own records, not the simulated hub
+    stopped_since: NotRequired[datetime | None]  # when the sorter stopped, None while it runs
+    look: NotRequired[Look | None]  # what the time to clear a queue is worked out from
 
 
 class Said(TypedDict):
@@ -115,6 +117,7 @@ class State(TypedDict, total=False):
     floor: Floor
     outlook: Outlook
     history: list[Said]  # what was said before the question, oldest first
+    about: list[int]  # the trucks the question is about, when it was read to be about one (answers.for_model)
     order: OrderFacts
     answer: Answer | MovesAnswer | Order
     draft: str | None
@@ -124,6 +127,22 @@ class State(TypedDict, total=False):
 
 def _hhmm(ts: datetime) -> str:
     return ts.astimezone(BANGKOK).strftime("%H:%M")
+
+
+def span(minutes: int, lang: str) -> str:
+    """74 -> "1 ชม. 14 นาที"."""
+    hours, rest = divmod(minutes, 60)
+    h, m = ("h", "min") if lang == "en" else ("ชม.", "นาที")
+    return " ".join(
+        part for part in (f"{hours} {h}" if hours else "", f"{rest} {m}" if rest or not hours else "") if part
+    )
+
+
+def stopped_words(since: datetime, as_of: datetime, lang: str) -> str:
+    took = span(max(0, round((as_of - since).total_seconds() / 60)), lang)
+    if lang == "en":
+        return f"the sorter has been stopped since {_hhmm(since)} ({took})"
+    return f"เครื่องคัดแยกหยุดอยู่ตั้งแต่ {_hhmm(since)} ({took})"
 
 
 def by_risk(trips: list[TripRisk]) -> list[TripRisk]:
@@ -141,11 +160,6 @@ TRIP_ID = re.compile(r"trip[ _-]?id", re.IGNORECASE)  # the field's name, howeve
 FIELD_NAME = re.compile(r"[a-z]+(?:_[a-z]+)+")  # waiting_sort, short_staffed: how the data spells it, not people
 
 
-# a question about one truck by its place ("รถไปชลบุรี", "the truck to Chon Buri"), and how far ahead to look for it
-ONE_TRUCK = re.compile(r"ไป\s*[\u0e00-\u0e7f]|\b(?:to|for)\s+[A-Z]")
-LATER_HOURS = 12
-
-
 def lang_of(question: str) -> str:
     """ "en" for a question written in English, otherwise "th" (the desk's own language)."""
     if THAI.search(question):
@@ -158,69 +172,93 @@ def _told(trip: TripRisk) -> list[Cause]:
     return trip.get("causes", [])[:2]
 
 
-def _risk_text(top: TripRisk, lang: str, asked: bool = False) -> str:
-    """The first truck of trips_by_risk, in a sentence or two: what it carries and whether it makes it.
-    `asked` when the question named this truck, so it is not called the one most at risk."""
+SURE_FOR = timedelta(hours=3)  # the desk's look-ahead; further away an estimate is a guess
+
+
+def truck_text(
+    top: TripRisk, as_of: datetime, lang: str, *, first: bool = False, short: bool = False, down: bool = True
+) -> str:
+    """One truck in a sentence or two: whether it makes it, what it carries and what holds it up.
+    `first`: the first of trips_by_risk, for a question that named none. `short`: one of several, so no causes.
+    `down`: the sorter is stopped, rather than having had nothing to sort."""
     cutoff, waiting, promised = _hhmm(top["cutoff"]), f"{top['waiting_sort']:,}", f"{top['promised']:,}"
-    state, by = top.get("on_time"), top.get("sorted_by")
-    if lang == "en":
-        hub = top["hub_en"]
-        if asked:
-            text = f"the {cutoff} truck to {hub} "
-            text += "is expected to make its cut-off, with" if state in ("ok", "done") else "has"
-            text += f" {waiting} of {promised} parcels still to sort"
-        elif state is None:  # a list that was not estimated: the most parcels waiting comes first
-            text = f"the truck with the most parcels still to sort goes to {hub}, cut-off {cutoff}"
-            text += f", {waiting} of {promised} waiting"
-        elif state in ("ok", "done", "short"):
-            text = f"no truck is expected to miss its cut-off. The next one to cut off goes to {hub} at {cutoff}"
-            if top["waiting_sort"]:
-                text += f", with {waiting} of {promised} parcels still to sort"
-            else:
-                text += ", and all of its parcels here are sorted"
-        else:
-            text = f"the truck most at risk goes to {hub}, cut-off {cutoff}"
-            text += f", with {waiting} of {promised} parcels still to sort"
-        if state == "late" and by:
-            text += f". At the current pace they will be sorted by about {_hhmm(by)}, after the cut-off"
-        elif state == "tight" and by:
-            text += f". At the current pace they will be sorted by about {_hhmm(by)}, just before the cut-off"
-        elif state == "stopped":
-            text += ". The sorter is stopped, so there is no estimate yet"
-        elif state == "ok" and by:
-            text += f", sorted by about {_hhmm(by)} at the current pace"
-        if top["not_arrived"]:
-            text += f", and {top['not_arrived']:,} have not reached the centre yet"
-        why = " and ".join(words(c, lang) for c in _told(top))
-        if state == "full":
-            return f"{text}. Why: {why}. Faster sorting will not get them on, an extra truck will"
-        return f"{text}. What holds them up: {why}" if why else text
-    hub = top["hub_th"]
-    if asked:
-        text = f"รถไป{hub} ตัดรอบ {cutoff}"
-        text += " คาดว่าทันรอบ" if state in ("ok", "done") else ""
-        text += f" ยังรอคัด {waiting} จาก {promised} ชิ้น"
-    elif state is None:
-        text = f"รถที่ยังมีของรอคัดมากที่สุดคือรถไป{hub} ตัดรอบ {cutoff} ยังรอคัด {waiting} จาก {promised} ชิ้น"
-    elif state in ("ok", "done", "short"):
-        text = f"ยังไม่มีรถที่คาดว่าจะไม่ทัน คันที่ตัดรอบถัดไปคือรถไป{hub} ตัดรอบ {cutoff}"
-        text += f" ยังรอคัด {waiting} จาก {promised} ชิ้น" if top["waiting_sort"] else " ของที่อยู่ในศูนย์คัดครบแล้ว"
+    state, by, en = top.get("on_time"), top.get("sorted_by"), lang == "en"
+    hub, miss, calm = top["hub_en" if en else "hub_th"], top.get("will_miss"), state in ("ok", "done", "short")
+    if first and state is None:  # a list that was not estimated: the most parcels waiting comes first
+        text = (
+            f"the truck with the most parcels still to sort goes to {hub}, cut-off {cutoff}"
+            if en
+            else f"รถที่ยังมีของรอคัดมากที่สุดคือรถไป{hub} ตัดรอบ {cutoff}"
+        )
+    elif first and calm:
+        text = (
+            f"no truck is expected to miss its cut-off. The next one to cut off goes to {hub} at {cutoff}"
+            if en
+            else f"ยังไม่มีรถที่คาดว่าจะไม่ทัน คันที่ตัดรอบถัดไปคือรถไป{hub} ตัดรอบ {cutoff}"
+        )
+    elif first:
+        text = (
+            f"the truck most at risk goes to {hub}, cut-off {cutoff}" if en else f"รถที่เสี่ยงที่สุดคือรถไป{hub} ตัดรอบ {cutoff}"
+        )
     else:
-        text = f"รถที่เสี่ยงที่สุดคือรถไป{hub} ตัดรอบ {cutoff} ยังรอคัด {waiting} จาก {promised} ชิ้น"
-    if state == "late" and by:
-        text += f" ถ้าคัดเร็วเท่าตอนนี้จะคัดเสร็จราว {_hhmm(by)} ซึ่งเลยเวลาตัดรอบ"
-    elif state == "tight" and by:
-        text += f" ถ้าคัดเร็วเท่าตอนนี้จะคัดเสร็จราว {_hhmm(by)} เฉียดเวลาตัดรอบ"
+        text = f"the {cutoff} truck to {hub}" if en else f"รถไป{hub} ตัดรอบ {cutoff}"
+        said = {
+            "ok": (" is expected to make it", " คาดว่าทันรอบ"),
+            "done": (" is expected to make it", " คาดว่าทันรอบ"),
+            "tight": (" will be close", " เฉียดเวลา"),
+            "late": (" is likely to leave parcels behind", " น่าจะมีของตกรอบ"),
+        }.get(state or "")
+        if calm and top["cutoff"] - as_of > SURE_FOR:  # what is still to come in can change it
+            said = (" should make it, going by what is here so far", " ดูจากของที่มาถึงแล้วน่าจะทัน")
+        text += said[not en] if said else ""
+    if state == "late" and miss:
+        text += (
+            f", about {miss:,} of them" if en and not first else f", about {miss:,} parcels will miss it" if en else ""
+        )
+        text += "" if en else f"ราว {miss:,} ชิ้น" if not first else f" น่าจะตกรอบราว {miss:,} ชิ้น"
+    if top["waiting_sort"] or state is None:
+        text += (
+            f", with {waiting} of {promised} parcels still to sort" if en else f" ยังรอคัด {waiting} จาก {promised} ชิ้น"
+        )
+    elif state != "full":
+        text += ", and all of its parcels here are sorted" if en else " ของที่อยู่ในศูนย์คัดครบแล้ว"
+    if by and state in ("late", "tight", "ok") and not short:
+        after = {
+            "late": (", after the cut-off", " ซึ่งเลยเวลาตัดรอบ"),
+            "tight": (", just before the cut-off", " เฉียดเวลาตัดรอบ"),
+        }
+        end = after.get(state, ("", ""))[not en]
+        text += (
+            f". At the current pace they will be sorted by about {_hhmm(by)}{end}"
+            if en
+            else f" ถ้าคัดเร็วเท่าตอนนี้จะคัดเสร็จราว {_hhmm(by)}{end}"
+        )
+    elif state == "stopped" and short and down:
+        pass  # said once, above the list
+    elif state == "stopped" and down:
+        text += (
+            ". The sorter is stopped, so there is no estimate yet" if en else " เครื่องคัดแยกหยุดอยู่ จึงยังประเมินไม่ได้ว่าจะทันไหม"
+        )
     elif state == "stopped":
-        text += " ซอร์เตอร์หยุดอยู่ จึงยังประเมินไม่ได้ว่าจะทันไหม"
-    elif state == "ok" and by:
-        text += f" ถ้าคัดเร็วเท่าตอนนี้จะเสร็จราว {_hhmm(by)}"
+        text += (
+            ". Nothing is being sorted yet, so there is no estimate" if en else " ตอนนี้ยังไม่เริ่มคัด จึงยังประเมินไม่ได้ว่าจะทันไหม"
+        )
     if top["not_arrived"]:
-        text += f" และยังไม่ถึงศูนย์อีก {top['not_arrived']:,} ชิ้น"
-    why = " และ".join(words(c, lang) for c in _told(top))
+        text += (
+            f", and {top['not_arrived']:,} have not reached the centre yet"
+            if en
+            else f" และยังไม่ถึงศูนย์อีก {top['not_arrived']:,} ชิ้น"
+        )
+    if short:
+        return text
+    why = (" and " if en else " และ").join(words(c, lang) for c in _told(top))
     if state == "full":
+        if en:
+            return f"{text}. Why: {why}. Faster sorting will not get them on, an extra truck will"
         return f"{text} สาเหตุคือ{why} เร่งคัดไม่ช่วยส่วนนี้ ต้องเพิ่มรถ"
-    return f"{text} สาเหตุคือ{why}" if why else text
+    if not why:
+        return text
+    return f"{text}. What holds them up: {why}" if en else f"{text} สาเหตุคือ{why}"
 
 
 def _all_sorted(trips: list[TripRisk]) -> bool:
@@ -232,6 +270,7 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
     """The answer built without the model, in the question's language, about the first truck in `trips`."""
     lang = lang_of(question)
     asked = bool(trips) and _names(question, trips[0])
+    top = truck_text(trips[0], as_of, lang, first=not asked) if trips else ""
     if lang == "en":
         when = f"At {_hhmm(as_of)}"
         if not trips:
@@ -239,7 +278,7 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
         elif not asked and _all_sorted(trips):
             text = f"{when} every truck cutting off in the next {hours} hours has all its parcels sorted."
         else:
-            text = f"{when} {_risk_text(trips[0], lang, asked)}."
+            text = f"{when} {top}."
     else:
         when = f"ณ {_hhmm(as_of)}"
         if not trips:
@@ -247,7 +286,7 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
         elif not asked and _all_sorted(trips):
             text = f"{when} รถทุกคันที่ตัดรอบภายใน {hours} ชั่วโมงข้างหน้าคัดของครบแล้ว"
         else:
-            text = f"{when} {_risk_text(trips[0], lang, asked)}"
+            text = f"{when} {top}"
     evidence = [trucks_result(trips, hours, lang)]
     return {
         "question": question,
@@ -262,21 +301,22 @@ def answer(question: str, as_of: datetime, trips: list[TripRisk], hours: int = 3
     }
 
 
-def draft_message(as_of: datetime, trips: list[TripRisk]) -> str | None:
-    """The message to the floor, or None when nothing is waiting: sort this truck's parcels first, or, for a
-    full truck, get another one.
+WORTH_A_MESSAGE = 10  # parcels; fewer is within the estimate's error, and nobody should run for them
 
-    TODO: decide when a truck is worth a message. Any waiting parcel counts for now.
-    """
+
+def draft_message(as_of: datetime, trips: list[TripRisk]) -> str | None:
+    """The message to the floor about the first truck: sort its parcels first, or, for a full truck, get another
+    one. None when it should make its cut-off, or would lose too few parcels to rush for."""
     if not trips:
         return None
-    top = trips[0]
-    if top.get("on_time") == "full":
+    top, state = trips[0], trips[0].get("on_time")
+    if state == "full":
         return (
             f"ณ {_hhmm(as_of)} รถไป{top['hub_th']} ตัดรอบ {_hhmm(top['cutoff'])} จุได้ {top['capacity']:,} ชิ้น "
             f"ของที่คัดทันยังขึ้นไม่ได้อีกราว {top['left_behind']:,} ชิ้น ขอให้หารถเสริมไปปลายทางนี้"
         )
-    if top["waiting_sort"] == 0:
+    lost = top.get("will_miss")
+    if state not in (None, "late") or (top["waiting_sort"] if lost is None else lost) < WORTH_A_MESSAGE:
         return None
     return (
         f"ณ {_hhmm(as_of)} รถไป{top['hub_th']} ตัดรอบ {_hhmm(top['cutoff'])} "
@@ -338,7 +378,7 @@ def _unshown(causes: list[str], text: str, trip_id: int | None, state: State) ->
     if not wrong:
         plain = text.replace(",", "")
         for cause in (shown[c] for c in causes):
-            numbers = [v for k, v in cause["facts"].items() if k not in ("role", "moved") and v is not None]
+            numbers = [v for k, v in cause["facts"].items() if k not in ("role", "moved", "shift") and v is not None]
             figures = numbers or [cause["parcels"]]
             if not any(re.search(rf"(?<!\d){v}(?!\d)", plain) for v in figures):
                 said = words(cause, lang_of(state["question"]))
@@ -354,13 +394,6 @@ def _names(text: str, trip: TripRisk) -> bool:
     return th in text or trip["hub_en"].casefold() in text.casefold()
 
 
-def about(question: str, trips: list[TripRisk]) -> list[TripRisk]:
-    """`trips` with the trucks the question names first; of two to the same place, the one at the time it gives."""
-    named = [t for t in trips if _names(question, t)]
-    named.sort(key=lambda t: _hhmm(t["cutoff"]) not in question)
-    return named + [t for t in trips if t not in named]
-
-
 def _misnamed(text: str, trip_id: int | None, numbers: list[Number], state: State) -> str | None:
     """Why the reply is about the wrong truck or a misspelt one ("Udon Stani"), if it is. A truck named in the
     question decides: the model can write the right name next to another truck's trip_id."""
@@ -369,7 +402,8 @@ def _misnamed(text: str, trip_id: int | None, numbers: list[Number], state: Stat
     if not any("รถไป" in n["source"] or "truck to" in n["source"] for n in numbers):
         return None
     english = lang_of(state["question"]) == "en"
-    asked = [t for t in trips if _names(state["question"], t)]
+    about = state.get("about") or []
+    asked = [t for t in trips if t["trip_id"] in about or not about and _names(state["question"], t)]
     if asked:
         if any(_names(text, t) for t in asked) and (truck is None or truck in asked):
             return None
@@ -466,7 +500,7 @@ def _after_model(state: State) -> str:
     if asked == ["reply"]:
         return "check"
     used = sum(m.get("role") == "model" for m in state["messages"])
-    return "tools" if asked and used < MAX_MODEL_CALLS else "lookup"
+    return "tools" if asked and used < MAX_MODEL_CALLS else "fixed"
 
 
 Lookup = Callable[[datetime, int, int], list[TripRisk]]
@@ -541,16 +575,16 @@ def _run_tools(state: State, lookup: Lookup) -> State:
 def _after_check(state: State) -> str:
     if state["verdict"] == "done":
         return "approval" if state.get("draft") else END
-    return "model" if state["verdict"] == "retry" else "lookup"
+    return "model" if state["verdict"] == "retry" else "fixed"
 
 
 def _add_model_path(graph: StateGraph, model: Model, model_name: str, lookup: Lookup, staffing: Staffing) -> None:
     graph.add_node("model", lambda state: _ask_model(state, model, lookup, staffing))
     graph.add_node("tools", lambda state: _run_tools(state, lookup))
     graph.add_node("check", lambda state: _check(state, model_name))
-    graph.add_conditional_edges("model", _after_model, ["tools", "check", "lookup"])
+    graph.add_conditional_edges("model", _after_model, ["tools", "check", "fixed"])
     graph.add_edge("tools", "model")
-    graph.add_conditional_edges("check", _after_check, ["approval", "model", "lookup", END])
+    graph.add_conditional_edges("check", _after_check, ["approval", "model", "fixed", END])
 
 
 def _people(n: int, lang: str) -> str:
@@ -574,10 +608,11 @@ def _describe_moves(moves: list[Move], lang: str) -> str:
     for target in dict.fromkeys(m["to_role"] for m in moves):
         into = [m for m in moves if m["to_role"] == target]
         before, now = into[0]["hours_before"], into[0]["hours_after"]
+        takes = span(round(now * 60), lang)
         if en:
             givers = " and ".join(f"{_people(m['people'], lang)} from {role[m['from_role']]}" for m in into)
-            was = "nobody there" if before is None else f"{before} h"
-            faster = f" (time to clear the queue {was} → {now} h)" if before != now else ""
+            was = "nobody there" if before is None else span(round(before * 60), lang)
+            faster = f" (time to clear the queue {was} → {takes})" if before != now else ""
             parts.append(f"move {givers} to {role[target]}{faster}")
         else:
             givers = " และ ".join(f"{role[m['from_role']]} {m['people']} คน" for m in into)
@@ -588,93 +623,6 @@ def _describe_moves(moves: list[Move], lang: str) -> str:
                 faster = f" คิว{role[target]}จะหมดเร็วขึ้นราว {_hours_th(before - now)}"
             parts.append(f"ย้ายคนจาก{givers}ไปช่วย{role[target]}{faster}")
     return (", and " if en else " และ").join(parts)
-
-
-# what the desk is asked about; a question with none of it and no destination is about something else
-ON_TOPIC = re.compile(
-    r"รถ|คัน|เที่ยว|รอบ|พัสดุ|ชิ้น|คัด|คิว|ค้าง|เสี่ยง|ทัน|ช้า|สาย|เต็ม|ห่วง|ด่วน|ปัญหา|เหตุ|กะ|กี่คน|ย้าย|คนขาด|คนพอ|คนงาน|พนักงาน|หน้างาน"
-    r"|ขนลง|ขึ้นของ|ของเข้า|ของออก|ซอร์เตอร์|เครื่อง|คลัง|ศูนย์|ปลายทาง|สรุป|ตอนนี้|รีบ|แย่|ทำอะไร|เป็นไง|เป็นยังไง|เป็นอย่างไร"
-    r"|\b(?:trucks?|trips?|parcels?|packages?|sort\w*|queues?|cut-?offs?|risk\w*|late\w*|delay\w*|behind|miss\w*|full|waiting"
-    r"|backlog|unload\w*|load\w*|induct\w*|staff\w*|people|shift|depart\w*|arriv\w*|dock|floor|hub|destination\w*"
-    r"|problems?|wrong|worst|worr\w*|urgent|now|slow\w*|first|priorit\w*|going)\b",
-    re.IGNORECASE,
-)
-# asked about a truck, but nothing the desk can read
-NOT_READ = re.compile(r"คนขับ|เบอร์โทร|โทรศัพท์|ทะเบียนรถ|\b(?:drivers?|phone|licen[cs]e plate)\b", re.IGNORECASE)
-# "and why?" is about whatever was asked before it
-FOLLOW_UP = re.compile(
-    r"เพราะ|ทำไม|^แล้ว|ล่ะ|ยังไง|อย่างไร|^(?:and|so|but|why|how)\b|\bwhat (?:about|else|if)\b", re.IGNORECASE
-)
-FOLLOW_UP_LENGTH = 40  # longer than this it says itself what it is about
-WORDS = re.compile(r"[\u0e00-\u0e7f]{8,}|[A-Za-z]+\W+[A-Za-z]+\W+[A-Za-z]+")
-
-
-def off_topic(question: str, trips: list[TripRisk]) -> bool:
-    """Whether the fixed answer about trucks would be no answer. Only when it is clear: a question of a word
-    or two ("Which?") still gets the truck most at risk."""
-    if NOT_READ.search(question):
-        return True
-    if ON_TOPIC.search(question) or any(_names(question, t) for t in trips):
-        return False
-    return bool(WORDS.search(question))
-
-
-# the queue at a stage or the people in a role, which belong to the whole floor and to no truck
-ABOUT_FLOOR = re.compile(
-    r"คิว|รอขนลง|รอป้อน|รอคัดมือ|กี่คน|\bqueues?\b|to be unloaded|for unloading|for induct|how many people|how many staff",
-    re.IGNORECASE,
-)
-ABOUT_TRUCK = re.compile(r"รถ|คัน|เที่ยว|ย้าย|\btrucks?\b|\btrips?\b|\bmove\b", re.IGNORECASE)
-
-
-def about_floor(question: str, trips: list[TripRisk]) -> bool:
-    return bool(ABOUT_FLOOR.search(question)) and not (
-        ABOUT_TRUCK.search(question) or any(_names(question, t) for t in trips)
-    )
-
-
-def floor_answer(question: str, as_of: datetime, floor: Floor) -> Answer:
-    """The queues and the people of the whole center, without the model."""
-    lang = lang_of(question)
-    queues, heads = floor["queues"], floor["heads"]
-    total = sum(queues.values())
-    each = [
-        f"{ROLE_IN[lang][r]} {n:,}{'' if lang == 'en' else ' ชิ้น'} ({_people(heads.get(r, 0), lang)})"
-        for r, n in queues.items()
-    ]
-    if lang == "en":
-        text = f"At {_hhmm(as_of)} {total:,} parcels are waiting in the whole center: {', '.join(each)}."
-    else:
-        text = f"ณ {_hhmm(as_of)} ทั้งศูนย์มีของรอ {total:,} ชิ้น: {' '.join(each)}"
-    evidence = [floor_result(queues, {r: heads.get(r, 0) for r in queues})]
-    return {
-        **answer(question, as_of, []),
-        "text": text,
-        "source": "kpi.parcel_progress, kpi.staff_on_shift",
-        "numbers": trace(text, evidence, as_of, None, lang)[0],
-    }
-
-
-def _follows_up(state: State) -> bool:
-    question = state["question"].strip()
-    return bool(state.get("history") and len(question) <= FOLLOW_UP_LENGTH and FOLLOW_UP.search(question))
-
-
-def _compose_trucks(state: State) -> State:
-    as_of = datetime.fromisoformat(state["as_of"])
-    if "floor" in state and about_floor(state["question"], state["trips"]):
-        return {"answer": floor_answer(state["question"], as_of, state["floor"]), "draft": None}
-    if not _follows_up(state) and off_topic(state["question"], state["trips"]):
-        fixed = FIXED_REPLIES_EN if lang_of(state["question"]) == "en" else FIXED_REPLIES
-        reply = answer(state["question"], as_of, [], hours=state["hours"])
-        return {
-            "answer": {**reply, "text": fixed["out_of_scope"], "source": "", "kind": "out_of_scope", "numbers": []},
-            "draft": None,
-        }
-    return {
-        "answer": answer(state["question"], as_of, state["trips"], hours=state["hours"]),
-        "draft": draft_message(as_of, state["trips"]),
-    }
 
 
 def _moves_text_en(when: str, moves: list[Move], behind: list[Behind], best: Plan) -> str:
@@ -698,7 +646,7 @@ def _moves_text_en(when: str, moves: list[Move], behind: list[Behind], best: Pla
     elif moves:
         text += f"\nThis makes room for the parcels planned to come in by {until}"
     for stage in behind:
-        need = "has nobody" if stage["hours"] is None else f"still needs {stage['hours']} h"
+        need = "has nobody" if stage["hours"] is None else f"still needs {span(round(stage['hours'] * 60), 'en')}"
         full = " (every station is taken, more people would not help)" if stage["full"] else ""
         text += f"\n{ROLE_EN[stage['role']].capitalize()} {need}{full}"
     return text
@@ -710,10 +658,7 @@ def _moves_text(when: str, moves: list[Move], behind: list[Behind], best: Plan) 
     if moves:
         text = f"{when} แนะนำ: {_describe_moves(moves, 'th')}"
     elif best["missed_before"]:
-        text = (
-            f"{when} ย้ายคนตอนนี้ไม่ช่วย คาดว่าของราว {best['missed_before']:,} ชิ้น"
-            f"จะไม่ทันรถที่ตัดรอบถึง {_hhmm(best['until'])}"
-        )
+        text = f"{when} ย้ายคนตอนนี้ไม่ช่วย คาดว่าของราว {best['missed_before']:,} ชิ้นจะไม่ทันรถที่ตัดรอบถึง {_hhmm(best['until'])}"
     else:
         text = f"{when} ยังไม่ต้องย้ายคน คาดว่าของทันรถทุกคันถึง {_hhmm(best['until'])}"
     if best["missed_before"] and moves:
@@ -744,21 +689,40 @@ def _full_trucks(full: list[FullTruck], lang: str) -> str:
     return f"\nรถเต็ม {len(full)} คัน ของที่คัดทันยังขึ้นไม่ได้อีกราว {parcels:,} ชิ้น ส่วนนี้ต้องขอรถเสริม ย้ายคนไม่ช่วย"
 
 
+def moves_text(as_of: datetime, floor: Floor, best: Plan | None, lang: str) -> str:
+    """What moving people would do, for `best` as the planner worked it out; None when nobody is counted in."""
+    en, since, when = lang == "en", floor.get("stopped_since"), _hhmm(as_of)
+    when = f"At {when}" if en else f"ณ {when}"
+    if best is None:
+        none_in = "there is no data on who is working, so no move can be suggested"
+        return f"{when} {none_in}" if en else f"{when} ไม่มีข้อมูลคนเข้างาน จึงแนะนำการย้ายคนไม่ได้"
+    if since:
+        # nothing is sorted until it runs, so nobody can say what a move saves
+        text = f"{when} {stopped_words(since, as_of, lang)}"
+        if best["moves"]:
+            moved = list_moves(best["moves"], lang)
+            text += (
+                f". Once it runs again: {moved}. Until then no move gets more parcels onto a truck"
+                if en
+                else f" พอเครื่องเดินแล้วค่อยย้าย {moved} ระหว่างที่หยุด ย้ายคนไม่ทำให้ของทันรถเพิ่ม"
+            )
+        else:
+            text += ", so moving people would not help now" if en else " ย้ายคนตอนนี้ไม่ช่วย"
+        return text
+    write = _moves_text_en if en else _moves_text
+    behind = still_behind(floor["queues"], floor["heads"], best["moves"], floor.get("look"))
+    return write(when, best["moves"], behind, best)
+
+
 def _compose_moves(state: State) -> State:
     as_of = datetime.fromisoformat(state["as_of"])
     lang = "en" if state.get("lang") == "en" else "th"
     en = lang == "en"
-    floor = state["floor"]
+    floor: Floor = {**state["floor"], "look": state["outlook"].get("look")}
     queues, heads, confirmed = floor["queues"], floor["heads"], floor["confirmed"]
     when = f"At {_hhmm(as_of)}" if en else f"ณ {_hhmm(as_of)}"
-    best: Plan | None = None
-    if not heads:
-        none_in = "there is no data on who is working, so no move can be suggested"
-        text = f"{when} {none_in}" if en else f"{when} ไม่มีข้อมูลคนเข้างาน จึงแนะนำการย้ายคนไม่ได้"
-    else:
-        best = advise(queues, heads, as_of, state["outlook"])
-        write = _moves_text_en if en else _moves_text
-        text = write(when, best["moves"], still_behind(queues, heads, best["moves"]), best)
+    best = advise(queues, heads, as_of, state["outlook"]) if heads else None
+    text = moves_text(as_of, floor, best, lang)
     text += _full_trucks(state["outlook"].get("full", []), lang)
     moves = best["moves"] if best else []
     if confirmed:
@@ -814,26 +778,20 @@ def build_graph(
     checkpointer: BaseCheckpointSaver[Any],
     model: tuple[str, Model] | None = None,
     outlook: Callable[[datetime], Outlook] = lambda as_of: NOTHING_COMING,
+    fixed: Callable[[State], tuple[Answer, str | None]] | None = None,
 ) -> CompiledStateGraph[State, Any, State, State]:
     """`lookup(as_of, hours, limit)` and `staffing` read the floor; `queue(thread_id, message, effect)`
     stores an approved message. `model` is (name, function), or None to answer from fixed queries.
-    `outlook(as_of)` is what the staffing plan looks ahead to."""
+    `outlook(as_of)` is what the staffing plan looks ahead to. `fixed` answers a question without the model
+    (answers.reply); without it, with the truck most at risk."""
 
-    def lookup_node(state: State) -> State:
-        # every destination, so any truck can be asked about
-        trips = lookup(datetime.fromisoformat(state["as_of"]), state["hours"], 60)
-        asked = state["question"]
-        if about_floor(asked, trips):
-            return {"trips": trips[:5], "floor": staffing(datetime.fromisoformat(state["as_of"]))}
-        if not any(_names(asked, t) for t in trips) and ONE_TRUCK.search(asked):
-            # it may ask about a truck that cuts off later; another truck's numbers would be a wrong answer
-            later = lookup(datetime.fromisoformat(state["as_of"]), LATER_HOURS, 1000)
-            named = [t for t in later if _names(asked, t)]
-            if named:
-                return {"trips": about(asked, named)[:5], "hours": LATER_HOURS}
-        elif not any(_names(asked, t) for t in trips) and state.get("history"):
-            asked = state["history"][-1]["question"]  # "and why?" is about the truck asked about before
-        return {"trips": about(asked, trips)[:5]}
+    def fixed_node(state: State) -> State:
+        if fixed:
+            told, draft = fixed(state)
+            return {"answer": told, "draft": draft}
+        as_of, asked = datetime.fromisoformat(state["as_of"]), state["question"]
+        trips = sorted(lookup(as_of, state["hours"], 60), key=lambda t: not _names(asked, t))[:5]
+        return {"answer": answer(asked, as_of, trips, state["hours"]), "draft": draft_message(as_of, trips)}
 
     def staffing_node(state: State) -> State:
         as_of = datetime.fromisoformat(state["as_of"])
@@ -845,22 +803,20 @@ def build_graph(
         return {"outbox_id": queue(config["configurable"]["thread_id"], message, _effect(state))}
 
     graph = StateGraph(State)
-    graph.add_node("lookup", lookup_node)
-    graph.add_node("compose", _compose_trucks)
+    graph.add_node("fixed", fixed_node)
     graph.add_node("staffing", staffing_node)
     graph.add_node("suggest", _compose_moves)
     graph.add_node("order", _compose_order)
     graph.add_node("approval", _approval)
     graph.add_node("queue", queue_node)
-    question = "model" if model else "lookup"
+    question = "model" if model else "fixed"
     if model:
         _add_model_path(graph, model[1], model[0], lookup, staffing)
     start = {"moves": "staffing", "order": "order"}
     entries = ["staffing", "order", question]
     graph.add_conditional_edges(START, lambda s: start.get(s.get("kind", ""), question), entries)
-    graph.add_edge("lookup", "compose")
     graph.add_edge("staffing", "suggest")
-    for composed in ("compose", "suggest", "order"):
+    for composed in ("fixed", "suggest", "order"):
         graph.add_conditional_edges(composed, lambda s: "approval" if s.get("draft") else END, ["approval", END])
     graph.add_conditional_edges("approval", lambda s: "queue" if s.get("approved") else END, ["queue", END])
     graph.add_edge("queue", END)

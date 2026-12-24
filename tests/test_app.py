@@ -9,6 +9,7 @@ from sortdesk_app import api, outbox, tools
 from sortdesk_app.agent import BANGKOK, answer, build_graph
 from sortdesk_app.assistant import ModelError
 from sortdesk_app.planner import NOTHING_COMING, Move
+from sortdesk_app.question import Hub
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
 TRIP: tools.TripRisk = {
@@ -71,6 +72,10 @@ def client(monkeypatch):
     monkeypatch.setattr(api.outbox, "add", fake_add)
     monkeypatch.setattr(api.tools, "confirmed_moves", lambda conn, as_of: [])
     monkeypatch.setattr(api.tools, "own_data", lambda conn: False)
+    monkeypatch.setattr(api.tools, "sorter_stop", lambda conn, as_of: None)
+    monkeypatch.setattr(api.tools, "queues", lambda conn, as_of: {})
+    monkeypatch.setattr(api.tools, "heads", lambda conn, as_of: {})
+    monkeypatch.setattr(api, "_hubs", lambda: (Hub("เชียงใหม่", "Chiang Mai"),))
     c = TestClient(api.app)
     c.seen = seen
     return c
@@ -102,7 +107,7 @@ def test_tool_refuses_a_time_without_zone():
 
 
 def ask(client):
-    return client.post("/api/ask", json={"question": "?", "as_of": "2026-12-13T20:40"}).json()
+    return client.post("/api/ask", json={"question": "รถคันไหนจะไม่ทัน", "as_of": "2026-12-13T20:40"}).json()
 
 
 def decide(client, thread_id, approve):
@@ -156,7 +161,7 @@ def test_a_database_error_is_reported_not_crashed(client, monkeypatch):
         raise psycopg.errors.QueryCanceled("statement timeout")
 
     monkeypatch.setattr(api.tools, "trips_by_risk", fail)
-    r = client.post("/api/ask", json={"question": "?", "as_of": "2026-12-13T20:40"})
+    r = client.post("/api/ask", json={"question": "รถคันไหนจะไม่ทัน", "as_of": "2026-12-13T20:40"})
     assert r.status_code == 503
     assert "QueryCanceled" in r.json()["detail"]
 
