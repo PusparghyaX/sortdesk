@@ -12,7 +12,7 @@ from typing_extensions import TypedDict
 from . import planner
 from .causes import Cause
 from .floor import Floor, Pile, Shift, Some, Truck
-from .planner import MAX_STEPS, STEP_MIN, Look, Move, Outlook, shift_end
+from .planner import FEW, MAX_STEPS, STEP_MIN, Look, Move, Outlook, shift_end
 
 log = logging.getLogger(__name__)
 SOURCE = "kpi.parcel_progress, kpi.truck"

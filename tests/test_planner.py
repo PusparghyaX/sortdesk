@@ -179,9 +179,15 @@ def test_no_moves_are_offered_while_the_sorter_stands_or_at_the_end_of_a_shift(w
 
 
 def test_a_move_has_to_save_ten_parcels_for_each_person_who_walks():
-    look = seen([], [[7, 5, "induct", 1, 24]], [(7, AT + timedelta(minutes=52))])
+    look = seen([], [[7, 5, "induct", 1, 48]], [(7, AT + timedelta(minutes=52))])
+    best = advise(floor(0, 6000, 0), floor(4, 3, 3), AT, outlook([truck(52, 48, 6000)]) | {"look": look})
+    assert best["missed_before"] == 14 and all(m["hours_after"] <= 0.8 * m["hours_before"] for m in best["moves"])
+
+
+def test_the_plan_leaves_out_the_trucks_the_page_does_not_call_late():
+    look = seen([], [[7, 5, "induct", 1, 24]], [(7, AT + timedelta(minutes=52))])  # it loses 7
     best = advise(floor(0, 6000, 0), floor(4, 3, 3), AT, outlook([truck(52, 24, 6000)]) | {"look": look})
-    assert best["missed_before"] == 7 and all(m["hours_after"] <= 0.8 * m["hours_before"] for m in best["moves"])
+    assert best["missed_before"] == best["missed_after"] == 0
 
 
 def test_more_docks_do_not_empty_the_one_big_truck_sooner():
