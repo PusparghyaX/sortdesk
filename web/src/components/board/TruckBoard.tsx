@@ -68,12 +68,12 @@ export function TruckBoard({
           {tabs}
           <p className={cx("num flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-[13px] leading-5", 
               // a part that does not fit wraps to a line that is cut off, so it goes away whole
-              !phone && "h-[20px] flex-1 overflow-hidden whitespace-nowrap",
+              !phone && "h-[20px] min-w-[290px] flex-1 overflow-hidden whitespace-nowrap",
             )}>
             {tab === "out" ? <LeavingSentence data={data} /> : <ArrivingSentence data={data} />}
           </p>
           {!phone && tab === "out" && (
-            <p className="num shrink-0 whitespace-nowrap text-[12px] text-faint" title={t("pace_how")}>
+            <p className="num min-w-0 truncate text-[12px] text-faint" title={t("pace_how")}>
               {missing && w >= 1000 && <span className="mr-4">{t(pace.down ? "board_legend_wait" : "board_legend")}</span>}
               {note}
             </p>
