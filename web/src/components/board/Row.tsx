@@ -1,12 +1,14 @@
 "use client"
 
-import { ChevronLeft } from "lucide-react"
+import { ChevronLeft, X } from "lucide-react"
 import { useState } from "react"
+import { Drawer, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/Drawer"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/Popover"
 import { useI18n } from "@/lib/i18n"
+import { useWide } from "@/lib/layout"
 import { unlit, useLitTruck } from "@/lib/truck"
 import { cx, focusRing } from "@/lib/utils"
-import { Line, Mark, type RowData } from "./shared"
+import { CloseDetail, Line, Mark, type RowData } from "./shared"
 
 export const panel =
   "w-[320px] max-w-[calc(100vw-24px)] rounded-2xl bg-pop p-4 shadow-[var(--tip-shadow)] dark:shadow-[var(--tip-shadow)] " +
@@ -52,13 +54,39 @@ function usePoint(row: RowData) {
 export function Row({ row, tall }: { row: RowData; tall?: boolean }) {
   const point = usePoint(row)
   const { setPinned } = useLitTruck()
+  const { t } = useI18n()
+  const wide = useWide()
+  const [open, setOpen] = useState(false)
+  const change = (on: boolean) => {
+    setOpen(on)
+    setPinned(on ? row.truck : unlit(row.truck))
+  }
+  const detail = <CloseDetail.Provider value={() => change(false)}>{row.detail}</CloseDetail.Provider>
+  if (!wide)
+    // a popover on a small screen would hide the orders at its end
+    return (
+      <Drawer open={open} onOpenChange={change}>
+        <DrawerTrigger {...point} aria-label={row.label} className={cx(base, tall ? "min-h-[48px] py-1.5" : "h-full", focusRing, "-outline-offset-2")}>
+          <Inside row={row} tall={tall} />
+        </DrawerTrigger>
+        <DrawerContent aria-describedby={undefined} className="inset-x-0 bottom-0 top-auto mx-0 block max-h-[88dvh] w-full max-w-none rounded-b-none rounded-t-2xl border-x-0 border-b-0 border-line bg-pop px-5 pb-8 pt-0 max-sm:inset-x-0 sm:inset-x-0 sm:inset-y-auto sm:bottom-0 sm:right-0 sm:max-w-none sm:px-5 sm:pb-8 sm:pt-0">
+          <DrawerTitle className="sr-only">{row.name}</DrawerTitle>
+          <div className="sticky top-0 z-10 -mx-5 flex justify-end bg-pop px-2 pt-1">
+            <DrawerClose aria-label={t("close")} className={cx("grid size-[44px] place-items-center rounded-full text-mute hover:text-ink", focusRing)}>
+              <X className="size-5" aria-hidden="true" />
+            </DrawerClose>
+          </div>
+          {detail}
+        </DrawerContent>
+      </Drawer>
+    )
   return (
-    <Popover onOpenChange={(open) => setPinned(open ? row.truck : unlit(row.truck))}>
+    <Popover open={open} onOpenChange={change}>
       <PopoverTrigger {...point} aria-label={row.label} title={tall ? undefined : row.name} className={cx(base, tall ? "min-h-[48px] py-1.5" : "h-full", focusRing, "-outline-offset-2")}>
         <Inside row={row} tall={tall} />
       </PopoverTrigger>
       <PopoverContent align="center" sideOffset={8} collisionPadding={12} aria-label={row.name} className={panel}>
-        {row.detail}
+        {detail}
       </PopoverContent>
     </Popover>
   )
@@ -79,16 +107,17 @@ export function More({ rows, title }: { rows: RowData[]; title: string }) {
   const { lit, setLit, setPinned } = useLitTruck()
   const [pick, setPick] = useState<string | null>(null)
   const picked = rows.find((r) => r.id === pick)
+  const [open, setOpen] = useState(false)
+  const change = (on: boolean) => {
+    setOpen(on)
+    if (on) setPick(null)
+    else {
+      setPinned(null)
+      setLit(null)
+    }
+  }
   return (
-    <Popover
-      onOpenChange={(open) => {
-        if (open) setPick(null)
-        else {
-          setPinned(null)
-          setLit(null)
-        }
-      }}
-    >
+    <Popover open={open} onOpenChange={change}>
       <PopoverTrigger data-trucks={rows.map((r) => r.truck).join(" ")} data-lit={rows.some((r) => r.truck === lit)} className={cx(base, "h-full text-[12px] text-mute hover:text-ink", focusRing, "-outline-offset-2")}>{t("board_more", { n: rows.length })}</PopoverTrigger>
       <PopoverContent align="center" sideOffset={8} collisionPadding={12} aria-label={t("board_more_of", { head: title })} className={cx(panel, !picked && "p-2")}>
         {picked ? (
@@ -100,7 +129,7 @@ export function More({ rows, title }: { rows: RowData[]; title: string }) {
               <ChevronLeft aria-hidden="true" className="size-4" />
               {t("board_back")}
             </button>
-            {picked.detail}
+            <CloseDetail.Provider value={() => change(false)}>{picked.detail}</CloseDetail.Provider>
           </>
         ) : (
           <>

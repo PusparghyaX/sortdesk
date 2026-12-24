@@ -5,8 +5,8 @@ export const KEYS = { chat: "sortdesk.chat", chatWidth: "sortdesk.chat-width" }
 
 // Runs before the page paints. A first visit on a screen under 1280 px starts without the chat,
 // because the panel open would leave the desk too narrow for its floor plan.
-export const layoutScript = `(function(){try{var d=document.documentElement,s=localStorage;
-var c=s.getItem("${KEYS.chat}")||(innerWidth<1280?"closed":"open");
+export const layoutScript = `(function(){var d=document.documentElement,c=innerWidth<1280?"closed":"open";d.dataset.chat=c;
+try{var s=localStorage,k=s.getItem("${KEYS.chat}");if(k=="open"||k=="closed")c=k;
 var x=parseInt(s.getItem("${KEYS.chatWidth}"),10);
 d.dataset.chat=c;
 if(x>=${CHAT_MIN}&&x<=${CHAT_MAX})d.style.setProperty("--chat-size",x+"px")}catch(e){}})()`

@@ -115,7 +115,7 @@ const DrawerHeader = React.forwardRef<
         <Button
           variant="ghost"
           aria-label={t("close")}
-          className="aspect-square p-1 hover:bg-gray-100 hover:dark:bg-gray-400/10"
+          className="grid aspect-square place-items-center p-1 max-lg:size-11 hover:bg-gray-100 hover:dark:bg-gray-400/10"
         >
           <X className="size-4" aria-hidden="true" />
         </Button>

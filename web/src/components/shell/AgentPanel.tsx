@@ -5,9 +5,11 @@
 import { PanelRightClose } from "lucide-react"
 import { useRef } from "react"
 import { AgentChat, AgentTitle } from "@/components/AgentChat"
+import { Part } from "@/components/Part"
 import { useI18n } from "@/lib/i18n"
 import { useLayout, useWide } from "@/lib/layout"
 import { CHAT_MAX, CHAT_MIN } from "@/lib/layout-script"
+import { useOverview } from "@/lib/use-overview"
 
 function ResizeHandle() {
   const { t } = useI18n()
@@ -48,6 +50,7 @@ export function AgentPanel() {
   const { t } = useI18n()
   const { toggleChat } = useLayout()
   const wide = useWide()
+  const { data } = useOverview()
   return (
     <aside
       id="agent-panel"
@@ -72,7 +75,13 @@ export function AgentPanel() {
             <PanelRightClose className="size-4" aria-hidden="true" />
           </button>
         </div>
-        <div className="min-h-0 flex-1">{wide && <AgentChat />}</div>
+        <div className="min-h-0 flex-1">
+          {wide && (
+            <Part name="part_agent" on={data} className="h-full">
+              <AgentChat />
+            </Part>
+          )}
+        </div>
       </div>
     </aside>
   )

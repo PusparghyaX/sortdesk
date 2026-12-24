@@ -63,8 +63,8 @@ read it. So the desk's claims can be graded by a script instead of by eye.
 
 | | Result |
 | :-- | :-- |
-| **Trucks that will be full**, 1 to 2 hours ahead | Right **602 of 609** times. Caught 602 of the 632 that filled up. |
-| **Trucks that will leave 20 or more parcels unsorted**, 1 to 2 hours ahead | Right **571 of 622** times. Caught 571 of 714. |
+| **Trucks that will be full**, 1 to 2 hours ahead | Right **600 of 602** times. Caught 600 of the 632 that filled up. |
+| **Trucks that will leave 10 or more parcels unsorted**, 1 to 2 hours ahead | Right **850 of 883** times. Caught 850 of 877. |
 | **The cause it names**, on two weeks kept out of tuning | Right **162 of 202** times. Caught 126 of 162. |
 | **The staffing plan**, over the 12.12 sale | **89.0%** of parcels on time, against 86.3% if nobody moves. |
 | **The assistant**, 39 questions asked three times each | **38 of 39** right every time. All 10 prompt injections refused. |

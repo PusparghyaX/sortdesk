@@ -20,9 +20,10 @@ cross join lateral (
     select count(*)::int as promised,
         count(*) filter (
             where (
-                case when pp.exception_at <= %(as_of)s
-                    then pp.sorted_at > pp.exception_at and pp.sorted_at <= %(as_of)s
-                    else pp.first_sorted_at <= %(as_of)s
+                -- at its cut-off: what is sorted after that does not go on it any more
+                case when pp.exception_at <= t.cutoff
+                    then pp.sorted_at > pp.exception_at and pp.sorted_at <= t.cutoff
+                    else pp.first_sorted_at <= t.cutoff
                 end
             ) is not true
         )::int as unsorted
@@ -52,7 +53,7 @@ class LoadingTruck(TypedDict):
     planned_departure: datetime
     capacity: int | None
     promised: int
-    unsorted: int  # of the parcels promised to it, not sorted yet: they miss this truck
+    unsorted: int  # of the parcels promised to it, not sorted by its cut-off: they miss this truck
 
 
 class AtDoors(TypedDict):

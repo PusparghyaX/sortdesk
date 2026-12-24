@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from sortdesk_app.agent import _moves_text, _moves_text_en
-from sortdesk_app.planner import ROLES, advise, after_moves, plan, shift_end, still_behind
+from sortdesk_app.planner import ROLES, advise, after_moves, can_sort, hours_at, plan, shift_end, still_behind, wait_now
 
 AT = datetime(2026, 12, 13, 20, 40, tzinfo=ZoneInfo("Asia/Bangkok"))
 
@@ -141,3 +141,65 @@ def test_a_move_that_saves_parcels_or_a_long_queue_is_still_advised():
 def test_no_move_never_hides_parcels_that_will_miss(write):
     best = plan(floor(0, 0, 0), floor(4, 3, 2), AT) | {"missed_before": 40, "missed_after": 40}
     assert "40" in write("20:40", [], [], best)
+
+
+def seen(trucks, some, cutoffs, at=AT, heads=None, belt=85.0):
+    """What tools.outlook adds of the desk's own estimate: 3 at the belt, 4 unloading, 3 at manual sort."""
+    heads = heads or floor(4, 3, 3)
+    return {
+        "at": at,
+        "trucks": trucks,
+        "piles": [["induct", 1, -60, 0, 6000]],
+        "some": some,
+        "shifts": [[0.0, heads["unload"] // 2, 25.0, belt, 25.0]],
+        "heads": heads,
+        "sorter": 184.0,
+        "cutoffs": cutoffs,
+    }
+
+
+def test_a_plan_counts_the_parcels_that_miss_as_the_desk_does():
+    some = [[7, 5, "induct", 1, 600]]
+    cutoff = AT + timedelta(minutes=52)  # two minutes to the chute, so the belt does 85 x 50 of the 6,000
+    ask = outlook([truck(52, 600, 6000)]) | {"look": seen([], some, [(7, cutoff)])}
+    best = advise(floor(0, 6000, 0), floor(4, 3, 3), AT, ask)
+    assert best["missed_before"] == 175
+    assert best["missed_after"] < 175 and any(m["to_role"] == "induct" for m in best["moves"])
+    assert best["until"] == AT + timedelta(hours=3)  # a truck after the shift change counts too
+
+
+@pytest.mark.parametrize("why", ["stopped", "end"])
+def test_no_moves_are_offered_while_the_sorter_stands_or_at_the_end_of_a_shift(why):
+    at = AT.replace(hour=22, minute=20) if why == "end" else AT
+    cutoff = at + timedelta(minutes=52)
+    look = seen([], [[7, 5, "induct", 1, 600]], [(7, cutoff)], at)
+    due = {"cutoff": cutoff, "waiting": 600, "ahead": 6000}
+    best = advise(floor(0, 6000, 0), floor(4, 3, 3), at, outlook([due], down=why == "stopped") | {"look": look})
+    assert best["moves"] == [] and best["missed_before"] == best["missed_after"] > 0
+
+
+def test_a_move_has_to_save_ten_parcels_for_each_person_who_walks():
+    look = seen([], [[7, 5, "induct", 1, 48]], [(7, AT + timedelta(minutes=52))])
+    best = advise(floor(0, 6000, 0), floor(4, 3, 3), AT, outlook([truck(52, 48, 6000)]) | {"look": look})
+    assert best["missed_before"] == 14 and all(m["hours_after"] <= 0.8 * m["hours_before"] for m in best["moves"])
+
+
+def test_the_plan_leaves_out_the_trucks_the_page_does_not_call_late():
+    look = seen([], [[7, 5, "induct", 1, 24]], [(7, AT + timedelta(minutes=52))])  # it loses 7
+    best = advise(floor(0, 6000, 0), floor(4, 3, 3), AT, outlook([truck(52, 24, 6000)]) | {"look": look})
+    assert best["missed_before"] == best["missed_after"] == 0
+
+
+def test_more_docks_do_not_empty_the_one_big_truck_sooner():
+    look = seen([[1, -10, 2850, 150, True], [2, -5, 700, 50, False]], [], [])
+    assert hours_at("unload", 3750, floor(4, 3, 3), look) == 2.0
+    assert hours_at("unload", 3750, floor(8, 3, 3), look) == 2.0
+    assert hours_at("unload", 3750, floor(8, 3, 3)) < 1  # by the whole queue over all docks
+
+
+def test_what_a_parcel_that_comes_now_waits_and_what_the_line_can_take():
+    look = seen([[1, -10, 950, 50, True], [2, -5, 1500, 0, True]], [], [], belt=100.0)
+    # both docks are taken: the first is free in 40 minutes, and 6,000 wait for the belt
+    assert wait_now(look, floor(4, 3, 3)) == pytest.approx((6000 + 1950) / 100, abs=3)
+    assert can_sort(look, floor(4, 3, 3)) == 3000  # two docks
+    assert wait_now(look, floor(0, 0, 0)) is None

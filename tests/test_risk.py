@@ -8,9 +8,17 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sortdesk_app import api, tools
 from sortdesk_app.agent import BANGKOK, FIXED_REPLIES_EN, answer, build_graph, by_risk, lang_of
 from sortdesk_app.assistant import ModelError, trucks_result
+from sortdesk_app.floor import Floor, Shift, Some, Truck
 
 AS_OF = datetime(2026, 12, 13, 21, 0, tzinfo=BANGKOK)
-PACE: tools.Pace = {"per_min": 60.0, "waiting": 9000, "down": False}
+
+
+def pace(minutes: int = 0, down: bool = False) -> tools.Pace:
+    """A truck with parcels waiting that is unloaded by `minutes` after now, all of them for trip 1."""
+    some = [Some(1, 7, "unload", 50, 100)]
+    trucks = [Truck(50, 0, 100, 0, True)]
+    shift = Shift(0, 1, 101 / max(1, minutes), 1000, 1000)
+    return {"per_min": 60.0, "waiting": 100, "down": down, "floor": Floor(AS_OF, trucks, {}, some, [shift])}
 
 
 def trip(trip_id, hub_en, hub_th, cutoff, waiting, promised=2400, not_arrived=0):
@@ -47,30 +55,21 @@ def test_without_an_estimate_the_most_parcels_waiting_still_comes_first():
 
 
 @pytest.mark.parametrize(
-    ("ahead", "state"),
-    # 60 a minute from 21:00, against a 21:15 cut-off: done by 21:20, 21:08 and 21:02
-    [(1200, "late"), (480, "tight"), (120, "ok")],
+    ("minutes", "miss", "state"),
+    # against a 21:15 cut-off. Under 10 parcels too late is tight: one more trolley gets them on
+    [(20, 25, "late"), (16, 6, "tight"), (8, 0, "tight"), (2, 0, "ok")],
 )
-def test_on_time_compares_when_the_last_parcel_is_sorted_with_the_cut_off(ahead, state):
-    got, by = tools.on_time(trip(1, "x", "x", "21:15", 100), PACE, AS_OF, ahead)
-    assert got == state and by == AS_OF + timedelta(minutes=ahead / 60)
+def test_on_time_goes_by_the_parcels_that_miss_and_then_by_the_time_left(minutes, miss, state):
+    truck = {**trip(1, "x", "x", "21:15", 100), "will_miss": miss}
+    got, by = tools.on_time(truck, pace(minutes))
+    assert got == state
+    assert by is not None and abs(by - AS_OF - timedelta(minutes=minutes + 2)) < timedelta(seconds=30)
 
 
 def test_on_time_without_parcels_waiting_or_with_the_sorter_stopped():
-    assert tools.on_time(trip(1, "x", "x", "21:05", 0), PACE, AS_OF) == ("done", None)
-    assert tools.on_time(trip(1, "x", "x", "21:05", 0, not_arrived=5), PACE, AS_OF) == ("short", None)
-    assert tools.on_time(trip(1, "x", "x", "21:05", 10), {**PACE, "down": True}, AS_OF, 5) == ("stopped", None)
-    assert tools.on_time(trip(1, "x", "x", "21:05", 10), {**PACE, "per_min": 0.0}, AS_OF, 5) == ("stopped", None)
-
-
-def test_the_pace_looks_back_over_running_time_only():
-    m = lambda n: AS_OF - timedelta(minutes=n)  # noqa: E731
-    # stopped from 20:20 to 20:55: the 15 minutes are 20:55-21:00 and 20:10-20:20
-    assert tools._running(m(180), AS_OF, [(m(40), m(5))]) == [(m(5), AS_OF), (m(50), m(40))]
-    # still stopped at 21:00
-    assert tools._running(m(180), AS_OF, [(m(10), AS_OF)]) == [(m(25), m(10))]
-    # the shift began 5 minutes ago
-    assert tools._running(m(5), AS_OF, []) == [(m(5), AS_OF)]
+    assert tools.on_time(trip(1, "x", "x", "21:05", 0), pace()) == ("done", None)
+    assert tools.on_time(trip(1, "x", "x", "21:05", 0, not_arrived=5), pace()) == ("short", None)
+    assert tools.on_time(trip(1, "x", "x", "21:05", 10), pace(down=True)) == ("stopped", None)
 
 
 @pytest.mark.parametrize(

@@ -91,7 +91,7 @@ def test_there_are_at_most_six_alerts_a_day(floor):
         floor.check(10)
         floor.stop = {"start": began, "ended": floor.at + timedelta(minutes=5)}
         floor.check(10)
-    urgent = [alt for _, alt, _, _ in floor.sent if "สายพาน" in alt]
+    urgent = [alt for _, alt, _, _ in floor.sent if "เครื่องคัดแยก" in alt]
     assert len(urgent) == line_push.URGENT_A_DAY
 
 
@@ -115,6 +115,54 @@ def test_each_shift_is_reported_once_at_any_hour_but_not_long_after(floor):
     late = Floor.__new__(Floor)
     late.__dict__.update(floor.__dict__, record={}, at=AT.replace(hour=18, minute=5))
     assert late.check() == []
+
+
+def test_the_report_of_the_night_waits_for_the_morning(floor, monkeypatch):
+    floor.trips, floor.at = [], AT.replace(hour=6, minute=50)
+    night = (floor.at - timedelta(days=1)).replace(hour=23, minute=0)
+    reader = line_push.Reader(
+        trips=lambda: [], moves=lambda: [], stop=lambda: None, ended_shift=lambda: night,
+        report=lambda ended: {"altText": f"{ended:%H:%M}"},
+    )  # fmt: skip
+    assert line_push.check(floor.at, "U1", "token", reader, None) == ["shift"]
+
+
+def test_the_end_of_a_stop_and_the_trucks_it_leaves_late_are_one_message(floor):
+    began = AT - timedelta(minutes=30)
+    floor.trips, floor.stop = [], {"start": began, "ended": None}
+    assert floor.check() == ["stop"]
+    floor.stop, floor.trips = {"start": began, "ended": floor.at}, [LATE]
+    assert floor.check(5) == ["back"] and "เชียงใหม่" in str(floor.sent[-1][3])
+    assert floor.check(30) == []
+
+
+@pytest.mark.parametrize(
+    ("truck", "sent"),
+    [
+        ({"will_miss": 9}, []),
+        ({"will_miss": 10}, ["trucks"]),
+        ({"on_time": "stopped", "will_miss": None}, []),
+        ({"on_time": "full", "left_behind": 40, "capacity": 900}, ["trucks"]),
+    ],
+)
+def test_a_truck_card_needs_ten_parcels_that_will_be_late(floor, truck, sent):
+    floor.trips = [{**LATE, **truck}]
+    assert floor.check() == sent
+
+
+@pytest.mark.parametrize(("people", "told"), [(1, (6, 3)), (2, (3, 1)), (5, (1, 0)), (40, (1, 0))])
+def test_a_group_counts_once_for_each_person_in_it(monkeypatch, people, told):
+    line_push._members.cache_clear()
+    asked = []
+
+    def get(url, **_):
+        asked.append(url)
+        return httpx.Response(200, json={"count": people}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(line_push.httpx, "get", get)
+    day = AT.date()
+    assert line_push.allowance("C9", "token", day) == told and asked[0].endswith("/v2/bot/group/C9/members/count")
+    assert line_push.allowance("U1", "token", day) == (6, 3) and len(asked) == 1
 
 
 def test_a_message_line_did_not_take_is_tried_again_with_the_same_key(floor):
@@ -208,3 +256,21 @@ def _as_agent():
         os.environ.get("AGENT_DSN", "postgresql://agent_ro:agent_ro@localhost:5432/sortdesk"),
         row_factory=psycopg.rows.dict_row,
     )
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("minute", "start", "ended"),
+    # a short stop inside a long one: the long one goes on when the short one is over
+    [(35, 10, None), (38, 10, None), (45, 10, None), (55, 10, 50)],
+)
+def test_a_stop_that_goes_on_counts_before_one_that_is_over(minute, start, ended, monkeypatch):
+    rows = "(values ('down', '2026-11-16 14:10+07'::timestamptz, '2026-11-16 14:50+07'::timestamptz), "
+    rows += "('down', '2026-11-16 14:37+07', '2026-11-16 14:40+07')) as o(state, start_ts, end_ts)"
+    monkeypatch.setattr(tools, "STOP_SQL", tools.STOP_SQL.replace("kpi.sorter_outage", rows))
+    at = datetime(2026, 11, 16, 14, 0, tzinfo=BANGKOK)
+    try:
+        got = tools.sorter_stop(_as_agent(), at + timedelta(minutes=minute))
+    except psycopg.OperationalError as exc:
+        pytest.skip(f"no database: {type(exc).__name__}")
+    assert got == {"start": at + timedelta(minutes=start), "ended": ended and at + timedelta(minutes=ended)}

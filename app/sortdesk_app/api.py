@@ -8,16 +8,18 @@ import threading
 import time
 import uuid
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
 from datetime import datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import psycopg
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -29,10 +31,12 @@ from typing_extensions import TypedDict
 
 from . import (
     accounts,
+    answers,
     causes,
     clock,
     db,
     desk,
+    guard,
     handover,
     limits,
     line,
@@ -43,12 +47,13 @@ from . import (
     orders,
     outbox,
     outcome,
+    question,
     summary,
     tools,
 )
-from .agent import Floor, Said, State, build_graph, lang_of
+from .agent import ROLE_TH, Answer, Floor, Said, State, build_graph, lang_of, list_moves
 from .assistant import Model, ModelError, Number, gemini
-from .planner import ROLES, Move, Outlook, Step, advise, after_moves, hours_to_clear
+from .planner import ROLES, Move, Outlook, Step, advise, after_moves, can_sort, hours_at, wait_now
 
 app = FastAPI(title="sortdesk")
 # the overview is a few hundred KB of JSON; compressed it is a small part of that
@@ -92,6 +97,17 @@ def database_trouble(_: Request, exc: psycopg.Error) -> JSONResponse:
     return JSONResponse({"detail": f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}"}, status_code=503)
 
 
+@app.exception_handler(RequestValidationError)
+def not_understood(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """What is wrong and where, without sending back what was typed: it may be a password."""
+    return JSONResponse({"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]}, status_code=422)
+
+
+# added last, so they are the outermost: also a refusal carries the headers
+app.add_middleware(guard.BodyLimit)
+app.add_middleware(guard.Headers)
+
+
 def _who(request: Request) -> accounts.Account | None:
     return accounts.signed_in(request.cookies.get(accounts.COOKIE))
 
@@ -128,6 +144,7 @@ def _staffing(as_of: datetime) -> Floor:
         queues = tools.queues(conn, as_of)
         heads, counted = _heads(conn, as_of)
         own_data = tools.own_data(conn)
+        stop = tools.sorter_stop(conn, as_of)
     confirmed = [m for moves in counted for m in moves]
     return {
         "queues": queues,
@@ -135,6 +152,7 @@ def _staffing(as_of: datetime) -> Floor:
         "confirmed": confirmed,
         "seen": len(counted),
         "own_data": own_data,
+        "stopped_since": stop["start"] if stop and stop["ended"] is None else None,
     }
 
 
@@ -149,7 +167,8 @@ class TooOld(Exception):
 
 class Confirmed(TypedDict, total=False):
     by: str | None
-    given: outbox.Given | None
+    given: outbox.Given | outbox.Cancelled | None
+    along: int
 
 
 #: who is confirming in this request, and what; empty for a database without accounts
@@ -187,9 +206,39 @@ def configured_model() -> tuple[str, Model] | None:
 # checkpointer when that matters.
 _checkpoints = InMemorySaver()
 model = configured_model()
-graph = build_graph(_lookup, _staffing, _queue, _checkpoints, model, _outlook)
+
+
+@lru_cache(maxsize=1)
+def _hubs() -> tuple[question.Hub, ...]:
+    """Every destination of this center. It changes only when other data is loaded, with a restart."""
+    with db.connect() as conn:
+        rows = conn.execute("select distinct hub_th, hub_en from kpi.truck order by hub_en").fetchall()
+    return tuple(question.Hub(r["hub_th"], r["hub_en"]) for r in rows)
+
+
+def _rounds(at: datetime, hubs: Sequence[question.Hub], since: datetime, until: datetime) -> list[answers.Round]:
+    with db.connect(at) as conn:
+        return answers.rounds(conn, at, hubs, since, until)
+
+
+# read through this module when they are called, so that a test can put its own floor in their place
+desk_reader = answers.Desk(
+    trips=lambda at, hours, limit: _lookup(at, hours, limit),
+    floor=lambda at: _staffing(at),
+    outlook=lambda at: _outlook(at),
+    rounds=lambda at, hubs, since, until: _rounds(at, hubs, since, until),
+    connect=lambda at: db.connect(at),
+    hubs=lambda: _hubs(),
+)
+
+
+def _fixed(state: State) -> tuple[Answer, str | None]:
+    return answers.reply(state, desk_reader)
+
+
+graph = build_graph(_lookup, _staffing, _queue, _checkpoints, model, _outlook, _fixed)
 # answers from fixed queries when the model cannot be reached, e.g. the free quota is used up
-plain_graph = build_graph(_lookup, _staffing, _queue, _checkpoints, outlook=_outlook)
+plain_graph = build_graph(_lookup, _staffing, _queue, _checkpoints, outlook=_outlook, fixed=_fixed)
 NO_MODEL_NOTE = {
     "th": "(โมเดลตอบไม่ได้ตอนนี้ จึงตอบจากคำสั่งค้นข้อมูลแบบตายตัว)",
     "en": "(The model can't answer right now, so this answer comes from a fixed query.)",
@@ -239,8 +288,21 @@ def _in_range(ts: datetime) -> datetime:
 
 
 def _valid_text(value: Any) -> Any:
-    """Half a surrogate pair (a cut emoji) is legal in JSON but cannot be stored or sent on."""
-    return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace") if isinstance(value, str) else value
+    """Half a surrogate pair (a cut emoji) and NUL are legal in JSON but cannot be stored or sent on."""
+    if not isinstance(value, str):
+        return value
+    return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace").replace("\0", "")
+
+
+def _plain(value: Any) -> Any:
+    """The same for a name or a password, where a quietly changed one would be worse than a refused one."""
+    if isinstance(value, str) and ("\0" in value or any("\ud800" <= c <= "\udfff" for c in value)):
+        raise ValueError("a character that cannot be stored")
+    return value
+
+
+def _small(value: Any) -> Any:
+    return value.strip().lower() if isinstance(value, str) else value
 
 
 AsOf = Annotated[datetime, AfterValidator(_in_range)]
@@ -301,12 +363,35 @@ class MovesResponse(BaseModel):
     draft: str | None
 
 
+class OrderGiven(BaseModel):
+    kind: orders.OrderKind
+    trip_id: int
+    minutes: int = Field(default=0, ge=0, le=60)
+    at: AsOf
+
+
+class MovesGiven(BaseModel):
+    moves: list[Move] = Field(max_length=12)
+    heads: dict[str, int]
+    queues: dict[str, int]
+    at: AsOf
+
+
+MOST_ORDERS, MOST_MOVES = 40, 10
+
+
+class OrdersGiven(BaseModel):
+    orders: list[OrderGiven] = Field(default=[], max_length=MOST_ORDERS)
+    moves: list[MovesGiven] = Field(default=[], max_length=MOST_MOVES)
+
+
 class OrderRequest(BaseModel):
     kind: orders.OrderKind
     trip_id: int
     as_of: AsOf = Field(description="Bangkok time if no offset is given")
     minutes: int = Field(default=20, ge=5, le=60, description="how long to hold the truck")
     lang: Lang = "th"
+    given: OrdersGiven = Field(default=OrdersGiven(), description="what is confirmed already, on the open demo")
 
 
 class OrderResponse(BaseModel):
@@ -328,6 +413,7 @@ class Seen(BaseModel):
 class Decision(BaseModel):
     approve: StrictBool
     seen: Seen | None = None
+    given: OrdersGiven = OrdersGiven()  # as in OrderRequest, so that one order is not given twice
 
 
 class DecisionResponse(BaseModel):
@@ -412,25 +498,33 @@ def _limit_note(visitor: str, lang: str) -> str | None:
 def _run_ask(
     question_text: str, as_of: datetime, hours: int, visitor: str, history: list[Said] | None = None
 ) -> tuple[dict[str, Any], str]:
-    """Answer one question, from the model when the limits allow, else from the fixed query."""
+    """Answer one question: from the desk's own figures where they answer it for sure (answers.for_model), from
+    the model otherwise, and from the figures again when the model cannot be asked."""
     thread_id = uuid.uuid4().hex
-    question: State = {"question": question_text, "as_of": clock.moment(as_of).isoformat(), "hours": hours}
+    at = clock.moment(as_of)
+    asked: State = {"question": question_text, "as_of": at.isoformat(), "hours": hours}
     if history:
-        question["history"] = history
+        asked["history"] = history
     lang = lang_of(question_text)
-    note = _limit_note(visitor, lang)
     try:
-        if note:
-            state = plain_graph.invoke(question, _config(thread_id))
+        read = question.read(question_text, _hubs(), history or [])  # type: ignore[arg-type]
+        about = answers.for_model(read, at, hours, desk_reader)
+        note = None if about is None else _limit_note(visitor, lang)
+        if about:
+            asked["about"] = about
+        if about is None:
+            state = plain_graph.invoke(asked, _config(thread_id))
+        elif note:
+            state = plain_graph.invoke(asked, _config(thread_id))
             state["answer"]["text"] = f"{state['answer']['text']}\n{note}"
         else:
             try:
-                state = graph.invoke(question, _config(thread_id))
+                state = graph.invoke(asked, _config(thread_id))
             except ModelError as exc:
                 log.warning("model unavailable: %s", exc)
                 _keep(thread_id, waits=False)
                 thread_id = uuid.uuid4().hex
-                state = plain_graph.invoke(question, _config(thread_id))
+                state = plain_graph.invoke(asked, _config(thread_id))
                 state["answer"]["text"] = f"{state['answer']['text']}\n{NO_MODEL_NOTE[lang]}"
     except psycopg.Error as exc:  # e.g. data is being reloaded, or the 5 s limit
         _keep(thread_id, waits=False)
@@ -446,23 +540,82 @@ def ask(req: AskRequest, request: Request) -> AskResponse:
     return AskResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
 
 
+def _signs() -> bool:
+    """Whether an order can be kept with who gave it. Without that it is still confirmed, only unsigned."""
+    return accounts.ready() and outbox.has_names()
+
+
+def _shared() -> bool:
+    """Whether the orders counted are everyone's, from the outbox, and not the ones the page sends."""
+    return accounts.members_only() and _signs()
+
+
+def _in_force(given: OrdersGiven) -> list[outcome.Ordered]:
+    ordered: dict[tuple[int, str], outcome.Ordered] = {}
+    for o in given.orders:  # the last word counts: a truck is held once, for the length asked for last
+        ordered[o.trip_id, o.kind] = {
+            "kind": o.kind,
+            "trip_id": o.trip_id,
+            "minutes": o.minutes,
+            "at": clock.moment(o.at),
+        }
+    return list(ordered.values())
+
+
+def _counted(at: datetime, sent: OrdersGiven) -> tuple[list[outcome.Ordered], list[outcome.Moved]]:
+    """The confirmed orders and moves an estimate at `at` counts; `sent` are those the page kept."""
+    given = _everyones(at) if _shared() else sent
+    return _in_force(given), _moved(given.moves)
+
+
+def _moved(moves: list[MovesGiven]) -> list[outcome.Moved]:
+    return [{"moves": m.moves, "heads": m.heads, "queues": m.queues, "at": clock.moment(m.at)} for m in moves]
+
+
+class Refused(Exception):
+    """An order that somebody confirmed first. The page words it from `code` and `at`; `detail` is for the rest."""
+
+    def __init__(self, code: Literal["given", "moved"], at: datetime, detail: str) -> None:
+        self.code, self.at = code, at.astimezone(clock.BANGKOK)
+        self.detail = detail.format(at=f"{self.at:%H:%M}")
+
+
+def _not_twice(req: OrderRequest | OrderGiven, ordered: list[outcome.Ordered]) -> None:
+    for o in ordered:
+        if (o["trip_id"], o["kind"]) == (req.trip_id, req.kind) and (req.kind != "hold" or o["minutes"] == req.minutes):
+            raise Refused("given", o["at"], "สั่งไปแล้วเมื่อ {at}")
+
+
+@app.exception_handler(Refused)
+def refused(_: Request, exc: Refused) -> JSONResponse:
+    return JSONResponse({"detail": exc.detail, "code": exc.code, "at": exc.at.isoformat()}, status_code=409)
+
+
 def _suggest(thread_id: str, as_of: datetime, lang: str, order: OrderRequest | None = None) -> dict[str, Any]:
     """Work out a staffing plan, or an order for one truck, up to where it waits for the lead."""
     at = clock.moment(as_of)
     start: State = {"kind": "order" if order else "moves", "as_of": at.isoformat(), "lang": lang}
     if order:
         with db.connect(at) as conn:
-            start["order"] = orders.facts(conn, at, order.trip_id, order.kind, order.minutes, lang)
+            given = _counted(at, order.given)
+            start["order"] = orders.facts(conn, at, order.trip_id, order.kind, order.minutes, lang, *given)
     return dict(graph.invoke(start, _config(thread_id)))
 
 
-@app.get("/api/trucks/{trip_id}/orders")
-def truck_orders(trip_id: int, as_of: AsOf) -> list[orders.Choice]:
-    """What the lead could order for this truck and what each should bring, without a draft to confirm."""
-    at = clock.moment(as_of)
+class OutcomeRequest(OrdersGiven):
+    as_of: AsOf
+    #: a staffing plan nobody has confirmed, counted as if it were: what it brings, by the desk's own estimate
+    plan: MovesGiven | None = None
+
+
+@app.post("/api/trucks/{trip_id}/orders")
+def truck_orders(trip_id: int, req: OutcomeRequest) -> list[orders.Choice]:
+    """What the lead could still order for this truck and what each should bring on top of what is confirmed,
+    without a draft to confirm."""
+    at = clock.moment(req.as_of)
     try:
         with db.connect(at) as conn:
-            return orders.choices(conn, at, trip_id)
+            return orders.choices(conn, at, trip_id, *_counted(at, req))
     except orders.NoTruck as exc:
         raise HTTPException(status_code=404, detail="รถคันนี้ตัดรอบไปแล้ว") from exc
     except psycopg.Error as exc:
@@ -472,6 +625,7 @@ def truck_orders(trip_id: int, as_of: AsOf) -> list[orders.Choice]:
 @app.post("/api/orders")
 def order_for_truck(req: OrderRequest) -> OrderResponse:
     """What sorting one truck first, holding it or an extra truck should bring, with the message to confirm."""
+    _not_twice(req, _counted(clock.moment(req.as_of), req.given)[0])
     thread_id = uuid.uuid4().hex
     try:
         state = _suggest(thread_id, req.as_of, req.lang, req)
@@ -496,32 +650,6 @@ def moves(req: MovesRequest) -> MovesResponse:
     return MovesResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
 
 
-class OrderGiven(BaseModel):
-    kind: orders.OrderKind
-    trip_id: int
-    minutes: int = Field(default=0, ge=0, le=60)
-    at: AsOf
-
-
-class MovesGiven(BaseModel):
-    moves: list[Move] = Field(max_length=12)
-    heads: dict[str, int]
-    queues: dict[str, int]
-    at: AsOf
-
-
-MOST_ORDERS, MOST_MOVES = 40, 10
-
-
-class OrdersGiven(BaseModel):
-    orders: list[OrderGiven] = Field(default=[], max_length=MOST_ORDERS)
-    moves: list[MovesGiven] = Field(default=[], max_length=MOST_MOVES)
-
-
-class OutcomeRequest(OrdersGiven):
-    as_of: AsOf
-
-
 class OutcomeResponse(BaseModel):
     trucks: list[outcome.After]
     boosts: list[outcome.Boost]
@@ -536,27 +664,28 @@ def what_orders_do(req: OutcomeRequest) -> OutcomeResponse:
     On the open demo those are the visitor's own, sent by the page, so that visitors do not order each other's
     trucks about. Where members sign in they are everyone's, from the outbox."""
     at = clock.moment(req.as_of)
-    shared = accounts.members_only() and accounts.ready()
-    given: OrdersGiven = _everyones(at) if shared else req
-    ordered: dict[tuple[int, str], outcome.Ordered] = {}
-    for o in given.orders:  # the last word counts: a truck is held once, for the length asked for last
-        one: outcome.Ordered = {**o.model_dump(), "at": clock.moment(o.at)}  # type: ignore[typeddict-item]
-        ordered[o.trip_id, o.kind] = one
-    moved: list[outcome.Moved] = [
-        {"moves": m.moves, "heads": m.heads, "queues": m.queues, "at": clock.moment(m.at)} for m in given.moves
-    ]
+    ordered, moved = _counted(at, req)
+    if req.plan:
+        moved += _moved([req.plan])
     with db.connect(at) as conn:
-        got = outcome.estimate(conn, at, list(ordered.values()), moved)
-    return OutcomeResponse(**got, given=OrdersGiven(orders=given.orders, moves=given.moves) if shared else None)
+        got = outcome.estimate(conn, at, ordered, moved)
+    return OutcomeResponse(**got, given=_everyones(at) if _shared() else None)
 
 
 def _everyones(at: datetime) -> OrdersGiven:
-    rows = outbox.given(at)
+    ordered: dict[tuple[int, str], dict[str, Any]] = {}
+    moved = []
+    for row in outbox.given(at):
+        order, moves = row["given"]["order"], row["given"]["moves"]
+        if order:
+            # calling off a hold ends it, also when it had taken the place of a shorter one
+            ordered.pop((order["trip_id"], order["kind"]), None)
+            if not row["cancelled"]:
+                ordered[order["trip_id"], order["kind"]] = order
+        elif moves and not row["cancelled"]:
+            moved.append(moves)
     return OrdersGiven.model_validate(
-        {
-            "orders": [r["order"] for r in rows if r["order"]][-MOST_ORDERS:],
-            "moves": [r["moves"] for r in rows if r["moves"]][-MOST_MOVES:],
-        }
+        {"orders": list(ordered.values())[-MOST_ORDERS:], "moves": moved[-MOST_MOVES:]}
     )
 
 
@@ -580,7 +709,7 @@ def _again(thread_id: str, seen: Seen) -> bool:
 @app.post("/api/approvals/{thread_id}")
 def decide(thread_id: str, decision: Decision, request: Request) -> DecisionResponse:
     """The lead's confirm or cancel for one paused answer. Each pause is decided once."""
-    signs = decision.approve and accounts.ready()
+    signs = decision.approve and _signs()
     who = _who(request) if signs else None
     with _approval_lock:
         if not _waits(thread_id) and not (decision.approve and decision.seen and _again(thread_id, decision.seen)):
@@ -593,22 +722,113 @@ def decide(thread_id: str, decision: Decision, request: Request) -> DecisionResp
                 and clock.too_old_to_decide(datetime.fromisoformat(asked["as_of"]))
             ):
                 raise TooOld
+            if decision.approve and "order" in asked:
+                judged = clock.moment(now()) if clock.live() else datetime.fromisoformat(asked["as_of"])
+                given, _ = _counted(judged, decision.given)
+                order = {k: asked["answer"][k] for k in ("kind", "trip_id", "minutes")}
+                _not_twice(OrderGiven(**order, at=judged), given)
             if signs:
                 _confirmed.set({"by": who["name"] if who else None, "given": _given(asked["answer"])})
             state = graph.invoke(Command(resume=decision.approve), _config(thread_id))
         except outbox.Stale as exc:
-            detail = "กะนี้มีการยืนยันย้ายคนที่คำแนะนำนี้ไม่ได้นับ กดเสนอใหม่ด้วยเวลาหลังการยืนยันล่าสุด"
-            raise HTTPException(status_code=409, detail=detail) from exc
+            if exc.at:
+                raise Refused("moved", exc.at, "มีคนยืนยันย้ายคนไปแล้วเมื่อ {at} กดเสนอใหม่เพื่อดูแผนล่าสุด") from exc
+            raise HTTPException(status_code=409, detail="คนในกะเปลี่ยนไปหลังคำแนะนำนี้ กดเสนอใหม่") from exc
         except TooOld as exc:
             detail = "คำแนะนำนี้เป็นของเวลาที่ผ่านไปแล้ว กลับมาที่เวลาตอนนี้แล้วกดเสนอใหม่"
             raise HTTPException(status_code=409, detail=detail) from exc
+        except Refused:
+            raise
         except Exception as exc:
-            raise HTTPException(status_code=503, detail="บันทึกไม่สำเร็จ ลองถามใหม่อีกครั้ง") from exc
+            log.exception("a confirmed order was not saved")
+            raise HTTPException(status_code=503, detail="ยังไม่ได้บันทึกคำสั่ง กดยืนยันอีกครั้ง") from exc
         finally:
             _forget(thread_id)
     if not decision.approve:
         return DecisionResponse(status="rejected")
     return DecisionResponse(status="approved", outbox_id=state["outbox_id"])
+
+
+class CancelRequest(BaseModel):
+    """Which confirmed order to call off. The open demo's outbox does not say what an order was, so the page does."""
+
+    outbox_id: int
+    as_of: AsOf
+    lang: Lang = "th"
+    order: OrderGiven | None = None
+    moves: MovesGiven | None = None
+    confirm: StrictBool = False  # without it nothing is queued: the lead reads the message first
+
+
+class CancelResponse(BaseModel):
+    text: str
+    at: str
+    outbox_id: int | None = None  # of the message that calls it off
+
+
+@app.post("/api/orders/cancel")
+def cancel_order(req: CancelRequest, request: Request) -> CancelResponse:
+    """Call off a confirmed order: a message to the team, and for people moved the same move back."""
+    at = clock.moment(req.as_of)
+    row = outbox.one(req.outbox_id)
+    order, moves = req.order, req.moves
+    if _shared():
+        kept = (row or {}).get("given") or {}
+        order = OrderGiven(**kept["order"]) if kept.get("order") else None
+        moves = MovesGiven(**kept["moves"]) if kept.get("moves") else None
+    if order is None and moves is None:
+        raise HTTPException(status_code=404, detail="ไม่พบคำสั่งนี้แล้ว")
+    back: list[Move] = []
+    if order:
+        try:
+            with db.connect(at) as conn:
+                text = orders.cancel_text(conn, at, order.trip_id, order.kind, order.minutes, order.at, req.lang)
+        except orders.NoTruck as exc:
+            raise HTTPException(status_code=404, detail="ไม่พบคำสั่งนี้แล้ว") from exc
+    else:
+        assert moves is not None
+        back = moves_back(moves.moves)
+        text = cancel_moves_text(at, clock.moment(moves.at), back, req.lang)
+    if not req.confirm:
+        return CancelResponse(text=text, at=at.isoformat())
+    if clock.too_old_to_decide(at):
+        raise HTTPException(status_code=409, detail="กำลังย้อนดูอยู่ กลับมาที่เวลาตอนนี้แล้วยกเลิกอีกครั้ง")
+    effect: outbox.Effect | None = None
+    if back and row and row["moves"] and row["moves_until"] > at and not row["cancelled_at"]:
+        if min(after_moves(_staffing(at)["heads"], back).values()) < 0:
+            raise HTTPException(status_code=409, detail="คนชุดนี้ถูกย้ายต่อไปจุดอื่นแล้ว ดูแผนย้ายคนใหม่แทน")
+        effect = {"moves": back, "since": at.isoformat(), "until": row["moves_until"].isoformat(), "seen": None}
+    kept_as: Confirmed = {"along": req.outbox_id}
+    if _signs():
+        who = _who(request)
+        kept_as |= {
+            "by": who["name"] if who else None,
+            "given": {"order": None, "moves": None, "at": at.isoformat()},
+        }
+    _confirmed.set(kept_as)
+    try:
+        queued = _queue(f"{outbox.CANCEL}{req.outbox_id}", text, effect)
+    except TooOld as exc:
+        raise HTTPException(status_code=409, detail="กำลังย้อนดูอยู่ กลับมาที่เวลาตอนนี้แล้วยกเลิกอีกครั้ง") from exc
+    except Exception as exc:
+        log.exception("a cancelled order was not saved")
+        raise HTTPException(status_code=503, detail="ยังไม่ได้ยกเลิก กดอีกครั้ง") from exc
+    return CancelResponse(text=text, at=at.isoformat(), outbox_id=queued)
+
+
+def moves_back(moves: list[Move]) -> list[Move]:
+    return [
+        {**m, "from_role": m["to_role"], "to_role": m["from_role"], "hours_before": None, "hours_after": 0}
+        for m in moves
+    ]
+
+
+def cancel_moves_text(at: datetime, ordered: datetime, back: list[Move], lang: str) -> str:
+    when, then = (f"{x.astimezone(clock.BANGKOK):%H:%M}" for x in (at, ordered))
+    if lang == "en":
+        return f"At {when} the move ordered at {then} is off, please go back: {list_moves(back, lang)}"
+    people = " และ".join(f"จาก{ROLE_TH[m['from_role']]} {m['people']} คนกลับไป{ROLE_TH[m['to_role']]}" for m in back)
+    return f"ณ {when} ขอยกเลิกการย้ายคนที่สั่งไว้ตอน {then} ให้คน{people}"
 
 
 @app.get("/api/summary")
@@ -632,7 +852,9 @@ def shift_handover(as_of: AsOf, lang: Lang = "th") -> dict[str, Any]:
             return dict(handover.read(conn, at, lang))
 
     try:
-        return _handovers[lang].get(at, read) if clock.live() else read(at)
+        got = _handovers[lang].get(at, read) if clock.live() else read(at)
+        # not kept with the rest: an order can come or go at any time
+        return {**got, "orders": outbox.during(got["summary"]["shift_start"], got["summary"]["as_of"])}
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
 
@@ -649,6 +871,7 @@ class Overview(BaseModel):
     at_doors: desk.AtDoors
     heads: dict[str, int]
     board: tools.Board
+    last_scan: datetime | None = None  # only where scans arrive as they happen
     simulated: bool
 
 
@@ -711,6 +934,8 @@ def _read_overview(at: datetime) -> dict[str, Any]:
         "heads": (_heads, at),
         "board": (tools.shift_board, at, start, end),
     }
+    if clock.real():
+        jobs["last_scan"] = (tools.last_scan, at)
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
         done = {name: pool.submit(_in_own_connection, job[0], *job[1:]) for name, job in jobs.items()}
         return {name: future.result() for name, future in done.items()}
@@ -733,6 +958,7 @@ def overview(as_of: AsOf) -> Overview:
         at_doors=got["at_doors"],
         heads=got["heads"][0],
         board=got["board"],
+        last_scan=got.get("last_scan"),
         simulated=True,
     )
 
@@ -749,7 +975,11 @@ class PlanPreview(BaseModel):
     missed_before: int
     missed_after: int
     until: str
+    heads: dict[str, int]
+    queues: dict[str, int]
     hours: dict[str, float | None]  # to clear each queue with who is there now, None when nobody is
+    can: int | None  # parcels an hour the people there can sort, None while the sorter stands
+    wait: float | None  # minutes until a parcel that reaches the hub now is sorted, None when nobody can say
 
 
 @app.get("/api/plan")
@@ -761,13 +991,18 @@ def plan_preview(as_of: AsOf) -> PlanPreview:
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     best = advise(floor["queues"], floor["heads"], at, outlook)
+    look = None if outlook["sorter_down"] else outlook.get("look")
     return PlanPreview(
         as_of=at.isoformat(),
         moves=best["moves"],
         missed_before=best["missed_before"],
         missed_after=best["missed_after"],
         until=best["until"].isoformat(),
-        hours={r: _finite(hours_to_clear(r, floor["queues"].get(r, 0), floor["heads"].get(r, 0))) for r in ROLES},
+        hours={r: _finite(hours_at(r, floor["queues"].get(r, 0), floor["heads"], outlook.get("look"))) for r in ROLES},
+        can=can_sort(look, floor["heads"]) if look else None,
+        wait=wait_now(look, floor["heads"]) if look else None,
+        heads=floor["heads"],
+        queues=floor["queues"],
     )
 
 
@@ -795,7 +1030,7 @@ BOARD_URL = os.environ.get("SORTDESK_PUBLIC_URL", "").strip() or None
 
 LINE_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "").strip()
 LINE_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
-WEBHOOK_MAX_BYTES = 1_000_000
+WEBHOOK_MAX_BYTES = guard.MOST_LINE_BODY
 line_events = line_webhook.Seen()
 if LINE_TOKEN and BOARD_URL:
     threading.Thread(
@@ -846,10 +1081,14 @@ def _line_card(card: line.Card, lang: str, at: datetime) -> line.Message:
         with db.connect(at) as conn:
             report = summary.end_of_shift(conn, at)
             to_sort = tools.waiting(conn, at)["to_sort"]
+            stop = tools.sorter_stop(conn, at)
+        stopped = stop is not None and stop["ended"] is None
         risky = len(line.at_risk(_lookup(at, hours=3, limit=1000)))
-        return line.report_message(report, BOARD_URL, {"to_sort": to_sort, "at_risk": risky})
+        return line.report_message(report, BOARD_URL, {"to_sort": to_sort, "at_risk": risky, "stopped": stopped})
     floor = _staffing(at)
-    plan = advise(floor["queues"], floor["heads"], at, _outlook(at))
+    outlook = _outlook(at)
+    floor["look"] = outlook.get("look")
+    plan = advise(floor["queues"], floor["heads"], at, outlook)
     if card == "queue":
         with db.connect(at) as conn:
             waits = tools.waiting(conn, at)
@@ -857,15 +1096,34 @@ def _line_card(card: line.Card, lang: str, at: datetime) -> line.Message:
     return line.moves_message(plan, floor, at, BOARD_URL, lang)
 
 
+TALK_LASTS_S = 15 * 60  # LINE shows no thread, so after this "and why?" is about nothing in particular
+MAX_TALKS = 300
+_talks: dict[str, tuple[float, list[Said]]] = {}  # what each LINE user asked last; a restart forgets it
+
+
+def _talk(who: str) -> list[Said]:
+    at, said = _talks.get(who, (0.0, []))
+    return said if time.monotonic() - at < TALK_LASTS_S else []
+
+
 def _line_reply(event: dict[str, Any]) -> list[line.Message]:
     """The reply to one LINE event. Each LINE user has the same model limits as a visitor."""
     at = now()
 
-    def ask_one(question: str, who: str) -> dict[str, Any]:
-        state, _ = _run_ask(question, at, 3, who)
-        return dict(state["answer"])
+    def ask_one(text: str, who: str) -> dict[str, Any]:
+        before = _talk(who)
+        state, _ = _run_ask(text, at, 3, who, before) if before else _run_ask(text, at, 3, who)
+        answer = dict(state["answer"])
+        _talks.pop(who, None)
+        _talks[who] = (time.monotonic(), [*before, Said(question=text, answer=answer["text"][:1500])][-4:])
+        while len(_talks) > MAX_TALKS:
+            _talks.pop(next(iter(_talks)), None)
+        return answer
 
-    return line.messages_for(event, ask_one, lambda card, lang: _line_card(card, lang, at), BOARD_URL)
+    def read(text: str, who: str) -> question.Asked:
+        return question.read(text, _hubs(), _talk(who))  # type: ignore[arg-type]
+
+    return line.messages_for(event, ask_one, lambda card, lang: _line_card(card, lang, at), BOARD_URL, read)
 
 
 @app.post("/api/line/event")
@@ -1047,23 +1305,28 @@ class Me(BaseModel):
     """What the page needs to know about the visitor and the hub before it shows anything."""
 
     sign_in: bool  # whether there are accounts here
+    anyone: bool = False  # whether one of them can sign in: the first is made on the server
     required: bool
     hub: str | None = None
     user: accounts.Account | None = None
 
 
+Plain = BeforeValidator(_plain)
+
+
 class LoginRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=40)
-    password: str = Field(min_length=1, max_length=200)
+    username: Annotated[str, Plain, Field(min_length=1, max_length=40)]
+    password: Annotated[str, Plain, Field(min_length=1, max_length=200)]
 
 
-NewPassword = Annotated[str, Field(min_length=accounts.LEAST_PASSWORD, max_length=200)]
-PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+NewPassword = Annotated[str, Plain, Field(min_length=accounts.LEAST_PASSWORD, max_length=200)]
+PersonName = Annotated[str, Plain, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
 
 class NewAccount(BaseModel):
+    # small letters before the pattern is looked at, so that Somchai is taken as somchai
     username: Annotated[
-        str, StringConstraints(strip_whitespace=True, to_lower=True, pattern=f"^{accounts.USERNAME.pattern}$")
+        str, StringConstraints(pattern=f"^{accounts.USERNAME.pattern}$"), Plain, BeforeValidator(_small)
     ]
     name: PersonName
     role: accounts.Role = "lead"
@@ -1078,17 +1341,19 @@ class AccountChange(BaseModel):
 
 
 class PasswordChange(BaseModel):
-    old: str = Field(max_length=200)
+    old: Annotated[str, Plain, Field(max_length=200)]
     new: NewPassword
 
 
 class Hub(BaseModel):
-    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
+    name: Annotated[str, Plain, StringConstraints(strip_whitespace=True, max_length=60)]
 
 
-# failed sign-ins in a quarter of an hour: from one address, and for one name from anywhere
-_tries_from = accounts.Tries(10)
+# failed sign-ins in a quarter of an hour: for one name from one address, for one name from anywhere, and from one
+# address for any name, which is high because a whole office may share it
+_tries_here = accounts.Tries(10)
 _tries_for = accounts.Tries(30)
+_tries_from = accounts.Tries(100)
 
 
 def _member(request: Request) -> accounts.Account:
@@ -1115,18 +1380,22 @@ def me(request: Request) -> Me:
     required = accounts.members_only()
     if not accounts.ready():
         return Me(sign_in=False, required=required)
-    return Me(sign_in=True, required=required, hub=accounts.hub_name(), user=_who(request))
+    return Me(
+        sign_in=True, anyone=accounts.anyone(), required=required, hub=accounts.hub_name(), user=_who(request)
+    )
 
 
 @app.post("/api/login")
 def login(req: LoginRequest, request: Request, response: Response) -> accounts.Account:
     visitor, name = limits.visitor_of(request), req.username.strip().lower()
-    if _tries_from.blocked(visitor) or _tries_for.blocked(name):
+    here = f"{visitor} {name}"
+    if _tries_here.blocked(here) or _tries_for.blocked(name) or _tries_from.blocked(visitor):
         raise HTTPException(status_code=429, detail="ลองหลายครั้งเกินไป รอ 15 นาทีแล้วลองใหม่")
     found = accounts.sign_in(name, req.password) if accounts.ready() else None
     if found is None:
-        _tries_from.failed(visitor)
+        _tries_here.failed(here)
         _tries_for.failed(name)
+        _tries_from.failed(visitor)
         raise HTTPException(status_code=401, detail="ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
     token, who = found
     _give_cookie(response, request, token)
@@ -1220,6 +1489,12 @@ def write_handover_note(req: NoteWritten, who: Member) -> notes.Note:
 @app.post("/api/handover/note/read")
 def read_handover_note(req: NoteRead, who: Member) -> notes.Note | None:
     return notes.acknowledge(clock.bangkok(req.shift_end), who["name"], req.seen)
+
+
+@app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+def no_such_call(path: str) -> None:
+    """Below every call there is: a wrong address gets JSON like the rest, not the page's 404."""
+    raise HTTPException(status_code=404, detail="ไม่มีที่อยู่นี้")
 
 
 # The page is the exported Next.js site in web/ (`make web`). It is mounted last so /api wins.

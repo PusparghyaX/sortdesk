@@ -31,15 +31,16 @@ export function useLive(data: Overview | null): FlowPoint | undefined {
   const on = live && playing
   const at = data?.as_of
   const start = useRef(0)
-  const [left, setLeft] = useState(MINUTE)
+  const [play, setPlay] = useState({ at, left: MINUTE })
 
   useEffect(() => {
     if (!on || !at) return
     start.current = performance.now()
-    setLeft(MINUTE)
-    const timer = setInterval(() => setLeft(Math.max(0, MINUTE - Math.floor((performance.now() - start.current) / 1000))), 1000)
+    const timer = setInterval(() => setPlay({ at, left: Math.max(0, MINUTE - Math.floor((performance.now() - start.current) / 1000)) }), 1000)
     return () => clearInterval(timer)
   }, [on, at])
 
+  // a new read starts from its own first second, not from where the one before it had got to
+  const left = play.at === at ? play.left : MINUTE
   return data ? before(data, on ? left : 0) : undefined
 }

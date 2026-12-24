@@ -6,6 +6,8 @@ const config: Config = {
   content: ["./src/**/*.{js,ts,jsx,tsx,mdx}"],
   theme: {
     extend: {
+      // the size of whatever a finger presses: globals.css
+      spacing: { 11: "var(--touch)" },
       colors: {
         // pure neutral greys; the frame's own surfaces and inks come from CSS variables (globals.css)
         gray: colors.neutral,

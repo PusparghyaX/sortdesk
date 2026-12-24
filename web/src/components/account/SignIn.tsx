@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Button } from "@/components/Button"
 import { Logo } from "@/components/Logo"
 import { Field, Problem } from "@/components/account/fields"
+import { LangSwitch } from "@/components/shell/LangSwitch"
 import { api, ApiError } from "@/lib/api"
 import { useI18n } from "@/lib/i18n"
 import { useMe } from "@/lib/me"
@@ -43,6 +44,20 @@ export function SignInForm({ onDone }: { onDone?: () => void }) {
   )
 }
 
+const FIRST = 'python -m sortdesk_app.accounts add USERNAME --name "NAME" --manager'
+
+/** Nobody can sign in yet, and the first account is not made here: a page open to all would give it to anyone. */
+export function NoAccounts() {
+  const { t } = useI18n()
+  return (
+    <div className="text-[13px] leading-5 text-mute">
+      <p className="text-ink">{t("ac_none_yet")}</p>
+      <p className="mt-2">{t("ac_first")}</p>
+      <code className="mt-2 block select-all break-words rounded-[10px] border border-line bg-raise px-3 py-2 text-xs leading-[18px] text-ink">{FIRST}</code>
+    </div>
+  )
+}
+
 /** The whole page where nothing is shown before signing in. */
 export function SignInPage() {
   const { t } = useI18n()
@@ -55,7 +70,8 @@ export function SignInPage() {
           <span className="sr-only">{t("ac_sign_in")}</span>
         </h1>
         <p className="mb-6 mt-2 text-[13px] leading-5 text-mute">{me?.hub ?? t("nav_desk")}</p>
-        {me?.sign_in ? <SignInForm /> : <Problem>{t("ac_none_yet")}</Problem>}
+        {me?.anyone ? <SignInForm /> : <NoAccounts />}
+        <LangSwitch className="-ml-1.5 mt-8 text-xs" />
       </div>
     </main>
   )

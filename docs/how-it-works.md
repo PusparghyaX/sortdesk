@@ -26,9 +26,12 @@ the agent runs fixed queries; a role that wrote its own SQL could raise it ([ADR
 
 ## Which trucks will miss
 
-`tools.py` divides the parcels in front of each truck's own by the pace of the sorter over the last
-15 minutes it was running. That gives the time each truck's parcels will be sorted, and how many
-will miss its cut-off. While the sorter is stopped nothing is promised.
+`floor.py` looks ahead over the floor as it stands. Each inbound truck takes one dock until it is
+empty and the others wait their turn, what comes off goes to the belt or to manual sort, and each
+works first in, first out at the speed of the people there. After a shift change the people planned
+for the next shift take over. The belt's own measured speed counts once it has been busy for a
+while. That gives the time each truck's parcels will be sorted, and how many will miss its cut-off:
+from 10 the truck is late, below that it is tight. While the sorter is stopped nothing is promised.
 
 Trucks that will miss their cut-off, will fill up, or cannot be estimated come first, then the ones
 that only just make it, earliest cut-off first in each group. The estimate is made once, and the

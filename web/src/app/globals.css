@@ -62,8 +62,13 @@
   /* The chat panel's width lives on <html> so a saved layout is right on the first paint, before React runs. */
   html {
     --chat-w: 0px;
+    --touch: 2.75rem;
     font-size: 14px;
     -webkit-text-size-adjust: 100%;
+  }
+  /* a finger needs 44 real pixels, more than 2.75rem is at this size */
+  @media (max-width: 1023px) {
+    html { --touch: 44px; }
   }
   html[data-chat="open"] {
     --chat-w: var(--chat-size, 372px);
@@ -155,4 +160,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .mascot-figure img { animation: none; }
+}
+
+/* an iPhone zooms the whole page into a box whose letters are smaller than this, and stays there */
+@media (max-width: 1023px), (pointer: coarse) {
+  :is(input, textarea, select):not([type="radio"]) { font-size: 16px; }
 }

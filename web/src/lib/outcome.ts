@@ -6,7 +6,10 @@ const minutes = (from: string, to: string) => Math.max(0, (Date.parse(to) - Date
 const plus = (at: string, n: number) => new Date(Date.parse(at) + n * 60000).toISOString()
 const FEW = 10
 
-export function withOutcome(d: Overview, out: Outcome, given: Given): Overview {
+type Trucks = Pick<Overview, "as_of" | "trips" | "loading">
+
+/** The trucks alone, for the handover page. */
+export function trucksWithOutcome({ as_of, trips, loading: here }: Trucks, out: Outcome, given: Given): Pick<Overview, "trips" | "loading"> {
   const after = new Map(out.trucks.map((x) => [x.trip_id, x]))
   const extra = new Set(given.orders.filter((o) => o.kind === "extra").map((o) => o.trip_id))
   const held = new Map(given.orders.filter((o) => o.kind === "hold").map((o) => [o.trip_id, o.minutes]))
@@ -25,8 +28,8 @@ export function withOutcome(d: Overview, out: Outcome, given: Given): Overview {
   }
 
   // a truck that is held goes on being sorted for after the cut-off it had
-  const waits = (x: LoadingTruck) => held.has(x.trip_id) && Date.parse(after.get(x.trip_id)?.cutoff ?? x.cutoff) > Date.parse(d.as_of)
-  const back = d.loading.filter(waits).map((x): Trip => {
+  const waits = (x: LoadingTruck) => held.has(x.trip_id) && Date.parse(after.get(x.trip_id)?.cutoff ?? x.cutoff) > Date.parse(as_of)
+  const back = here.filter(waits).map((x): Trip => {
     const missed = after.get(x.trip_id)?.missed ?? null
     return {
       trip_id: x.trip_id,
@@ -44,7 +47,7 @@ export function withOutcome(d: Overview, out: Outcome, given: Given): Overview {
       outcome: { before: x.unsorted, after: missed },
     }
   })
-  const loading = d.loading
+  const loading = here
     .filter((x) => !waits(x))
     .map((x) => {
       const missed = after.get(x.trip_id)?.missed
@@ -55,6 +58,10 @@ export function withOutcome(d: Overview, out: Outcome, given: Given): Overview {
       }
     })
 
+  return { trips: [...back, ...trips.map(trip)], loading }
+}
+
+export function withOutcome(d: Overview, out: Outcome, given: Given): Overview {
   // people moved: that many more sorted by each moment since
   const more = (at: string) => Math.round(out.boosts.reduce((n, b) => n + b.per_min * minutes(b.at, Date.parse(at) < Date.parse(b.until) ? at : b.until), 0))
   const now = Math.min(more(d.as_of), d.board.flow.at(-1)?.waiting ?? 0)
@@ -72,8 +79,7 @@ export function withOutcome(d: Overview, out: Outcome, given: Given): Overview {
   const boost = out.boosts.filter((b) => Date.parse(b.until) > Date.parse(d.as_of)).reduce((n, b) => n + b.per_min, 0)
   return {
     ...d,
-    trips: [...back, ...d.trips.map(trip)],
-    loading,
+    ...trucksWithOutcome(d, out, given),
     summary: { ...d.summary, queues },
     board: { ...d.board, flow, to_load: d.board.to_load + now, boost },
   }

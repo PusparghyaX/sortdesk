@@ -10,15 +10,16 @@ https://developers.line.biz/en/reference/messaging-api/#message-objects
 import re
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal, NotRequired, TypeVar
 
 from typing_extensions import TypedDict
 
 from . import line_ui as ui
-from .agent import BANGKOK, ROLE_IN, Floor, lang_of, list_moves
+from . import question
+from .agent import BANGKOK, ROLE_IN, Floor, lang_of, list_moves, span, stopped_words
 from .assistant import Number
 from .causes import words as cause_words
-from .planner import ROLES, Move, Plan, hours_to_clear
+from .planner import ROLES, Move, Plan, hours_at
 from .summary import Summary
 from .tools import TripRisk, Waiting
 
@@ -43,6 +44,12 @@ WORDS: dict[str, dict[str, str]] = {
         "more_trucks": "อีก {0} คันอยู่บนบอร์ด",
         "open": "เปิดบอร์ด",
         "risk_label": "ของไม่ทันรอบ",
+        "stopped_label": "รอเครื่องคัดแยก",
+        "stopped_alt": "เครื่องคัดแยกหยุดอยู่ รถ {0} คันยังมีของรอคัด: {1}",
+        "stopped_figure": "หยุดตั้งแต่ {0}",
+        "stopped_moves": "ย้ายคนตอนนี้ไม่ทำให้ของทันรถเพิ่ม",
+        "stopped_later": "พอเครื่องเดินแล้วค่อยย้าย",
+        "stopped_queue": "คิวจะยังไม่ลดจนกว่าเครื่องจะเดิน",
         "trucks": "{0} คัน",
         "first_cutoff": "ตัดรอบ",
         "in": "อีก {0}",
@@ -51,7 +58,7 @@ WORDS: dict[str, dict[str, str]] = {
         "late": "ช้า {0}",
         "sorted_by": "เสร็จราว {0}",
         "unsorted": "เหลือคัด {0} จาก {1} ชิ้น",
-        "stopped": "รอสายพาน",
+        "stopped": "รอเครื่องคัดแยก",
         "full": "รถเต็ม",
         "left": "ขึ้นรถไม่ได้ราว {0} ชิ้น",
         "ask_why": "ทำไมรถไป{0}ไม่ทัน",
@@ -73,7 +80,6 @@ WORDS: dict[str, dict[str, str]] = {
         "moves_until": "ของที่น่าจะไม่ทันรถก่อน {0}",
         "moves_saves": "ทันรถเพิ่ม ก่อน {0}",
         "moves_clear": "เวลาที่{0}ใช้ทำของที่รออยู่",
-        "moves_hours": "{0:.1f} ชม.",
         "moves_queue": "คิว{0} จาก {1}",
         "moves_only_queue": "คิวสั้นลง แต่ไม่ทำให้ของทันรถเพิ่มก่อน {0}",
         "moves_nobody": "ไม่มีคนทำ",
@@ -94,8 +100,6 @@ WORDS: dict[str, dict[str, str]] = {
         "queue_people": "{0} คนทำอยู่",
         "queue_time": "{0} คน อีกราว {1}",
         "queue_soon": "{0} คน ไม่ถึง 5 นาที",
-        "queue_minutes": "{0} นาที",
-        "queue_hours": "{0:.1f} ชม.",
         "queue_note": "เวลาไม่รวมของที่จะเข้ามาเพิ่ม",
         "help": (
             "ถามได้เลยครับ เช่น\n"
@@ -111,6 +115,8 @@ WORDS: dict[str, dict[str, str]] = {
             "ศูนย์และตัวเลขเป็นข้อมูลจำลอง"
         ),
         "thanks": "ยินดีครับ มีอะไรให้ดูอีกถามได้เลย",
+        "noted": "รับทราบครับ อยากดูอะไรต่อ กดเมนูใต้แชตได้เลย",
+        "bye": "แล้วเจอกันครับ ขอให้กะราบรื่น",
         "id": "รหัสของห้องนี้คือ\n{0}",
         "only_text": "ผมอ่านได้เฉพาะข้อความครับ ลองพิมพ์ถาม หรือกดปุ่มข้างล่างได้เลย",
     },
@@ -121,6 +127,12 @@ WORDS: dict[str, dict[str, str]] = {
         "open": "Open the board",
         "risk_because": "Main reason",
         "risk_label": "leave parcels behind",
+        "stopped_label": "wait for the sorter",
+        "stopped_alt": "The sorter is stopped. Trucks with parcels to sort ({0}): {1}",
+        "stopped_figure": "stopped since {0}",
+        "stopped_moves": "Moving people now gets no more parcels onto a truck",
+        "stopped_later": "Once it runs again, move",
+        "stopped_queue": "The queues will not shrink until it runs",
         "trucks": "{0}",
         "first_cutoff": "first cut-off,",
         "in": "in {0}",
@@ -150,7 +162,6 @@ WORDS: dict[str, dict[str, str]] = {
         "moves_until": "Parcels likely to miss a truck by {0}",
         "moves_saves": "more make it by {0}",
         "moves_clear": "Time to clear {0}",
-        "moves_hours": "{0:.1f} h",
         "moves_queue": "queue at {0}, was {1}",
         "moves_only_queue": "The queue gets shorter, but no more parcels make a truck by {0}",
         "moves_nobody": "nobody there",
@@ -171,8 +182,6 @@ WORDS: dict[str, dict[str, str]] = {
         "queue_people": "{0} people",
         "queue_time": "{0} people, about {1}",
         "queue_soon": "{0} people, under 5 min",
-        "queue_minutes": "{0} min",
-        "queue_hours": "{0:.1f} h",
         "queue_note": "Times leave out what is still to come",
         "help": (
             "Just ask, for example:\n"
@@ -188,6 +197,8 @@ WORDS: dict[str, dict[str, str]] = {
             "The hub and the numbers are simulated data."
         ),
         "thanks": "You're welcome. Ask me anything else.",
+        "noted": "Noted. Use the menu under the chat for more.",
+        "bye": "See you. Have a smooth shift.",
         "id": "This chat's ID is\n{0}",
         "only_text": "I can only read text. Type a question, or tap a button below.",
     },
@@ -197,31 +208,27 @@ ASKS: dict[str, dict[Card, str]] = {
     "th": {"risk": "รถเสี่ยง", "moves": "ควรย้ายใคร", "queue": "คิวตอนนี้", "shift": "สรุปกะ"},
     "en": {"risk": "Trucks at risk", "moves": "Who should move?", "queue": "Queues now", "shift": "Shift so far"},
 }
+# what stands for a card without being a question about it
 CARDS: dict[Card, set[str]] = {
-    "risk": {
-        "รถเสี่ยง",
-        "รถที่เสี่ยง",
-        "แจ้งเตือน",
-        "เตือน",
-        "รถคันไหนเสี่ยง",
-        "รถคันไหนเสี่ยงที่สุด",
-        "เป็นยังไงบ้าง",
-        "ตอนนี้เป็นยังไงบ้าง",
-        "ตอนนี้เป็นไงบ้าง",
-        "trucks at risk",
-        "risk",
-        "alerts",
-        "alert",
-    },
-    "moves": {"ควรย้ายใคร", "ย้ายใคร", "ย้ายคน", "who should move", "moves", "who to move"},
-    "queue": {"คิวตอนนี้", "คิว", "queues now", "queues", "queue"},
-    "shift": {"สรุปกะ", "สรุป", "shift so far", "shift", "summary"},
+    "risk": {"แจ้งเตือน", "เตือน", "alerts", "alert"},
+    "moves": set(),
+    "queue": set(),
+    "shift": {"shift so far", "shift"},
 }
-COMMANDS = {
-    "help": {"help", "ช่วย", "ช่วยด้วย", "วิธีใช้", "เมนู", "menu", "", "สวัสดี", "สวัสดีครับ", "สวัสดีค่ะ", "หวัดดี", "hi", "hello"},
-    "thanks": {"ขอบคุณ", "ขอบคุณครับ", "ขอบคุณค่ะ", "ขอบใจ", "thanks", "thank you"},
-    "id": {"id", "ไอดี", "รหัส", "groupid", "userid"},
-}
+CARD_OF: dict[str, Card] = {"risk": "risk", "count": "risk", "moves": "moves", "summary": "shift"}
+WHY = re.compile(r"ทำไม|เพราะ|สาเหตุ|เกิดจาก|\bwhy\b")
+WHERE_ID = {"id", "ไอดี", "รหัส", "groupid", "userid"}
+
+
+def card_of(asked: question.Asked, text: str) -> Card | None:
+    """The card that answers a question about now and about no truck in particular."""
+    if asked.places or asked.unknown or asked.when or asked.hours or asked.clock or WHY.search(text.lower()):
+        return None
+    if asked.topic == "floor":
+        return "queue" if not asked.role and re.search(r"คิว|queue", text.lower()) else None
+    return CARD_OF.get(asked.topic)
+
+
 # the KPI views in words a person on the floor uses
 VIEWS = {
     "th": {
@@ -254,15 +261,6 @@ def _hhmm(value: str | datetime | None) -> str:
     return ts.strftime("%H:%M")
 
 
-def _span(minutes: int, lang: str) -> str:
-    """74 -> "1 ชม. 14 นาที"."""
-    hours, rest = divmod(minutes, 60)
-    h, m = ("h", "min") if lang == "en" else ("ชม.", "นาที")
-    return " ".join(
-        part for part in (f"{hours} {h}" if hours else "", f"{rest} {m}" if rest or not hours else "") if part
-    )
-
-
 def _quick(lang: str) -> dict[str, Any]:
     return {"items": [{"type": "action", "action": ui.says(ask)} for ask in ASKS[lang].values()]}
 
@@ -290,9 +288,10 @@ def _at(as_of: str | datetime | None, lang: str) -> str:
     return WORDS[lang]["at"].format(_hhmm(as_of)) if as_of else ""
 
 
-def _read_from(numbers: list[Number], lang: str) -> str:
+def _read_from(numbers: list[Number], source: str, lang: str) -> str:
     """The places the answer's numbers were read from, in plain words. The board lists every number."""
-    views = dict.fromkeys(v for n in numbers for v in re.findall(r"kpi\.(\w+)", n["source"]))
+    read = [n["source"] for n in numbers] or [source]
+    views = dict.fromkeys(v for one in read for v in re.findall(r"kpi\.(\w+)", one))
     return ", ".join(VIEWS[lang][v] for v in views if v in VIEWS[lang])
 
 
@@ -302,7 +301,7 @@ def answer_message(answer: dict[str, Any], board_url: str | None) -> Message:
     # a draft for the team waits for the shift lead on the board; LINE only gets the answer
     text = answer["text"]
     body = [ui.text(text[:2000], "md", wrap=True, lineSpacing="5px")]
-    if places := _read_from(answer.get("numbers") or [], lang):
+    if places := _read_from(answer.get("numbers") or [], answer.get("source") or "", lang):
         body += [ui.rule(), ui.small(WORDS[lang]["sources"].format(places))]
     top = ui.head("sortdesk", _at(answer.get("as_of"), lang), ui.GRID)
     return _flex(ui.bubble(top, body, _to_board(board_url, WORDS[lang]["open"])), text, lang)
@@ -318,7 +317,7 @@ STATE = {"late": ui.RED, "stopped": ui.RED, "full": ui.RED, "tight": ui.AMBER, "
 
 def _until(cutoff: datetime, as_of: datetime, words: Mapping[str, str], lang: str) -> str:
     left = round((cutoff - as_of).total_seconds() / 60)
-    return words["in"].format(_span(max(0, left), lang))
+    return words["in"].format(span(max(0, left), lang))
 
 
 def _first(trips: list[TripRisk], as_of: datetime, words: Mapping[str, str], lang: str) -> ui.Node:
@@ -334,7 +333,7 @@ def _truck(trip: TripRisk, lang: str, why: list[str] | None = None) -> ui.Node:
     state, end = words[how], ""
     if how == "late":
         late = max(1, round((by - trip["cutoff"]).total_seconds() / 60)) if by else 1
-        state = state.format(_span(late, lang))
+        state = state.format(span(late, lang))
         end = words["sorted_by"].format(_hhmm(by.astimezone(BANGKOK))) if by else ""
     if how == "full":
         said = words["left"].format(f"{trip['left_behind']:,}")
@@ -390,42 +389,49 @@ def alert_message(
     if moves:
         who = ui.bold(list_moves(moves, lang), wrap=True)
         body += [ui.rule(), ui.column(ui.small(words["who"]), who, spacing="xs")]
+    held = all(t.get("on_time") == "stopped" for t in trips)  # nobody knows yet whether they are late
     figures = [
-        ui.figure(words["trucks"].format(len(trips)), words["risk_label"], ui.RED),
+        ui.figure(words["trucks"].format(len(trips)), words["stopped_label" if held else "risk_label"], ui.RED),
         _first(trips, as_of, words, lang),
     ]
     top = ui.head(ASKS[lang]["risk"], _at(as_of, lang), ui.RED, figures, _picture("risk", board_url))
     buttons = [ui.button(ui.says(ASKS[lang]["moves"], words["who"]), main=True), *_to_board(board_url, words["open"])]
-    alt = " ".join([words["risk_alt"].format(len(trips), names), *more])
+    alt = " ".join([words["stopped_alt" if held else "risk_alt"].format(len(trips), names), *more])
     return _flex(ui.bubble(top, body, buttons), alt, lang)
 
 
 def stop_message(since: datetime, as_of: datetime, waiting: int, board_url: str | None) -> Message:
     """Pushed when the sorter has stopped. Thai only, like the shift report."""
-    span = _span(round((as_of - since).total_seconds() / 60), "th")
+    took = span(round((as_of - since).total_seconds() / 60), "th")
     began = _hhmm(since.astimezone(BANGKOK))
     figures = [
-        ui.figure(span, f"หยุดตั้งแต่ {began}", ui.RED),
+        ui.figure(took, f"หยุดตั้งแต่ {began}", ui.RED),
         ui.figure(f"{waiting} คัน", "ยังรอคัด ใน 3 ชม.นี้"),
     ]
-    top = ui.head("สายพานหยุด", _at(as_of, "th"), ui.RED, figures, _picture("stop", board_url))
+    top = ui.head("เครื่องคัดแยกหยุด", _at(as_of, "th"), ui.RED, figures, _picture("stop", board_url))
     see = ui.button(ui.says(ASKS["th"]["risk"], "ดูรถเสี่ยง"), main=True)
     buttons = [see, *_to_board(board_url, WORDS["th"]["open"])]
-    return _flex(ui.bubble(top, [], buttons), f"สายพานหยุดตั้งแต่ {began} ผ่านมา {span}", "th")
+    return _flex(ui.bubble(top, [], buttons), f"เครื่องคัดแยกหยุดตั้งแต่ {began} ผ่านมา {took}", "th")
 
 
-def back_message(since: datetime, ended: datetime, as_of: datetime, risky: int, board_url: str | None) -> Message:
-    """Pushed when the sorter runs again after a stop the chat was told about."""
-    span = _span(round((ended - since).total_seconds() / 60), "th")
+def back_message(
+    since: datetime, ended: datetime, as_of: datetime, trips: list[TripRisk], board_url: str | None
+) -> Message:
+    """Pushed when the sorter runs again after a stop the chat was told about, with the trucks at risk after it."""
+    risky = len(trips)
+    took = span(round((ended - since).total_seconds() / 60), "th")
     period = f"{_hhmm(since.astimezone(BANGKOK))}–{_hhmm(ended.astimezone(BANGKOK))}"
     figures = [
         ui.figure(f"{risky} คัน", "ไม่ทันรอบ ใน 3 ชม.นี้", ui.RED if risky else ui.GREEN),
-        ui.figure(span, f"หยุดไป {period}"),
+        ui.figure(took, f"หยุดไป {period}"),
     ]
-    top = ui.head("สายพานเดินแล้ว", _at(as_of, "th"), ui.GREEN, figures, _picture("queue", board_url))
+    top = ui.head("เครื่องคัดแยกเดินแล้ว", _at(as_of, "th"), ui.GREEN, figures, _picture("queue", board_url))
+    body: list[ui.Node] = []
+    for trip in trips[:SHOWN_TRUCKS]:
+        body += [*([ui.rule()] if body else []), _truck(trip, "th")]
     see = [ui.button(ui.says(ASKS["th"]["risk"], "ดูรถเสี่ยง"), main=True)] if risky else []
     buttons = [*see, *_to_board(board_url, WORDS["th"]["open"])]
-    return _flex(ui.bubble(top, [], buttons), f"สายพานเดินแล้ว หยุดไป {span} ({period})", "th")
+    return _flex(ui.bubble(top, body, buttons), f"เครื่องคัดแยกเดินแล้ว หยุดไป {took} ({period})", "th")
 
 
 def risk_message(trips: list[TripRisk], as_of: datetime, board_url: str | None, lang: str = "th") -> Message:
@@ -465,6 +471,8 @@ def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | No
     """Who the planner would move now. Reading only: the shift lead confirms on the board."""
     words, role, until = WORDS[lang], ROLE_IN[lang], _hhmm(plan["until"].astimezone(BANGKOK))
     before, after, moves = plan["missed_before"], plan["missed_after"], plan["moves"]
+    if since := floor.get("stopped_since"):
+        return _moves_stopped(moves, since, as_of, board_url, lang)
     if not moves:
         figures = [
             ui.figure(words["people"].format(0), words["moves_needed"], ui.GREEN),
@@ -496,9 +504,9 @@ def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | No
     elif before == after:
         name, move = next(iter(into.items()))
         was = move["hours_before"]
-        stay = words["moves_nobody"] if was is None else words["moves_hours"].format(was)
+        stay = words["moves_nobody"] if was is None else span(round(was * 60), lang)
         label = words["moves_queue"].format(role[name], stay)
-        figures.append(ui.figure(words["moves_hours"].format(move["hours_after"]), label, ui.GREEN))
+        figures.append(ui.figure(span(round(move["hours_after"] * 60), lang), label, ui.GREEN))
     body = [
         ui.row(
             ui.bold(f"{role[m['from_role']]} → {role[m['to_role']]}", "md", flex=1, wrap=True),
@@ -513,11 +521,11 @@ def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | No
     else:  # no more parcels make their truck, so say what the moves are for
         for name, move in into.items():
             was, will = move["hours_before"], move["hours_after"]
-            stay = words["moves_nobody"] if was is None else words["moves_hours"].format(was)
+            stay = words["moves_nobody"] if was is None else span(round(was * 60), lang)
             body += [
                 ui.rule(),
                 ui.small(words["moves_clear"].format(role[name])),
-                *_versus(will * 2 if was is None else was, will, (stay, words["moves_hours"].format(will)), words),
+                *_versus(will * 2 if was is None else was, will, (stay, span(round(will * 60), lang)), words),
             ]
         body.append(ui.small(words["moves_only_queue"].format(until)))
     slowest = max(ROLES, key=lambda r: _hours(floor, r))
@@ -532,19 +540,35 @@ def moves_message(plan: Plan, floor: Floor, as_of: datetime, board_url: str | No
     return _flex(ui.bubble(top, body, _to_board(board_url, words["moves_open"], main=True)), alt, lang)
 
 
+def _stopped_for(since: datetime, as_of: datetime, words: Mapping[str, str], lang: str) -> ui.Node:
+    took = span(max(0, round((as_of - since).total_seconds() / 60)), lang)
+    return ui.figure(took, words["stopped_figure"].format(_hhmm(since.astimezone(BANGKOK))), ui.RED)
+
+
+def _moves_stopped(moves: list[Move], since: datetime, as_of: datetime, board_url: str | None, lang: str) -> Message:
+    """While the sorter is stopped nobody can say what a move saves, so the card says that and no figure."""
+    words, told = WORDS[lang], stopped_words(since, as_of, lang)
+    told = told[0].upper() + told[1:]
+    body = [ui.bold(told, "md", wrap=True), ui.small(words["stopped_moves"])]
+    if moves:
+        later = ui.bold(list_moves(moves, lang), wrap=True)
+        body += [ui.rule(), ui.column(ui.small(words["stopped_later"]), later, spacing="xs")]
+    figures = [_stopped_for(since, as_of, words, lang)]
+    top = ui.head(ASKS[lang]["moves"], _at(as_of, lang), ui.RED, figures, _picture("stop", board_url))
+    return _flex(ui.bubble(top, body, _to_board(board_url, words["open"])), told, lang)
+
+
 def _people(floor: Floor, role: str, words: Mapping[str, str]) -> ui.Node:
     return ui.bold(words["people"].format(floor["heads"].get(role, 0)), "sm", flex=0)
 
 
 def _hours(floor: Floor, role: str) -> float:
-    return hours_to_clear(role, floor["queues"].get(role, 0), floor["heads"].get(role, 0))
+    return hours_at(role, floor["queues"].get(role, 0), floor["heads"], floor.get("look"))
 
 
-def _so_long(hours: float, words: Mapping[str, str]) -> str:
-    """Under an hour in minutes, to the nearest five: "0.9 hours" is not how a shift lead tells time."""
-    if hours < 0.95:
-        return words["queue_minutes"].format(round(hours * 12) * 5)
-    return words["queue_hours"].format(hours)
+def _so_long(hours: float, lang: str) -> str:
+    """To the nearest five minutes: "0.9 hours" is not how a shift lead tells time."""
+    return span(round(hours * 12) * 5, lang)
 
 
 def _no_moves(plan: Plan, words: Mapping[str, str]) -> str:
@@ -578,7 +602,14 @@ def queue_message(
     on_belt = max(0, waits["to_sort"] - sum(queues.values()))
     color = dict(zip(("unload", "induct", "belt", "ready"), ui.STEPS, strict=True)) | {"manual_sort": ui.STEPS[1]}
     note: list[ui.Node] = []
-    if empty:
+    since = floor.get("stopped_since")
+    if since:
+        note = [
+            ui.text(stopped_words(since, as_of, lang), "sm", ui.RED, wrap=True),
+            ui.small(words["stopped_queue"]),
+        ]
+        hours = dict.fromkeys(ROLES, 0.0)  # how long a queue takes is not known until it runs
+    elif empty:
         note = [ui.text(words["queue_nobody"].format(role[empty[0]]), "sm", ui.RED, wrap=True)]
     elif not plan["moves"]:
         note = [ui.small(_no_moves(plan, words))]
@@ -589,7 +620,7 @@ def queue_message(
         if 0 < hours[r] < 1 / 12:
             said = words["queue_soon"].format(heads)
         elif 0 < hours[r] < float("inf"):
-            said = words["queue_time"].format(heads, _so_long(hours[r], words))
+            said = words["queue_time"].format(heads, _so_long(hours[r], lang))
         n = words["pieces"].format(f"{queues.get(r, 0):,}")
         rows.append(_stage(role[r], n, color[r], said, ui.RED if r in empty else ui.MUTE))
         if r == "induct" and on_belt:
@@ -606,18 +637,20 @@ def queue_message(
     if any(0 < h < float("inf") for h in hours.values()):
         body.append(ui.small(words["queue_note"]))
     buttons = [
-        *([ui.button(ui.says(ASKS[lang]["moves"], words["who"]), main=True)] if plan["moves"] else []),
+        *([ui.button(ui.says(ASKS[lang]["moves"], words["who"]), main=True)] if plan["moves"] and not since else []),
         *_to_board(board_url, words["open"]),
     ]
     total = f"{sum(n for n, _ in parts):,}"
     figures = [ui.figure(total, words["queue_here"])]
     timed = {r: h for r, h in hours.items() if 1 / 12 <= h < float("inf")}
-    if empty:
+    if since:
+        figures.append(_stopped_for(since, as_of, words, lang))
+    elif empty:
         figures.append(ui.figure(words["people"].format(0), role[empty[0]], ui.RED))
     elif timed:
         slowest = max(timed, key=lambda r: timed[r])
-        figures.append(ui.figure(_so_long(timed[slowest], words), words["queue_slowest"].format(role[slowest])))
-    state = ui.RED if empty else ui.AMBER if plan["moves"] else ui.GREEN
+        figures.append(ui.figure(_so_long(timed[slowest], lang), words["queue_slowest"].format(role[slowest])))
+    state = ui.RED if empty or since else ui.AMBER if plan["moves"] else ui.GREEN
     top = ui.head(ASKS[lang]["queue"], _at(as_of, lang), state, figures, _picture("queue", board_url))
     alt = ", ".join(f"{role[r]} {queues.get(r, 0):,}" for r in ROLES)
     return _flex(ui.bubble(top, body, buttons), f"{ASKS[lang]['queue']}: {alt}", lang)
@@ -633,6 +666,7 @@ class RightNow(TypedDict):
     """What only matters while the shift is still running."""
 
     to_sort: int  # of the parcels in the hub, not sorted yet
+    stopped: NotRequired[bool]  # the sorter, so the trucks only wait for it
     at_risk: int  # trucks in the next three hours that look likely to miss their cut-off
 
 
@@ -693,7 +727,8 @@ def report_message(report: Summary, board_url: str | None, right_now: RightNow |
     see = [ui.button(ui.says(ASKS["th"]["risk"], "ดูรถเสี่ยง"), main=True)] if right_now and right_now["at_risk"] else []
     risky = right_now["at_risk"] if right_now else 0
     if right_now:
-        first = ui.figure(f"{risky} คัน", "ไม่ทันรอบ ใน 3 ชม.นี้", ui.RED if risky else ui.GREEN)
+        label = "รอเครื่องคัดแยก" if right_now.get("stopped") and risky else "ไม่ทันรอบ ใน 3 ชม.นี้"
+        first = ui.figure(f"{risky} คัน", label, ui.RED if risky else ui.GREEN)
     else:
         first = ui.figure(f"{len(late)} เที่ยว", "ออกช้ากว่าแผน", ui.AMBER if late else ui.GREEN)
     figures = [first, ui.figure(f"{report['backlog']:,}", "ชิ้นในศูนย์" if ended else "ชิ้นในศูนย์ตอนนี้")]
@@ -740,9 +775,11 @@ def messages_for(
     ask: Asker,
     cards: Cards,
     board_url: str | None,
+    read: Callable[[str, str], question.Asked] = lambda text, who: question.read(text),
 ) -> list[Message]:
     """What to reply to one LINE event; an empty list means stay quiet.
 
+    `read(text, who)` says what a text asks, with the center's own destinations and what `who` asked before.
     In a group the bot answers only when it is tagged or the message starts with "/", so it
     does not reply to every message the team sends each other.
     """
@@ -767,10 +804,13 @@ def messages_for(
     lang = lang_of(text) if text else "th"
     if card := _among(text, CARDS):
         return [cards(card, lang)]
-    command = _among(text, COMMANDS)
-    if command == "id":
+    if _among(text, {"id": WHERE_ID}):
         return [_text(WORDS[lang]["id"].format(chat_id(source)), lang)]
-    if command:
-        return [_text(WORDS[lang][command], lang)]
     who = f"line:{source.get('userId') or chat_id(source)}"
+    asked = read(text[:500], who)
+    if asked.topic in question.SMALL_TALK:
+        said = {"thanks": "thanks", "ok": "noted", "bye": "bye"}.get(asked.topic, "help")
+        return [_text(WORDS[lang][said], lang)]
+    if card := card_of(asked, text):
+        return [cards(card, lang)]
     return [answer_message(ask(text[:500], who), board_url)]

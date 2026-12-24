@@ -4,9 +4,10 @@
 // sheet is showing (the menu or the assistant). The panel's choice is saved in localStorage.
 // The visible effect is carried by attributes on <html> (see `layoutScript` and globals.css), so a saved
 // layout is already right on the first paint; React state only mirrors it for buttons and aria.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { CHAT_MAX, CHAT_MIN, KEYS } from "@/lib/layout-script"
+import { save } from "@/lib/storage"
 
 export type Chat = "open" | "closed"
 export type Sheet = "nav" | "chat" | null
@@ -17,18 +18,32 @@ type Ctx = {
   chat: Chat
   sheet: Sheet
   setSheet: (s: Sheet) => void
+  /** for a sheet that has gone: the focus returns to what opened it */
+  sheetClosed: (e: Event) => void
   toggleChat: () => void
   /** brings the assistant up wherever it lives: the side panel on a wide screen, the sheet below that */
   showChat: () => void
   chatWidth: number
-  setChatWidth: (px: number, save: boolean) => void
+  setChatWidth: (px: number, keep: boolean) => void
 }
 const Layout = createContext<Ctx | null>(null)
 
 export function LayoutProvider({ children }: { children: React.ReactNode }) {
   const [chat, setChatState] = useState<Chat>("open")
   const [chatWidth, setWidthState] = useState(372)
-  const [sheet, setSheet] = useState<Sheet>(null)
+  const [sheet, setSheetState] = useState<Sheet>(null)
+  const opener = useRef<Element | null>(null)
+  const shown = useRef<Sheet>(null)
+  const setSheet = useCallback((s: Sheet) => {
+    // going from one sheet to the other keeps what opened the first
+    if (s && !shown.current) opener.current = document.activeElement
+    shown.current = s
+    setSheetState(s)
+  }, [])
+  const sheetClosed = useCallback((e: Event) => {
+    e.preventDefault()
+    if (!shown.current && opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus()
+  }, [])
 
   // take over what the inline script wrote on <html>
   useEffect(() => {
@@ -40,18 +55,18 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
   const toggleChat = useCallback(() => {
     const next: Chat = root().dataset.chat === "open" ? "closed" : "open"
     root().dataset.chat = next
-    localStorage.setItem(KEYS.chat, next)
+    save(KEYS.chat, next)
     setChatState(next)
   }, [])
   const showChat = useCallback(() => {
     if (!window.matchMedia(WIDE).matches) setSheet("chat")
     else if (root().dataset.chat !== "open") toggleChat()
-  }, [toggleChat])
-  const setChatWidth = useCallback((px: number, save: boolean) => {
+  }, [toggleChat, setSheet])
+  const setChatWidth = useCallback((px: number, keep: boolean) => {
     const w = Math.round(Math.min(CHAT_MAX, Math.max(CHAT_MIN, px, 0)))
     root().style.setProperty("--chat-size", `${w}px`)
     setWidthState(w)
-    if (save) localStorage.setItem(KEYS.chatWidth, String(w))
+    if (keep) save(KEYS.chatWidth, String(w))
   }, [])
 
   // Cmd/Ctrl+L opens and closes the chat, as in VS Code and Cursor
@@ -66,8 +81,8 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
   }, [toggleChat])
 
   const value = useMemo(
-    () => ({ chat, sheet, setSheet, toggleChat, showChat, chatWidth, setChatWidth }),
-    [chat, sheet, toggleChat, showChat, chatWidth, setChatWidth],
+    () => ({ chat, sheet, setSheet, sheetClosed, toggleChat, showChat, chatWidth, setChatWidth }),
+    [chat, sheet, setSheet, sheetClosed, toggleChat, showChat, chatWidth, setChatWidth],
   )
   return <Layout.Provider value={value}>{children}</Layout.Provider>
 }

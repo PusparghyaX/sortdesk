@@ -11,6 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Decision } from "@/components/Decide"
 import { Briefing, headline, useBriefing } from "@/components/desk/Briefing"
 import { Mascot } from "@/components/Mascot"
+import { Part } from "@/components/Part"
 import { MovePlan } from "@/components/MovePlan"
 import { OrderCard } from "@/components/OrderCard"
 import { OUTBOX_CHANGED } from "@/lib/events"
@@ -30,6 +31,9 @@ import { HOLD, intent } from "@/lib/intent"
 import { giveMoves, giveOrder, givenBy, useGiven } from "@/lib/given"
 import { useLayout, useWide } from "@/lib/layout"
 import { useMe } from "@/lib/me"
+import { keep, kept, merged } from "@/lib/sessions"
+import { onOtherTab } from "@/lib/storage"
+import { withEffect } from "@/lib/plan-effect"
 import { useOverview } from "@/lib/use-overview"
 import { cx, focusRing } from "@/lib/utils"
 
@@ -57,6 +61,8 @@ export type Turn = {
   /** what the lead decided on the draft, once they have, and the message it became */
   decided?: string
   outboxId?: number
+  /** counts the changes to it, so that two tabs know whose is the later (lib/sessions.ts) */
+  rev?: number
 }
 export type Session = { id: string; title: string; kind: Kind; turns: Turn[]; at?: number }
 
@@ -110,29 +116,31 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
   // the computer in a control room is shared, so each person who signs in has conversations of their own
   const { me } = useMe()
   const store = me && (me.user ? `${STORE}.${me.user.username}` : STORE)
+  const closed = useRef<string[]>([])
   useEffect(() => {
     if (!store) return
-    let kept: Session[] = []
-    try {
-      const saved = JSON.parse(localStorage.getItem(store) ?? "null") as { sessions: Session[] } | null
-      // a reload cuts off any answer still on its way
-      kept = (saved?.sessions ?? []).map((s) => ({ ...s, turns: s.turns.filter((x) => x.status !== "loading") }))
-    } catch {}
+    const saved = kept(store)
+    closed.current = saved.closed
     // what was asked before the answer to "who is this" came is kept too
-    setSessions((now) => (known.current ? kept : [...now, ...kept]))
+    setSessions((now) => (known.current ? saved.sessions : merged(now, saved.sessions, saved.closed)))
     if (known.current) setActiveId(null)
     known.current = true
     setOwner(store)
+    return onOtherTab(store, () => {
+      const there = kept(store)
+      closed.current = there.closed
+      setSessions((now) => merged(now, there.sessions, there.closed))
+    })
   }, [store])
   useEffect(() => {
     // on the render that changes who is here, these are still the other person's
-    if (store && owner === store) localStorage.setItem(store, JSON.stringify({ sessions }))
+    if (store && owner === store) keep(store, sessions, closed.current)
   }, [sessions, store, owner])
 
   const active = sessions.find((s) => s.id === activeId) ?? null
 
   const patch = useCallback((sid: string, tid: string, change: Partial<Turn>) => {
-    setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, turns: s.turns.map((x) => (x.id === tid ? { ...x, ...change } : x)) })))
+    setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, turns: s.turns.map((x) => (x.id === tid ? { ...x, ...change, rev: (x.rev ?? 0) + 1 } : x)) })))
   }, [])
 
   // The clock waits while the lead reads a plan asked for in this visit: played on, the plan would be too old
@@ -164,10 +172,10 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         setActiveId(sid)
       } else {
         // an empty session takes its name from its first question
-        setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, title: s.turns.length ? s.title : title, turns: [...s.turns, turn] })))
+        setSessions((all) => all.map((s) => (s.id !== sid ? s : { ...s, title: s.turns.length ? s.title : title, turns: [...s.turns, turn], at: Date.now() })))
       }
       if (now) return
-      const run = wish ? api.order({ ...wish, as_of: at, lang }) : kind === "ask" ? api.ask(q, at, history) : kind === "moves" ? api.moves(at, lang) : api.summary(at, lang)
+      const run = wish ? api.order({ ...wish, as_of: at, lang }) : kind === "ask" ? api.ask(q, at, history) : kind === "moves" ? api.moves(at, lang).then(withEffect) : api.summary(at, lang)
       run
         .then((data) => patch(sid!, tid, { status: "done", [kind === "ask" ? "answer" : kind]: data }))
         .catch((e: Error) => patch(sid!, tid, { status: "error", error: why(e, t) }))
@@ -196,6 +204,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
     select: setActiveId,
     newSession: () => setActiveId(null),
     close: (id) => {
+      closed.current = [...closed.current, id]
       setSessions((all) => all.filter((s) => s.id !== id))
       if (id === activeId) setActiveId(null)
     },
@@ -232,11 +241,11 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       if (decision === "confirmed" && turn?.moves) {
         const { moves, heads, queues, as_of } = turn.moves
         setSettled({ moves, on: data })
-        giveMoves({ moves, heads, queues, at: as_of })
+        giveMoves({ moves, heads, queues, at: as_of, id: outboxId, text: turn.moves.draft ?? undefined })
       }
       if (decision === "confirmed" && turn?.order) {
         const { kind, trip_id, minutes, as_of } = turn.order.order
-        giveOrder({ kind, trip_id, minutes, at: as_of })
+        giveOrder({ kind, trip_id, minutes, at: as_of, id: outboxId, text: turn.order.draft })
       }
       window.dispatchEvent(new Event(OUTBOX_CHANGED))
     },
@@ -518,7 +527,11 @@ export function AgentChat() {
     <div className="flex h-full min-h-0 flex-col">
       <div id="ask-result" className="flex-1 space-y-7 overflow-y-auto px-5 py-4">
         {active && active.turns.length ? (
-          active.turns.map((x) => <TurnView key={x.id} turn={x} />)
+          active.turns.map((x) => (
+            <Part key={x.id} name="part_turn" on={x}>
+              <TurnView turn={x} />
+            </Part>
+          ))
         ) : (
           <Briefing>
             <Guide />
@@ -547,7 +560,7 @@ export function AgentTitle() {
           <button
             type="button"
             aria-label={t("s_list")}
-            className={cx("flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-grid", focusRing)}
+            className={cx("flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-grid max-lg:h-11", focusRing)}
           >
             <span className="truncate">{active?.title ?? t("s_new")}</span>
             <ChevronDown className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
@@ -567,7 +580,7 @@ export function AgentTitle() {
                     setOpen(false)
                   }}
                   className={cx(
-                    "flex h-8 w-full items-center gap-2 rounded px-2 pr-8 text-left text-[13px]",
+                    "flex h-8 w-full items-center gap-2 rounded px-2 pr-8 text-left text-[13px] max-lg:h-11 max-lg:pr-12 [@media(hover:none)]:pr-12",
                     active?.id === x.id ? "bg-grid text-ink" : "text-mute hover:bg-grid hover:text-ink",
                     focusRing,
                   )}
@@ -579,7 +592,7 @@ export function AgentTitle() {
                   type="button"
                   aria-label={t("s_close", { name: x.title })}
                   onClick={() => close(x.id)}
-                  className={cx("absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-faint opacity-0 hover:text-ink group-hover:opacity-100", focusRing, "focus-visible:opacity-100")}
+                  className={cx("absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-faint opacity-0 hover:text-ink group-hover:opacity-100 max-lg:right-0 max-lg:size-11 max-lg:opacity-100 [@media(hover:none)]:opacity-100", focusRing, "focus-visible:opacity-100")}
                 >
                   <X className="size-3.5" aria-hidden="true" />
                 </button>
@@ -594,7 +607,7 @@ export function AgentTitle() {
         aria-label={t("s_new")}
         title={t("s_new")}
         onClick={newSession}
-        className={cx("grid size-8 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-grid hover:text-ink", focusRing)}
+        className={cx("grid size-8 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-grid hover:text-ink max-lg:size-11", focusRing)}
       >
         <Plus className="size-4" aria-hidden="true" />
       </button>

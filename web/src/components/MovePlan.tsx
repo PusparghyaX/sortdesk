@@ -8,7 +8,7 @@ import { Card, Words } from "@/components/assistant/Card"
 import { Decide, type Decision } from "@/components/Decide"
 import type { Moves } from "@/lib/api"
 import { hhmm, num } from "@/lib/format"
-import { useI18n, type Key, type Lang } from "@/lib/i18n"
+import { duration, useI18n, type Key, type Lang } from "@/lib/i18n"
 import { cx } from "@/lib/utils"
 
 const STATIONS = ["unload", "induct", "manual_sort"] as const
@@ -34,6 +34,7 @@ export function MovePlan({
 }) {
   const { t } = useI18n()
   const { moves, heads, steps, missed_before, missed_after, until } = plan
+  const span = (hours: number) => duration(t, Math.round(hours * 60))
   const stage = (s: string) => t(`stage_${s}` as Key)
 
   if (!moves.length)
@@ -46,7 +47,9 @@ export function MovePlan({
   // two moves to one station clear the same queue, so each station that gets help is shown once
   const helped = moves.filter((m, i) => moves.findIndex((x) => x.to_role === m.to_role) === i)
   const later = steps.filter((s, i) => i > 0 && STATIONS.some((r) => s.heads[r] !== steps[i - 1].heads[r]))
-  const saves = missed_before > missed_after
+  // the desk's estimate, so that the card says what the desk shows once it is confirmed
+  const gain = plan.effect?.gain ?? missed_before - missed_after
+  const saves = gain > 0
   // the first lines say what the card shows; what follows is what the moves do not fix
   const rest = plan.text.split("\n").slice(missed_before > 0 ? 2 : 1)
 
@@ -58,8 +61,8 @@ export function MovePlan({
           <p className="text-[13px] leading-5 text-mute">{until && t(saves ? "mp_saves" : "mp_no_save", { at: hhmm(until) })}</p>
           {saves && (
             <p className="mt-0.5 flex items-baseline gap-2">
-              <span className="fig text-[34px] font-medium leading-10 text-ink">{num(missed_before - missed_after)}</span>
-              <span className="text-[13px] text-mute">{t("mp_of", { after: num(missed_after) })}</span>
+              <span className="fig text-[34px] font-medium leading-10 text-ink">{num(gain)}</span>
+              <span className="text-[13px] text-mute">{t("mp_of", { after: num(plan.effect?.left ?? missed_after) })}</span>
             </p>
           )}
         </div>
@@ -99,7 +102,7 @@ export function MovePlan({
               .filter((m) => m.hours_before !== m.hours_after)
               .map((m) => (
                 <li key={m.to_role}>
-                  {t("mp_clear", { stage: stage(m.to_role), before: m.hours_before === null ? "–" : t("hours", { n: m.hours_before }), after: t("hours", { n: m.hours_after }) })}
+                  {t("mp_clear", { stage: stage(m.to_role), before: m.hours_before === null ? "–" : span(m.hours_before), after: span(m.hours_after) })}
                 </li>
               ))}
             {rest.map((x) => (

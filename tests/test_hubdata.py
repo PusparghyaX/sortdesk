@@ -5,6 +5,7 @@ import csv
 import os
 import shutil
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 import psycopg
@@ -134,10 +135,11 @@ def test_the_files_to_start_from_load_as_they_are(conn, files):
         (
             "scans",
             3,
-            {"time": "13/12/2026 20:40"},
-            'scans.csv: 1 row where time is not a time like 2026-12-13 20:40: row 3 ("13/12/2026 20:40")',
+            {"time": "12/13/2026 8:40 PM"},
+            'time is not a time like 2026-12-13 20:40 or 13/12/2026 20:40: row 3 ("12/13/2026 8:40 PM")',
         ),  # fmt: skip
         ("scans", 4, {"time": "2026-02-30 20:40"}, "row 4"),
+        ("scans", 4, {"time": "12/13/2026 20:40"}, "row 4"),  # the month first
         ("scans", 5, {"event": "sorted"}, "is not one of arrive, unload"),
         ("scans", 5, {"parcel": ""}, "scans.csv: 1 row without parcel: row 5"),
         ("scans", 5, {"parcel": "TH9999"}, 'that is not in parcels.csv: row 5 ("TH9999")'),
@@ -158,6 +160,19 @@ def test_the_files_to_start_from_load_as_they_are(conn, files):
 def test_a_mistake_is_named_with_its_row(conn, files, name, row, values, says):
     put(files, name, row, **values)
     assert says in "\n".join(mistakes(conn, files))
+
+
+@pytest.mark.parametrize("year", [2026, 2569])
+def test_times_as_excel_in_thailand_writes_them_are_read(conn, files, year):
+    rows = rows_of(files, "scans")
+    want = max(datetime.fromisoformat(r["time"]).replace(tzinfo=hubdata.BANGKOK) for r in rows)
+    for r in rows:
+        day, clock = r["time"].split(" ")
+        r["time"] = f"{int(day[8:])}/{int(day[5:7])}/{year} {int(clock[:2])}{clock[2:]}"
+    write(files, "scans", rows)
+    out = hubdata.Report()
+    assert hubdata.run(conn, files, out) == want
+    assert any("26 times in time have the day first" in w and "was read as 2026-12-13 " in w for w in out.warnings)
 
 
 def test_a_buddhist_year_is_explained(conn, files):

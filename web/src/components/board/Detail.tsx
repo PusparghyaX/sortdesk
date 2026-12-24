@@ -1,16 +1,32 @@
 "use client"
 
 // What a truck's row opens to: where it stands, in words first, then the count, then why.
-import { Close } from "@radix-ui/react-popover"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useContext, useEffect, useState } from "react"
 import { useAgent } from "@/components/AgentChat"
+import { CallOff } from "@/components/CallOff"
 import { api, type InboundTruck, type LoadingTruck, type OnTime, type Trip } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
 import { useLayout } from "@/lib/layout"
+import { useOrdered } from "@/lib/outbox"
 import { useChoices } from "@/lib/use-choices"
 import { cx, focusRing } from "@/lib/utils"
-import { behind, duration, hubOf, Mark, shapeOf, span, stake, STATE_WORD, timeLeft, type Shape } from "./shared"
+import { behind, CloseDetail, duration, hubOf, Mark, shapeOf, span, stake, STATE_WORD, timeLeft, type Shape } from "./shared"
+
+/** A button that closes the detail it stands in. */
+function Close({ onClick, ...rest }: { onClick: () => void } & Omit<React.ComponentPropsWithoutRef<"button">, "onClick">) {
+  const close = useContext(CloseDetail)
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        onClick()
+        close()
+      }}
+      {...rest}
+    />
+  )
+}
 
 type Fact = { label: string; value: number; fill?: string; strong?: boolean }
 
@@ -114,13 +130,26 @@ function Orders({ trip, asOf }: { trip: Trip; asOf: string }) {
   const { t } = useI18n()
   const { order, ordered } = useAgent()
   const given = ordered.get(trip.trip_id)
+  const lines = useOrdered().filter((x) => !x.cancelled && x.order?.trip_id === trip.trip_id && given?.includes(x.order.kind))
+  // a hold given again for longer takes the place of the one before
+  const stand = lines.filter((x, i) => !lines.slice(i + 1).some((y) => y.order?.kind === x.order?.kind))
   const { showChat } = useLayout()
   const all = useChoices(trip.trip_id, asOf)
   // what was ordered is not offered again, and an extra truck leaves nothing to order
   const got = given?.includes("extra") ? [] : all && all.filter((c) => !given?.includes(c.kind))
   return (
     <div id="truck-orders" className="mt-4" aria-busy={!got}>
-      <h4 className="text-[12px] leading-[18px] text-mute">{given ? t("od_given", { what: given.map((k) => t(`od_${k}`)).join(", ") }) : t("od_title")}</h4>
+      {stand.length > 0 && (
+        <ul className="mb-3 flex flex-col gap-1.5">
+          {stand.map((x) => (
+            <li key={x.id} className="num text-[13px] leading-5 text-ink">
+              {t("od_given_at", { at: hhmm(x.at), what: `${t(`od_${x.order!.kind}`)}${x.order!.kind === "hold" ? ` ${t("od_min", { n: x.order!.minutes })}` : ""}` })}
+              <CallOff line={x} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {(!given || (got && got.length > 0)) && <h4 className="text-[12px] leading-[18px] text-mute">{t(given ? "od_more" : "od_title")}</h4>}
       {!got ? (
         <div aria-hidden="true" className="mt-1.5 flex flex-col gap-1.5">
           {[0, 1, 2].map((i) => (
@@ -148,7 +177,7 @@ function Orders({ trip, asOf }: { trip: Trip; asOf: string }) {
                   {t(`od_${c.kind}`)}
                   {c.kind === "hold" && ` ${t("od_min", { n: c.minutes })}`}
                 </span>
-                <span className={cx("font-normal", (i > 0 || given) && "text-mute")}>{given ? "" : !c.known ? t("od_unknown_short") : c.after ? t("od_left", { n: num(c.after) }) : t("od_left_none")}</span>
+                <span className={cx("font-normal", (i > 0 || given) && "text-mute")}>{!c.known ? t("od_unknown_short") : c.after ? t("od_left", { n: num(c.after) }) : t("od_left_none")}</span>
               </Close>
             </li>
           ))}

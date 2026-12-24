@@ -22,7 +22,8 @@ Each row says what is done, where, and what is still open.
 | --- | --- | --- |
 | Passwords | At least 10 characters, stored as scrypt hashes with their own salt. The first account is made on the server; there is no default one. | `tests/test_accounts.py` |
 | Sessions | A random token in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` over https); the database holds only its hash. It ends after 12 hours, on signing out, on a new password and when the account is closed. | `tests/test_accounts.py` |
-| Guessing | 10 wrong tries from one address, or 30 for one name, in 15 minutes stop further tries. An unknown name takes as long and gets the same answer as a wrong password. | `tests/test_accounts.py` |
+| Requests | A body over 64 KB is refused. The page may not be shown inside another site and loads nothing from other sites (`Content-Security-Policy`); API answers are not kept by the browser, and a refused form does not repeat what was typed. | `tests/test_guard.py` |
+| Guessing | 10 wrong tries for one name from one address, 30 for one name from anywhere, or 100 from one address in 15 minutes stop further tries. The last is high because an office shares one address. An unknown name takes as long and gets the same answer as a wrong password. | `tests/test_accounts.py` |
 | Who may do what | Settings and accounts are for managers, checked on the server; the last manager cannot be removed. The app's role cannot delete an account, and the agent's role cannot read them. | `tests/test_accounts.py` |
 
 Still open: the counts of wrong tries are in memory and start again with the app, someone could keep one name

@@ -6,7 +6,7 @@ pushes each to LINE and reports back with mark_sent(). It can only send what is 
 
 import os
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -66,7 +66,7 @@ class Effect(TypedDict):
     moves: list[Move]
     since: str
     until: str
-    seen: int  # confirmed moves of that shift that the suggestion had counted
+    seen: int | None  # confirmed moves of that shift that the suggestion had counted; None: it rests on none
 
 
 class Given(TypedDict):
@@ -76,8 +76,48 @@ class Given(TypedDict):
     moves: dict[str, Any] | None  # moves, heads, queues, at
 
 
+class Cancelled(TypedDict):
+    """The same column of a message that calls an earlier one off."""
+
+    order: None
+    moves: None
+    at: str
+
+
+# Nothing in the outbox is ever changed, so an order is called off by a second message whose thread names the first.
+CANCEL = "cancel:"
+_CANCELLED_AT = f"""(
+    select min(coalesce((to_jsonb(c) -> 'given' ->> 'at')::timestamptz, c.moves_from, c.approved_at))
+    from app.outbox c where c.thread_id = '{CANCEL}' || o.outbox_id
+)"""
+# the moment on the floor an order was given for, which a clock that is moved or stands still has of its own
+_AT = """coalesce(
+    (coalesce(to_jsonb(o) -> 'given' -> 'order', 'null') ->> 'at')::timestamptz,
+    (coalesce(to_jsonb(o) -> 'given' -> 'moves', 'null') ->> 'at')::timestamptz, o.moves_from, o.approved_at
+)"""
+
+
 class Stale(Exception):
-    """Another move of the same shift was confirmed after this one was suggested."""
+    """Another move of the same shift was confirmed after this one was suggested; `at` is when, if it is known."""
+
+    def __init__(self, at: datetime | None = None) -> None:
+        self.at = at
+
+
+_named = False
+
+
+def has_names() -> bool:
+    """Whether app.outbox has the columns for who ordered what (db/init/03_accounts.sql). A yes is kept."""
+    global _named
+    if not _named:
+        with connect() as conn:
+            row = conn.execute(
+                "select count(*) = 2 as there from pg_attribute "
+                "where attrelid = to_regclass('app.outbox') and attname in ('ordered_by', 'given') and not attisdropped"
+            ).fetchone()
+        _named = bool(row and row["there"])
+    return _named
 
 
 def add(
@@ -86,11 +126,14 @@ def add(
     effect: Effect | None = None,
     channel: str = "line",
     by: str | None = None,
-    given: Given | None = None,
+    given: Given | Cancelled | None = None,
+    along: int | None = None,
 ) -> int:
     """Queue one message. Queuing the same approval twice keeps the first row.
 
-    `by` is the name of whoever confirmed it and `given` the order itself, for a database with accounts."""
+    `by` is the name of whoever confirmed it and `given` the order itself, for a database with accounts.
+    `along` is the message this one takes back: on the demo both are removed at the same time, or for a while only
+    half of what they did to the floor would count."""
     with connect() as conn:
         if effect:
             # held to the end of the transaction, so two confirmations cannot both pass the count
@@ -111,16 +154,19 @@ def add(
                 args: tuple[str, ...] = (until, since)
             else:
                 args = (until,)
-            count = conn.execute(f"select count(*) as n {shift}", args).fetchone()
+            count = conn.execute(f"select count(*) as n, max(moves_from) as last {shift}", args).fetchone()
             assert count is not None
-            if count["n"] != effect["seen"]:
-                raise Stale
+            if effect["seen"] is not None and count["n"] != effect["seen"]:
+                raise Stale(count["last"])
             if starts_over:
                 conn.execute("delete from app.outbox where moves_until = %s and moves_from > %s", (until, since))
         columns = ["thread_id", "channel", "message", "moves", "moves_from", "moves_until"]
-        values = [thread_id, channel, message, moves, since, until]
+        values: list[Any] = [thread_id, channel, message, moves, since, until]
         if by or given:
             columns, values = [*columns, "ordered_by", "given"], [*values, by, Jsonb(given) if given else None]
+        if along is not None and keep_minutes() is not None:
+            first = conn.execute("select approved_at from app.outbox where outbox_id = %s", (along,)).fetchone()
+            columns, values = [*columns, "approved_at"], [*values, first["approved_at"] if first else datetime.now(UTC)]
         row = conn.execute(
             f"insert into app.outbox ({', '.join(columns)}) values ({', '.join(['%s'] * len(values))}) "
             "returning outbox_id",
@@ -171,31 +217,56 @@ def mark_sent(outbox_id: int) -> bool:
         return cur.rowcount == 1
 
 
-def given(as_of: datetime, hours: int = 12) -> list[Given]:
+class GivenOnce(TypedDict):
+    given: Given
+    cancelled: bool  # by then
+
+
+def given(as_of: datetime, hours: int = 12) -> list[GivenOnce]:
     """The orders confirmed for a moment up to `as_of`, oldest first. Older ones no longer matter to a truck here."""
     with connect() as conn:
         rows = conn.execute(
-            "select given from ("
-            "  select outbox_id, given, "
-            "    (coalesce(given -> 'order', 'null') ->> 'at')::timestamptz as ordered, "
-            "    (coalesce(given -> 'moves', 'null') ->> 'at')::timestamptz as moved "
-            "  from app.outbox where given is not null"
-            ") g where coalesce(ordered, moved) between %s and %s order by outbox_id",
-            (as_of - timedelta(hours=hours), as_of),
+            f"select given, coalesce(cancelled_at <= %s, false) as cancelled from ("
+            f"  select outbox_id, given, {_AT} as at, {_CANCELLED_AT} as cancelled_at "
+            "  from app.outbox o where given is not null and not starts_with(thread_id, %s)"
+            ") g where at between %s and %s order by outbox_id",
+            (as_of, CANCEL, as_of - timedelta(hours=hours), as_of),
         ).fetchall()
-    return [r["given"] for r in rows]
+    return [{"given": r["given"], "cancelled": r["cancelled"]} for r in rows]
 
 
-def recent(limit: int = 10) -> list[dict[str, Any]]:
+_LISTED = f"""
+select * from (
+    select outbox_id, channel, message, approved_at, sent_at, to_jsonb(o) ->> 'ordered_by' as ordered_by,
+        to_jsonb(o) -> 'given' as given, moves, moves_until, {_AT} as at, {_CANCELLED_AT} as cancelled_at
+    from app.outbox o
+    where channel <> %s and not starts_with(thread_id, %s)
+      and (%s::int is null or approved_at >= now() - make_interval(mins => %s::int))
+) o
+"""
+
+
+def recent(limit: int = 50) -> list[dict[str, Any]]:
+    """The orders confirmed last, the newest first, each with when it was called off."""
+    keep = keep_minutes()
+    with connect() as conn:
+        rows = conn.execute(f"{_LISTED} order by outbox_id desc limit %s", (PUSHED, CANCEL, keep, keep, limit))
+        return rows.fetchall()
+
+
+def during(start: datetime, end: datetime) -> list[dict[str, Any]]:
+    """Every order given after `start` and up to `end`, oldest first."""
     keep = keep_minutes()
     with connect() as conn:
         return conn.execute(
-            "select outbox_id, channel, message, approved_at, sent_at, to_jsonb(o) ->> 'ordered_by' as ordered_by "
-            "from app.outbox o "
-            "where channel <> %s and (%s::int is null or approved_at >= now() - make_interval(mins => %s::int)) "
-            "order by outbox_id desc limit %s",
-            (PUSHED, keep, keep, limit),
+            f"{_LISTED} where at > %s and at <= %s order by at, outbox_id", (PUSHED, CANCEL, keep, keep, start, end)
         ).fetchall()
+
+
+def one(outbox_id: int) -> dict[str, Any] | None:
+    keep = keep_minutes()
+    with connect() as conn:
+        return conn.execute(f"{_LISTED} where outbox_id = %s", (PUSHED, CANCEL, keep, keep, outbox_id)).fetchone()
 
 
 class Pushes(TypedDict):

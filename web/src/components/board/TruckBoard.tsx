@@ -35,7 +35,9 @@ export function TruckBoard({
   const { ref, w } = useSize<HTMLDivElement>()
   const phone = w > 0 && w < LIST_BELOW
   const pace = sortPace(data.board)
-  const note = pace.down ? t("pace_down") : t("pace_note", { n: num(Math.round(pace.perMin)) })
+  const more = Math.round(data.board.boost ?? 0)
+  const rate = pace.down ? t("pace_down") : t("pace_note", { n: num(Math.round(pace.perMin)) })
+  const note = more && !pace.down ? `${rate} · ${t("pace_more", { n: num(more) })}` : rate
   const missing = data.trips.some((x) => stake(x) > 0)
 
   const tabs = (

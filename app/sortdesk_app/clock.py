@@ -67,6 +67,11 @@ def live() -> bool:
     return _setting().fixed is None
 
 
+def real() -> bool:
+    """Whether scans arrive as they happen, so that none for a while means something is broken."""
+    return _setting() == Setting(None, None)
+
+
 def now() -> datetime:
     return _setting().fixed or datetime.now(BANGKOK).replace(microsecond=0)
 
@@ -86,20 +91,27 @@ def too_old_to_decide(as_of: datetime) -> bool:
 
 
 def shift(as_of: datetime) -> timedelta:
-    """How much later `as_of` is than the recorded moment that stands for it."""
+    """How much later `as_of` is than the recorded moment that stands for it.
+
+    The moment the stretch starts again still belongs to the one that ends: a shift ends then, and what it
+    left behind has to stay what it was a minute before.
+    """
     loop = _setting().loop
     if loop is None:
         return timedelta(0)
     start, end = loop
-    return (as_of - start) // (end - start) * (end - start)
+    return -((end - as_of) // (end - start)) * (end - start)
 
 
 def reading(first: datetime, last: datetime) -> Clock:
     """What the page needs to run its own clock. `first` and `last` are the range of the data."""
     at = now()
     if not live():
+        if os.environ.get("SORTDESK_CLOCK", "").strip():
+            # somebody chose this moment, so the page opens there whatever the data holds
+            first, last = min(first, at), max(last, at)
         # an export ends with some scan, and the last truck to arrive came a while before that
-        if last < at <= last + JUST_AFTER:
+        elif last < at <= last + JUST_AFTER:
             last = at
         return {"now": at, "live": False, "first": first, "last": last}
     return {"now": at, "live": True, "first": at - LOOK_BACK, "last": at}

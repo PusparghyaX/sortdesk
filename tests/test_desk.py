@@ -4,16 +4,19 @@ from datetime import datetime, timedelta
 
 import psycopg
 import pytest
+from conftest import told_by
 from fastapi.testclient import TestClient
-from langgraph.checkpoint.memory import InMemorySaver
 from sortdesk_app import api, db, desk, tools
-from sortdesk_app.agent import BANGKOK, answer, build_graph
+from sortdesk_app.agent import BANGKOK, answer
 
 AS_OF = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
 
 
+HELD = {"code": "rework", "parcels": 9, "facts": {}, "source": "kpi.parcel_progress"}
+
+
 def truck(trip_id: int, th: str, en: str, minutes: int, **more) -> tools.TripRisk:
-    base = {"promised": 900, "not_arrived": 0, "waiting_sort": 40, "sorted": 860, "on_time": "late", "causes": []}
+    base = {"promised": 900, "not_arrived": 0, "waiting_sort": 40, "sorted": 860, "on_time": "late", "causes": [HELD]}
     cutoff = AS_OF + timedelta(minutes=minutes)
     by = cutoff + timedelta(minutes=30)
     return {"trip_id": trip_id, "hub_th": th, "hub_en": en, "cutoff": cutoff, "sorted_by": by, **base, **more}
@@ -29,12 +32,7 @@ LATER = truck(5, "ชลบุรี", "Chon Buri", 195, waiting_sort=1357)
 
 
 def told(question: str) -> str:
-    def lookup(as_of, hours, limit):
-        return [t for t in [*SOON, LATER] if t["cutoff"] <= as_of + timedelta(hours=hours)][:limit]
-
-    graph = build_graph(lookup, lambda as_of: None, lambda *a: 0, InMemorySaver())
-    state = {"question": question, "as_of": AS_OF.isoformat(), "hours": 3, "kind": "ask"}
-    return graph.invoke(state, {"configurable": {"thread_id": question}})["answer"]["text"]
+    return told_by([*SOON, LATER], question, AS_OF)[0]["text"]
 
 
 @pytest.mark.parametrize(
@@ -44,7 +42,11 @@ def told(question: str) -> str:
         ("ทำไมรถไปเชียงใหม่ รอบ 21:20 ถึงไม่ทัน", "รถไปเชียงใหม่ ตัดรอบ 21:20", "335"),
         ("ทำไมรถไปเชียงใหม่ รอบ 23:20 ถึงไม่ทัน", "รถไปเชียงใหม่ ตัดรอบ 23:20", "512"),  # two trucks go there
         ("ทำไมรถไปตาก รอบ 21:10 ถึงไม่ทัน", "รถไปตาก ตัดรอบ 21:10", "77"),
-        ("Why is the 21:20 truck to Chiang Mai going to miss its cut-off?", "the 21:20 truck to Chiang Mai has", "335"),
+        (
+            "Why is the 21:20 truck to Chiang Mai going to miss its cut-off?",
+            "the 21:20 truck to Chiang Mai is likely to leave parcels behind",
+            "335",
+        ),
         ("รถไปชลบุรีจะทันไหม", "รถไปชลบุรี ตัดรอบ 23:55", "1,357"),  # past the usual three hours
     ],
 )
@@ -120,3 +122,32 @@ def test_the_page_tools_refuse_a_time_without_zone():
     for read in (desk.loading_trucks, desk.at_doors):
         with pytest.raises(ValueError):
             read(None, naive)
+
+
+@pytest.mark.parametrize("hhmm", ["09:00", "14:58", "15:02", "20:40", "23:00"])
+def test_what_waits_to_be_sorted_is_one_number_wherever_it_is_said(conn, hhmm):
+    at = datetime.fromisoformat(f"2026-12-13T{hhmm}").replace(tzinfo=BANGKOK)
+    d = TestClient(api.app).get("/api/overview", params={"as_of": at.isoformat()}).json()
+    waiting = d["board"]["flow"][-1]["waiting"]
+    assert waiting == d["summary"]["backlog"] - d["summary"]["ready"] == tools.waiting(conn, at)["to_sort"]
+    assert sum(d["summary"]["queues"].values()) <= waiting  # the rest is on the belt
+
+
+def test_what_a_truck_leaves_behind_does_not_shrink_once_it_has_cut_off(conn):
+    row = conn.execute(
+        "select t.trip_id, t.cutoff from kpi.truck t join kpi.parcel_progress p on p.promised_trip_id = t.trip_id "
+        "where p.first_sorted_at > t.cutoff and p.first_sorted_at < t.cutoff + interval '5 minutes' "
+        "and p.arrived_at < t.cutoff and t.departed_at > t.cutoff + interval '6 minutes' "
+        "and t.planned_departure > t.cutoff group by 1, 2 having count(*) > 3 order by t.cutoff limit 1"
+    ).fetchone()
+    if row is None:
+        pytest.skip("no truck in this load is still being sorted for at its cut-off")
+    left = [
+        next(
+            t["unsorted"]
+            for t in desk.loading_trucks(conn, row["cutoff"] + timedelta(minutes=m))
+            if t["trip_id"] == row["trip_id"]
+        )
+        for m in (0, 6)
+    ]
+    assert left[0] == left[1] > 0

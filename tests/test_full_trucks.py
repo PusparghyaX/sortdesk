@@ -11,11 +11,17 @@ from psycopg.rows import dict_row
 from sortdesk_app import api, db, line, summary, tools
 from sortdesk_app.agent import BANGKOK, answer, build_graph, draft_message
 from sortdesk_app.causes import truck_full
+from sortdesk_app.floor import Floor, Shift
 from sortdesk_app.planner import NOTHING_COMING, FullTruck
 
 AS_OF = datetime(2026, 12, 2, 3, 0, tzinfo=BANGKOK)
 CUTOFF = datetime(2026, 12, 2, 3, 35, tzinfo=BANGKOK)
-PACE: tools.Pace = {"per_min": 100.0, "waiting": 500, "down": False}
+PACE: tools.Pace = {
+    "per_min": 100.0,
+    "waiting": 500,
+    "down": False,
+    "floor": Floor(AS_OF, [], {}, [], [Shift(0, 1, 25, 100, 10)]),
+}
 FULL: tools.TripRisk = {
     "trip_id": 9,
     "hub_en": "Bangkok East",
@@ -34,25 +40,25 @@ FULL: tools.TripRisk = {
 
 
 @pytest.mark.parametrize(
-    "waiting, left, down, ahead, state",
+    "waiting, left, down, miss, state",
     [
         (0, 481, False, None, "full"),
         (0, tools.FULL_LEAST - 1, False, None, "done"),  # a handful is within the estimate's error
         (50, 481, True, None, "full"),  # what is sorted already does not fit, whatever the sorter does
-        (50, 481, False, 100_000, "full"),  # late as well, but hurrying would not get them on
-        (50, 0, False, 100_000, "late"),
+        (50, 481, False, 50, "full"),  # late as well, but hurrying would not get them on
+        (50, 0, False, 50, "late"),
         (50, 0, True, None, "stopped"),
     ],
 )
-def test_a_truck_is_full_when_enough_parcels_will_not_fit(waiting, left, down, ahead, state):
-    trip: tools.TripRisk = {**FULL, "waiting_sort": waiting, "left_behind": left}
-    assert tools.on_time(trip, {**PACE, "down": down}, AS_OF, ahead)[0] == state
+def test_a_truck_is_full_when_enough_parcels_will_not_fit(waiting, left, down, miss, state):
+    trip: tools.TripRisk = {**FULL, "waiting_sort": waiting, "left_behind": left, "will_miss": miss}
+    assert tools.on_time(trip, {**PACE, "down": down})[0] == state
 
 
 def test_an_estimate_without_the_capacity_says_what_it_did_before():
     trip: tools.TripRisk = {**FULL}
     del trip["left_behind"], trip["capacity"]
-    assert tools.on_time(trip, PACE, AS_OF)[0] == "done"
+    assert tools.on_time(trip, PACE)[0] == "done"
 
 
 def test_the_fixed_answer_asks_for_a_truck_and_not_for_speed():
@@ -154,7 +160,7 @@ def raw():
 
 @pytest.mark.parametrize("when", ["2026-12-02T03:00", "2026-12-13T18:30", "2026-12-13T20:10", "2026-12-13T22:15"])
 def test_the_space_left_matches_a_count_parcel_by_parcel(conn, raw, when, monkeypatch):
-    """The SQL works on whole inbound trucks at once; the evals' answer key goes through the raw scans."""
+    """The evals' answer key counts the sorted parcels in the raw scans, one by one."""
     from pathlib import Path
 
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "evals"))

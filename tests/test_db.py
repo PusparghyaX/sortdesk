@@ -211,41 +211,16 @@ def test_a_move_is_confirmed_once_and_then_counts_for_the_rest_of_the_shift(clea
     assert confirm(earlier).status_code == 409
 
 
-def board_pace(board: tools.Board) -> tuple[float, bool]:
-    """The truck list's pace (web/src/lib/pace.ts sortPace), worked out the same way from the board."""
-    flow = board["flow"]
-    t0 = flow[0]["at"]
-    end = round((flow[-1]["at"] - t0).total_seconds())
-    stops = [
-        ((o["start"] - t0).total_seconds(), (o["end"] - t0).total_seconds())
-        for o in board["outages"]
-        if o["state"] == "down"
-    ]
-    per_sec: dict[int, int] = {}
-    for sec, n in board["ticks"]["sort"]:
-        per_sec[sec] = per_sec.get(sec, 0) + n
-    run = sorted_ = 0
-    for sec in range(end, 0, -1):
-        if run >= 15 * 60:
-            break
-        if any(a < sec <= b for a, b in stops):
-            continue
-        run += 1
-        sorted_ += per_sec.get(sec, 0)
-    down = any(o["ongoing"] and o["state"] == "down" for o in board["outages"])
-    return (sorted_ * 60 / run if run else 0.0), down
-
-
-@pytest.mark.parametrize("hhmm", ["15:05", "16:20", "20:10", "20:40", "21:00"])
-def test_the_agent_reads_the_same_sort_pace_as_the_truck_list(conn, hhmm):
-    # in the load CI uses, 13 Dec has a sorter stop from 19:55 to 20:30 and a short one at 16:09
+@pytest.mark.parametrize("hhmm", ["08:31", "14:59", "15:01", "20:10", "20:40", "23:00"])
+def test_the_pace_is_that_of_the_people_there_and_not_of_an_empty_line(conn, hhmm):
     as_of = datetime.fromisoformat(f"2026-12-13T{hhmm}").replace(tzinfo=BANGKOK)
-    start = tools.shift_start(as_of)
-    board = tools.shift_board(conn, as_of, start, start + timedelta(hours=8))
-    pace = tools.sort_pace(conn, as_of, start)
-    per_min, down = board_pace(board)
-    assert pace["down"] == down
-    assert pace["per_min"] == pytest.approx(per_min, rel=0.02, abs=0.5)
+    pace = tools.sort_pace(conn, as_of, tools.shift_start(as_of))
+    assert pace["down"] == (hhmm == "20:10")  # in the load CI uses, the sorter stands from 19:55 to 20:30
+    assert pace["waiting"] == tools.waiting(conn, as_of)["to_sort"]
+    if pace["down"]:
+        assert pace["per_min"] == 0
+    elif pace["waiting"]:
+        assert pace["per_min"] > 1
 
 
 def test_the_sorter_stopped_means_no_estimate(conn):

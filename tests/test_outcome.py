@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import psycopg
 import pytest
-from sortdesk_app import db, outcome, tools
+from sortdesk_app import db, orders, outcome, tools
 from sortdesk_app.agent import BANGKOK
 
 AT = datetime(2026, 12, 13, 20, 40, tzinfo=BANGKOK)
@@ -91,3 +91,21 @@ def test_people_moved_leave_no_truck_worse_off(late):
     after = missed(conn, at, moves=[moved(2, at)])
     assert after[truck["trip_id"]] < truck["will_miss"]
     assert all(after[t["trip_id"]] <= (t.get("will_miss") or 0) for t in trips)
+
+
+@pytest.mark.db
+def test_what_an_order_promises_is_what_the_desk_shows_after_it(late):
+    conn, at, truck, _ = late
+    trip = truck["trip_id"]
+    given: list[outcome.Ordered] = []
+    left = truck["will_miss"]
+    for _ in range(3):
+        offered = [c for c in orders.choices(conn, at, trip, given) if c["known"]]
+        if not offered:
+            break
+        best = offered[0]
+        assert best["before"] == left and best["after"] < left
+        given.append(order(best["kind"], trip, at, best["minutes"]))
+        left = missed(conn, at, given)[trip]
+        assert best["after"] == left
+    assert given and not {o["kind"] for o in given} & {c["kind"] for c in orders.choices(conn, at, trip, given)}

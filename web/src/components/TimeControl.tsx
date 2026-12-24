@@ -34,9 +34,9 @@ function daysIn(range: { first: string; last: string } | null): string[] {
   return days
 }
 
-const quick = cx("h-8 rounded-md px-2 text-[13px] text-mute hover:bg-hover hover:text-ink", focusRing)
+const quick = cx("h-8 rounded-md px-2 text-[13px] text-mute hover:bg-hover hover:text-ink max-lg:h-11", focusRing)
 const step = cx(
-  "grid size-8 place-items-center rounded-[10px] text-mute transition-colors duration-[120ms] hover:bg-hover hover:text-ink disabled:opacity-40 max-md:size-11",
+  "grid size-8 place-items-center rounded-[10px] text-mute transition-colors duration-[120ms] hover:bg-hover hover:text-ink disabled:opacity-40 max-lg:size-11",
   focusRing,
 )
 
@@ -69,7 +69,7 @@ export function Transport({ summary }: { summary?: Summary }) {
         <ChevronLeft className="size-4" aria-hidden="true" />
       </button>
       {live ? (
-        <button type="button" disabled={!behind} onClick={toNow} className={cx("h-8 rounded-[10px] px-2 text-[13px] font-medium text-ink hover:bg-hover disabled:text-mute disabled:hover:bg-transparent max-md:h-11", focusRing)}>
+        <button type="button" disabled={!behind} onClick={toNow} className={cx("h-8 rounded-[10px] px-2 text-[13px] font-medium text-ink hover:bg-hover disabled:text-mute disabled:hover:bg-transparent max-lg:h-11", focusRing)}>
           {t("jump_now")}
         </button>
       ) : (
@@ -95,10 +95,13 @@ export function Transport({ summary }: { summary?: Summary }) {
 export function TimePicker({ summary }: { summary?: Summary }) {
   const { t, lang } = useI18n()
   const { asOf, setAsOf, range, setPlaying, live, behind, toNow } = useAsOf()
+  const { stale, silent } = useOverview()
+  const still = behind || stale || silent
   const ready = asOf.length === 16
   const [day, time] = ready ? asOf.split("T") : ["", "--:--"]
-  const [draft, setDraft] = useState(time)
-  useEffect(() => setDraft(time), [time])
+  /** what is being typed, null while the box shows the clock */
+  const [draft, setDraft] = useState<string | null>(null)
+  const [wrong, setWrong] = useState<string | null>(null)
   const locale = lang === "th" ? "th-TH" : "en-GB"
   const dayLabel = (d: string, opts: Intl.DateTimeFormatOptions) =>
     new Date(`${d}T12:00:00Z`).toLocaleDateString(locale, { ...opts, timeZone: "UTC" })
@@ -106,25 +109,47 @@ export function TimePicker({ summary }: { summary?: Summary }) {
   const lead = days.length ? new Date(`${days[0]}T12:00:00Z`).getUTCDay() : 0
 
   const apply = (value: string) => {
-    const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value.trim())
-    if (m) setAsOf(`${day}T${m[1].padStart(2, "0")}:${m[2]}`)
-    else setDraft(time)
+    // a phone's number pad has no colon
+    const m = /^([01]?\d|2[0-3])[:.]?([0-5]\d)$/.exec(value.trim())
+    if (!m) return setWrong(t("time_wrong"))
+    const to = `${day}T${m[1].padStart(2, "0")}:${m[2]}`
+    const now = live && range ? localInput(range.last) : null
+    if (now && to > now) return setWrong(t("time_ahead", { at: now.slice(11) }))
+    setAsOf(to)
+    show()
   }
-  const go = (minutes: number) => ready && setAsOf(shiftLocal(asOf, minutes))
+  const show = () => {
+    setDraft(null)
+    setWrong(null)
+  }
+  const go = (minutes: number) => {
+    if (ready) setAsOf(shiftLocal(asOf, minutes))
+    show()
+  }
+  const inWords = ready ? dayLabel(day, { weekday: "short", day: "numeric", month: "short" }) : ""
 
   // the clock stops while a time is picked, and stays there: played on, it would leave the moment just chosen
   return (
     <>
-      <Popover onOpenChange={(open) => open && setPlaying(false)}>
+      <Popover
+        onOpenChange={(open) => {
+          show()
+          if (open) setPlaying(false)
+        }}
+      >
         <PopoverTrigger asChild>
           <button
             type="button"
-            aria-label={t("time_pick")}
-            className={cx("flex h-9 shrink-0 items-center gap-2.5 rounded-[10px] px-2.5 transition-colors duration-[120ms] hover:bg-hover data-[state=open]:bg-hover max-md:h-11", focusRing)}
+            aria-label={`${time} ${inWords}, ${t("time_pick")}`}
+            className={cx("flex h-9 shrink-0 items-center gap-2.5 rounded-[10px] px-2.5 transition-colors duration-[120ms] hover:bg-hover data-[state=open]:bg-hover max-lg:h-11 max-sm:gap-2 max-sm:px-1.5", focusRing)}
           >
-            {live && <span aria-hidden="true" className={cx("size-1.5 rounded-full", behind ? "bg-faint" : "bg-[var(--good)]")} title={behind ? undefined : t("time_live")} />}
-            <span className="fig text-[22px] font-medium leading-none text-ink">{time}</span>
-            {ready && <span className="text-[13px] leading-none text-mute max-sm:hidden">{dayLabel(day, { weekday: "short", day: "numeric", month: "short" })}</span>}
+            {live && <span aria-hidden="true" className={cx("size-1.5 rounded-full", still ? "bg-faint" : "bg-[var(--good)]")} title={still ? undefined : t("time_live")} />}
+            <span className="flex flex-col items-start gap-1">
+              <span className="fig text-[22px] font-medium leading-none text-ink">{time}</span>
+              {/* on a phone the day is said only when it may not be today */}
+              {behind > 0 && <span className="text-[11px] leading-none text-mute sm:hidden">{inWords}</span>}
+            </span>
+            {ready && <span className="text-[13px] leading-none text-mute max-sm:hidden">{inWords}</span>}
             <ChevronDown className="size-3.5 text-faint" aria-hidden="true" />
           </button>
         </PopoverTrigger>
@@ -144,7 +169,7 @@ export function TimePicker({ summary }: { summary?: Summary }) {
                 aria-pressed={d === day}
                 aria-label={dayLabel(d, { day: "numeric", month: "short" })}
                 onClick={() => setAsOf(`${d}T${time}`)}
-                className={cx("num h-8 rounded-lg text-[13px]", d === day ? "bg-ink font-medium text-page" : "text-mute hover:bg-hover hover:text-ink", focusRing)}
+                className={cx("num h-8 rounded-lg text-[13px] max-lg:h-11", d === day ? "bg-ink font-medium text-page" : "text-mute hover:bg-hover hover:text-ink", focusRing)}
               >
                 {Number(d.slice(8))}
               </button>
@@ -155,18 +180,24 @@ export function TimePicker({ summary }: { summary?: Summary }) {
             id="as_of"
             inputMode="numeric"
             autoComplete="off"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => apply(draft)}
+            value={draft ?? time}
+            aria-invalid={!!wrong}
+            aria-describedby={wrong ? "as_of-wrong" : undefined}
+            onChange={(e) => {
+              setDraft(e.target.value)
+              setWrong(null)
+            }}
+            onBlur={() => draft !== null && apply(draft)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") apply(draft)
+              if (e.key === "Enter" && draft !== null) apply(draft)
               if (e.key === "ArrowUp" || e.key === "ArrowDown") {
                 e.preventDefault()
                 go(e.key === "ArrowUp" ? STEP : -STEP)
               }
             }}
-            className="fig h-10 w-full rounded-[10px] border border-line bg-raise px-3 text-base text-ink outline-none focus:border-faint focus:ring-0"
+            className="fig h-10 w-full rounded-[10px] border border-line bg-raise px-3 text-base text-ink outline-none focus:border-faint focus:ring-0 max-lg:h-11"
           />
+          {wrong && <p id="as_of-wrong" role="alert" className="mt-1.5 text-xs leading-[18px] text-crit">{wrong}</p>}
           <div className="-mx-2 mt-3 flex flex-wrap">
             {summary && (
               <>
@@ -175,14 +206,18 @@ export function TimePicker({ summary }: { summary?: Summary }) {
           
     </>
           )}
-          <button type="button" className={quick} onClick={() => (live ? toNow() : setAsOf(DEMO))}>{t(live ? "jump_now" : "jump_demo")}</button>
+          <button type="button" className={quick} onClick={() => (live ? toNow() : setAsOf(DEMO))} hidden={!live && !(range && localInput(range.first) <= DEMO && DEMO <= localInput(range.last))}>{t(live ? "jump_now" : "jump_demo")}</button>
         </div>
       </PopoverContent>
     </Popover>
+    {stale && <span id="stale" className="num truncate text-[13px] text-mute max-sm:hidden">{t("stale_at", { at: stale })}</span>}
     {behind > 0 && (
       <span className="flex min-w-0 items-center gap-2 text-[13px] text-mute">
         <span className="num truncate max-xl:hidden">{t("time_past")}</span>
-        <Button className="h-8 shrink-0 py-0" onClick={toNow}>{t("time_now")}</Button>
+        <Button className="h-8 shrink-0 py-0 max-lg:h-11" onClick={toNow} aria-label={t("time_now")}>
+          <span className="max-sm:hidden">{t("time_now")}</span>
+          <span className="sm:hidden">{t("jump_now")}</span>
+        </Button>
       </span>
     )}
     </>

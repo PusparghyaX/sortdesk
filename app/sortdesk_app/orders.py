@@ -1,9 +1,11 @@
 """The three things a lead can order for one truck: sort its parcels first, hold it, or get an extra truck.
 
-Each is a fixed sentence with what it should bring, worked out from the queue at `as_of`. The graph in
+Each is a fixed sentence with what it should bring on top of the orders already confirmed, by the estimate the
+desk shows afterwards (outcome.py), so that the two agree. The graph in
 agent.py asks the lead before anything is queued, as it does for moving people.
 """
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
@@ -11,12 +13,14 @@ from zoneinfo import ZoneInfo
 import psycopg
 from typing_extensions import TypedDict
 
-from . import tools
-from .tools import Pace, TripRisk
+from . import desk, outcome, tools
+from .outcome import Moved, Ordered
+from .tools import TripRisk
 
 BANGKOK = ZoneInfo("Asia/Bangkok")
 OrderKind = Literal["rush", "hold", "extra"]
 HOLD_MINUTES = (10, 20, 30)
+HOURS = 12  # how far ahead a truck can be asked about
 SOURCE = "kpi.truck, kpi.parcel_progress, kpi.inbound_truck, kpi.sorter_outage"
 
 # Where a truck's waiting parcels are: still on an inbound truck, or on the floor.
@@ -53,7 +57,10 @@ class OrderFacts(TypedDict):
     truck: TripRisk
     places: list[Place]
     per_min: float
-    held: dict[int, int]  # parcels still missing it when it is held this many minutes
+    now: int  # parcels that stay behind with the orders confirmed so far
+    rushed: int  # and when its parcels are sorted first as well
+    held: dict[int, int]  # and when it is held this many minutes
+    given: dict[str, int]  # what is ordered for it already: the kind, and the minutes of a hold
 
 
 class Order(TypedDict):
@@ -78,21 +85,66 @@ class NoTruck(Exception):
     """The truck has passed its cut-off, or never was."""
 
 
+def _held_back(conn: psycopg.Connection[Any], as_of: datetime, trip_id: int, minutes: int) -> TripRisk | None:
+    """A truck past its own cut-off that an order still keeps at the door."""
+    for t in desk.loading_trucks(conn, as_of) if minutes else []:
+        if t["trip_id"] == trip_id and t["cutoff"] + timedelta(minutes=minutes) > as_of:
+            return {
+                "trip_id": trip_id,
+                "hub_en": t["hub_en"],
+                "hub_th": t["hub_th"],
+                "cutoff": t["cutoff"],
+                "promised": t["promised"],
+                "not_arrived": 0,
+                "waiting_sort": t["unsorted"],
+                "sorted": t["promised"] - t["unsorted"],
+                "will_miss": t["unsorted"],
+            }
+    return None
+
+
 def facts(
-    conn: psycopg.Connection[Any], as_of: datetime, trip_id: int, kind: OrderKind, minutes: int, lang: str
+    conn: psycopg.Connection[Any],
+    as_of: datetime,
+    trip_id: int,
+    kind: OrderKind,
+    minutes: int,
+    lang: str,
+    ordered: Sequence[Ordered] = (),
+    moved: Sequence[Moved] = (),
 ) -> OrderFacts:
-    trips = tools.trips_by_risk(conn, as_of, hours=12, limit=1000)
+    """`ordered` and `moved` are what is confirmed already; the new order is judged on top of it."""
+    before = [o for o in ordered if o["at"] <= as_of]
+    given = {o["kind"]: o["minutes"] for o in before if o["trip_id"] == trip_id}
+    trips = tools.trips_by_risk(conn, as_of, hours=HOURS, limit=1000)
     truck = next((t for t in trips if t["trip_id"] == trip_id), None)
+    truck = truck or _held_back(conn, as_of, trip_id, given.get("hold", 0))
     if truck is None:
         raise NoTruck
-    pace: Pace = tools.sort_pace(conn, as_of, tools.shift_start(as_of))
-    held: dict[int, int] = {}
-    if kind == "hold":
-        for m in sorted({*HOLD_MINUTES, minutes}):
-            later: TripRisk = {**truck, "cutoff": truck["cutoff"] + timedelta(minutes=m)}
-            held[m] = tools.will_miss(conn, as_of, [later], pace).get(
-                trip_id, truck["waiting_sort"] if pace["down"] else 0
-            )
+    floor = outcome.floor(conn, as_of, HOURS)
+    plain = truck.get("will_miss")
+    plain = truck["waiting_sort"] if plain is None else plain
+    full = truck.get("on_time") == "full"
+
+    def left(*more: Ordered) -> int:
+        """What stays behind, as the page counts it (web/src/lib/outcome.ts)."""
+        every = [*before, *more]
+        if any(o["kind"] == "extra" and o["trip_id"] == trip_id for o in every):
+            return 0
+        if full:  # sorting faster does not make room
+            return max(plain, truck.get("left_behind", 0))
+        got = outcome.estimate(conn, as_of, every, list(moved), floor, only=trip_id)["trucks"]
+        missed = got[0]["missed"] if got else plain
+        return truck["waiting_sort"] if missed is None else missed
+
+    def order(kind: OrderKind, minutes: int = 0) -> Ordered:
+        return {"kind": kind, "trip_id": trip_id, "minutes": minutes, "at": as_of}
+
+    now = left()
+    lengths = sorted({*HOLD_MINUTES, minutes}) if kind == "hold" else []
+    held = {m: left(order("hold", m)) for m in lengths}
+    # sorted first since an earlier order: a new one changes nothing
+    rushed = now if "rush" in given else left(order("rush"))
     with conn.cursor() as cur:
         cur.execute(WHERE_SQL, {"as_of": as_of, "trip": trip_id})
         places: list[Any] = cur.fetchall()
@@ -102,8 +154,11 @@ def facts(
         "lang": lang,
         "truck": truck,
         "places": places,
-        "per_min": 0.0 if pace["down"] else pace["per_min"],
+        "per_min": floor["per_min"],
+        "now": now,
+        "rushed": rushed,
         "held": held,
+        "given": given,
     }
 
 
@@ -118,13 +173,21 @@ class Choice(TypedDict):
     known: bool
 
 
-def choices(conn: psycopg.Connection[Any], as_of: datetime, trip_id: int) -> list[Choice]:
-    """The orders that get more of this truck's parcels away, the one that helps most first. An extra truck
-    always would, so it comes last unless the truck is too small, where nothing else helps."""
-    f = facts(conn, as_of, trip_id, "hold", HOLD_MINUTES[1], "th")
+def choices(
+    conn: psycopg.Connection[Any],
+    as_of: datetime,
+    trip_id: int,
+    ordered: Sequence[Ordered] = (),
+    moved: Sequence[Moved] = (),
+) -> list[Choice]:
+    """The orders that get more of this truck's parcels away than those given for it do, the one that helps most
+    first. An extra truck always would, so it comes last unless the truck is too small, where nothing else helps."""
+    f = facts(conn, as_of, trip_id, "hold", HOLD_MINUTES[1], "th", ordered, moved)
     found: list[Choice] = []
     kinds: tuple[OrderKind, ...] = ("rush", "hold", "extra")
     for kind in kinds:
+        if kind in f["given"] or "extra" in f["given"]:
+            continue
         o, _ = compose(as_of, {**f, "kind": kind})
         if o["after"] < o["before"] or (kind == "hold" and not o["known"]):
             found.append(
@@ -139,6 +202,35 @@ def choices(conn: psycopg.Connection[Any], as_of: datetime, trip_id: int) -> lis
             )
     full = f["truck"].get("on_time") == "full"
     return sorted(found, key=lambda c: ((c["kind"] == "extra") != full, c["after"] - c["before"]))
+
+
+def cancel_text(
+    conn: psycopg.Connection[Any], as_of: datetime, trip_id: int, kind: OrderKind, minutes: int, at: datetime, lang: str
+) -> str:
+    """What the team is told when an order for a truck is called off."""
+    with conn.cursor() as cur:
+        cur.execute("select hub_th, hub_en, cutoff from kpi.truck where trip_id = %s", (trip_id,))
+        truck: Any = cur.fetchone()
+    if truck is None:
+        raise NoTruck
+    cut, gone = _hhmm(truck["cutoff"]), truck["cutoff"] <= as_of
+    if lang == "en":
+        said = f"(ordered at {_hhmm(at)})"
+        text = {
+            "rush": f"no need to sort the {truck['hub_en']} {cut} truck's parcels first any more {said}",
+            "hold": f"please do not hold the {truck['hub_en']} {cut} truck {minutes} minutes any more {said}, "
+            + ("it can leave now" if gone else f"the cut-off is {cut} again"),
+            "extra": f"the extra truck to {truck['hub_en']} after the {cut} cut-off is not needed any more {said}",
+        }[kind]
+        return f"At {_hhmm(as_of)} {text}"
+    said = f"ที่สั่งไว้ตอน {_hhmm(at)}"
+    text = {
+        "rush": f"ขอยกเลิกการเร่งคัดของรถ{truck['hub_th']} รอบ {cut} {said} คัดตามคิวปกติได้เลย",
+        "hold": f"ขอยกเลิกการให้รถ{truck['hub_th']} รอบ {cut} รอเพิ่ม {minutes} นาที {said} "
+        + ("ให้รถออกได้เลย" if gone else f"ตัดรอบ {cut} ตามเดิม"),
+        "extra": f"ขอยกเลิกรถเสริมไป{truck['hub_th']} หลังรอบ {cut} {said}",
+    }[kind]
+    return f"ณ {_hhmm(as_of)} {text}"
 
 
 def _hhmm(ts: datetime) -> str:
@@ -165,24 +257,22 @@ def compose(as_of: datetime, f: OrderFacts) -> tuple[Order, str]:
     """The order as the page shows it, and the message to send."""
     truck, en, kind = f["truck"], f["lang"] == "en", f["kind"]
     waiting, cut = truck["waiting_sort"], truck["cutoff"]
-    missing = truck.get("will_miss")
-    missing = waiting if missing is None else missing
-    over = truck.get("left_behind", 0)
-    left = max(0.0, (cut - as_of) / timedelta(minutes=1))
+    leaves = cut + timedelta(minutes=f["given"].get("hold", 0))  # with the hold it has already
+    left = max(0.0, (leaves - as_of) / timedelta(minutes=1))
     hub = truck["hub_en"] if en else truck["hub_th"]
-    before, after, slows = missing, missing, 0
+    before, after, slows = f["now"], f["now"], 0
     known = kind == "extra" or f["per_min"] > 0
     if kind == "rush":
         # only what is off the inbound trucks can jump the line; the rest has to be unloaded first
         on_floor = sum(p["parcels"] for p in f["places"] if p["on_floor"])
         first = min(on_floor, int(f["per_min"] * left))
-        after = min(missing, waiting - first)
+        after = min(before, f["rushed"])
         slows = round(first / f["per_min"]) if f["per_min"] else 0
         where = _where(f["places"], en)
         ask = (
-            f"please sort the {hub} truck's parcels first, cut-off {_hhmm(cut)}: {waiting:,} still to sort"
+            f"please sort the {hub} truck's parcels first, cut-off {_hhmm(leaves)}: {waiting:,} still to sort"
             if en
-            else f"ขอเร่งคัดของรถไป{hub} ตัดรอบ {_hhmm(cut)} ก่อนเที่ยวอื่น ยังรอคัด {waiting:,} ชิ้น"
+            else f"ขอเร่งคัดของรถ{hub} รอบ {_hhmm(leaves)} ก่อนคันอื่น ยังรอคัด {waiting:,} ชิ้น"
         ) + (f" ({where})" if where else "")
     elif kind == "hold":
         after = f["held"][f["minutes"]]
@@ -195,16 +285,14 @@ def compose(as_of: datetime, f: OrderFacts) -> tuple[Order, str]:
             )
             ask = f"please hold the {hub} truck {f['minutes']} minutes, cut-off {_hhmm(cut)} moves to {new}, {reason}"
         else:
-            reason = (
-                f"เพื่อให้ของทันรถเพิ่ม {before - after:,} ชิ้น" if known else f"เพราะเครื่องคัดแยกหยุดอยู่ ยังรอคัด {waiting:,} ชิ้น"
-            )
-            ask = f"ขอเลื่อนรถไป{hub} ออกไป {f['minutes']} นาที จากตัดรอบ {_hhmm(cut)} เป็น {new} {reason}"
+            reason = f"ของจะทันเพิ่มราว {before - after:,} ชิ้น" if known else f"เพราะเครื่องคัดแยกหยุดอยู่ ยังรอคัด {waiting:,} ชิ้น"
+            ask = f"ขอให้รถ{hub} รอบ {_hhmm(cut)} รอเพิ่ม {f['minutes']} นาที ตัดรอบใหม่ {new} {reason}"
     else:
-        before, after = max(missing, over), 0
+        after = 0
         ask = (
-            f"please send an extra truck to {hub} after the {_hhmm(cut)} cut-off, for about {before:,} parcels"
+            f"please send an extra truck to {hub} after the {_hhmm(leaves)} cut-off, for about {before:,} parcels"
             if en
-            else f"ขอรถเสริมไป{hub} หลังรอบ {_hhmm(cut)} สำหรับของที่ไปกับเที่ยวนี้ไม่ได้ราว {before:,} ชิ้น"
+            else f"ขอรถเสริมไป{hub} หลังรอบ {_hhmm(leaves)} สำหรับของที่ไปกับคันนี้ไม่ได้ราว {before:,} ชิ้น"
         )
     order: Order = {
         "as_of": as_of.astimezone(BANGKOK).isoformat(),
