@@ -53,7 +53,7 @@ agrees to it.
 **A clean handover.** The next lead gets the shift on one page: what left late and why, what is
 still on the floor, who was absent and what was ordered.
 
-[![The Sortdesk chat in LINE, in Thai with English captions. At 16:26 it warns, before anyone asks, that the 16:35 truck to Bangkok Central will leave parcels behind. At 16:49 the lead taps through the menu: no trucks at risk now, nobody needs to move, the longest queue is at unloading, and no truck has left late this shift.](docs/images/line.webp)](docs/images/line.mp4)
+[![A phone with the Sortdesk chat in LINE, in Thai. Beside it, English captions and the card they are about, enlarged. At 16:26 it warns, before anyone asks, that the 16:35 truck to Bangkok Central will leave parcels behind. At 16:49 the lead taps through the menu: no trucks at risk now, nobody needs to move, the longest queue is at unloading, and no truck has left late this shift.](docs/images/line.webp)](docs/images/line.mp4)
 
 <p align="center"><sub>The same desk in LINE, recorded on a phone with the online demo on 24 December. 34 seconds, no sound, pauses shortened. <a href="docs/images/line.mp4">Watch it full size</a>.</sub></p>
 
